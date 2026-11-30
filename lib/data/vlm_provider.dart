@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 enum Vendor { gemini, openai, claude }
 
@@ -239,12 +240,14 @@ class VlmProvider {
           ],
         };
     }
+    int? responseStatus;
     try {
       final response = await dio.post<dynamic>(
         url,
         data: body,
         options: Options(headers: headers),
       );
+      responseStatus = response.statusCode;
       final j = Map<String, dynamic>.from(response.data as Map);
       final String text;
       switch (c.vendor) {
@@ -267,18 +270,90 @@ class VlmProvider {
       return text.trim();
     } on DioException catch (e) {
       throw _failure(e);
-    } on ApiFailure {
+    } on ApiFailure catch (e) {
+      debugPrint(
+        '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · ${e.message}',
+      );
       rethrow;
-    } catch (_) {
-      throw const ApiFailure('모델 응답을 읽지 못했습니다. 모델이 이미지 입력을 지원하는지 확인하세요.');
+    } catch (e) {
+      debugPrint(
+        '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · 응답 형식 오류: ${e.runtimeType}',
+      );
+      throw ApiFailure('모델 응답을 읽지 못했습니다. HTTP $responseStatus · 응답 형식 오류');
     }
   }
 
-  ApiFailure _failure(DioException e) =>
-      ApiFailure(switch (e.response?.statusCode) {
-        401 || 403 => 'API 키 또는 모델 접근 권한을 확인하세요. 기존 설정은 유지됩니다.',
-        429 => 'API 사용량 한도에 도달했습니다. 잠시 후 직접 재시도하세요.',
-        400 || 404 => '모델명과 이미지 입력 지원 여부를 확인하세요.',
+  ApiFailure _failure(DioException e) {
+    final status = e.response?.statusCode;
+    final title = switch (status) {
+      401 || 403 => 'API 키 또는 모델 접근 권한을 확인하세요. 기존 설정은 유지됩니다.',
+      429 => 'API 사용량 한도에 도달했습니다. 잠시 후 직접 재시도하세요.',
+      400 || 404 => '모델명과 이미지 입력 지원 여부를 확인하세요.',
+      413 => 'API가 사진 전송 용량을 거절했습니다. 사진 수를 줄이세요.',
+      _ => switch (e.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout => 'API 통신 시간이 초과됐습니다. 사진은 유지됩니다.',
+        DioExceptionType.badCertificate =>
+          'API 서버의 인증서를 확인하지 못했습니다. 기기 시간과 네트워크를 확인하세요.',
         _ => '네트워크 또는 API 오류입니다. 사진은 유지됩니다. 재시도는 추가 비용이 발생할 수 있습니다.',
-      });
+      },
+    };
+    final secrets = <String>[];
+    for (final entry in e.requestOptions.headers.entries) {
+      if ([
+        'authorization',
+        'x-goog-api-key',
+        'x-api-key',
+      ].contains(entry.key.toLowerCase())) {
+        final value = entry.value.toString();
+        if (value.isNotEmpty) secrets.add(value);
+        if (value.startsWith('Bearer ')) secrets.add(value.substring(7));
+      }
+    }
+    for (final name in ['key', 'api_key']) {
+      final value = e.requestOptions.queryParameters[name]?.toString();
+      if (value != null && value.isNotEmpty) secrets.add(value);
+    }
+    String safe(String value) {
+      for (final secret in secrets) {
+        value = value.replaceAll(secret, '[REDACTED]');
+      }
+      value = value.replaceAll(
+        RegExp(r'data:image/[^;]+;base64,[A-Za-z0-9+/=]+'),
+        '[IMAGE REDACTED]',
+      );
+      value = value.replaceAll(
+        RegExp(r'[A-Za-z0-9+/=_-]{80,}'),
+        '[DATA REDACTED]',
+      );
+      value = value.replaceAll(RegExp(r'[\r\n\t]+'), ' ');
+      return value.length > 600 ? '${value.substring(0, 600)}…' : value;
+    }
+
+    final data = e.response?.data;
+    final error = data is Map ? data['error'] : null;
+    final message = error is Map
+        ? error['message']
+        : data is Map
+        ? data['message']
+        : null;
+    final code = error is Map
+        ? [
+            error['code'],
+            error['status'],
+            error['type'],
+          ].where((v) => v != null).map((v) => v.toString()).toSet().join('/')
+        : null;
+    final details = [
+      'HTTP ${status ?? "응답 없음"}',
+      e.type.name,
+      if (code != null) safe(code.toString()),
+      if (message is String && message.isNotEmpty) safe(message),
+    ].join(' · ');
+    debugPrint(
+      '[Wordmark API] ${e.requestOptions.method} ${e.requestOptions.uri.host} · $details',
+    );
+    return ApiFailure('$title\n$details');
+  }
 }

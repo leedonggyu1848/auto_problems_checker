@@ -12,6 +12,12 @@ class ApiConfig {
   const ApiConfig(this.vendor, this.model, this.key);
 }
 
+class ModelChoice {
+  final String id;
+  final String label;
+  const ModelChoice(this.id, this.label);
+}
+
 class ApiFailure implements Exception {
   final String message;
   const ApiFailure(this.message);
@@ -42,6 +48,85 @@ class VlmProvider {
     Uint8List jpeg,
     Iterable<int> indices,
   ) => _generate(config, studentPrompt(indices), jpeg);
+
+  Future<List<ModelChoice>> listModels(Vendor vendor, String key) async {
+    final (url, headers) = switch (vendor) {
+      Vendor.gemini => (
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        <String, String>{'x-goog-api-key': key},
+      ),
+      Vendor.openai => (
+        'https://api.openai.com/v1/models',
+        <String, String>{'Authorization': 'Bearer $key'},
+      ),
+      Vendor.claude => (
+        'https://api.anthropic.com/v1/models',
+        <String, String>{'x-api-key': key, 'anthropic-version': '2023-06-01'},
+      ),
+    };
+    final models = <String, ModelChoice>{};
+    final seenCursors = <String>{};
+    String? cursor;
+    try {
+      do {
+        final query = <String, dynamic>{
+          if (vendor == Vendor.gemini) 'pageSize': 1000,
+          if (vendor == Vendor.claude) 'limit': 1000,
+          (vendor == Vendor.gemini ? 'pageToken' : 'after_id'): ?cursor,
+        };
+        final response = await dio.get<dynamic>(
+          url,
+          queryParameters: query,
+          options: Options(headers: headers),
+        );
+        final data = Map<String, dynamic>.from(response.data as Map);
+        final rows =
+            data[vendor == Vendor.gemini ? 'models' : 'data'] as List? ?? [];
+        for (final row in rows) {
+          final m = Map<String, dynamic>.from(row as Map);
+          if (vendor == Vendor.gemini &&
+              !(m['supportedGenerationMethods'] as List? ?? []).contains(
+                'generateContent',
+              )) {
+            continue;
+          }
+          final capabilities = m['capabilities'] as Map?;
+          if (capabilities?['image_input'] is Map &&
+              capabilities!['image_input']['supported'] == false) {
+            continue;
+          }
+          final raw = m[vendor == Vendor.gemini ? 'name' : 'id'] as String?;
+          if (raw == null || raw.isEmpty) continue;
+          final id = vendor == Vendor.gemini
+              ? raw.replaceFirst(RegExp(r'^models/'), '')
+              : raw;
+          final label = (m['displayName'] ?? m['display_name'] ?? id) as String;
+          models[id] = ModelChoice(id, label);
+        }
+        cursor = vendor == Vendor.gemini
+            ? data['nextPageToken'] as String?
+            : vendor == Vendor.claude && data['has_more'] == true
+            ? data['last_id'] as String?
+            : null;
+        if (cursor != null && cursor.isEmpty) cursor = null;
+        if (vendor == Vendor.claude &&
+            data['has_more'] == true &&
+            cursor == null) {
+          throw const ApiFailure('모델 목록의 다음 페이지를 읽지 못했습니다. 다시 불러오세요.');
+        }
+        if (cursor != null && !seenCursors.add(cursor)) {
+          throw const ApiFailure('모델 목록 페이지가 반복됩니다. 다시 불러오세요.');
+        }
+      } while (cursor != null);
+      return models.values.toList()..sort((a, b) => a.id.compareTo(b.id));
+    } on DioException catch (e) {
+      throw _failure(e);
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      throw const ApiFailure('모델 목록을 읽지 못했습니다. 다시 불러오세요.');
+    }
+  }
 
   Future<void> validate(ApiConfig config) async {
     final model = Uri.encodeComponent(config.model);

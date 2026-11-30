@@ -13,6 +13,7 @@ class AppController extends ChangeNotifier {
   final ApiSettings settings;
   final VlmProvider provider;
   List<AnswerKey> keys = [];
+  String? selectedKeyId;
   List<GradeResult> results = [];
   ApiConfig? config;
   GradeResult? current;
@@ -127,7 +128,11 @@ class AppController extends ChangeNotifier {
       Map<String, dynamic>.from(job['key'] as Map),
     );
     final bytes = await File(job['imagePath'] as String).readAsBytes();
-    final csv = await provider.readStudent(c, bytes, key.answers.keys);
+    final csv = await provider.readStudent(
+      c,
+      await prepareImage(bytes),
+      key.answers.keys,
+    );
     final result = GradeResult(
       id: job['id'] as String,
       exam: key.name,
@@ -136,11 +141,13 @@ class AppController extends ChangeNotifier {
       date: DateTime.now(),
       items: grade(key, csv),
     );
-    current = result;
-    // Persist the result before clearing recovery data.
-    await saveResult(result);
     pending = null;
-    await _save();
+    try {
+      await saveResult(result);
+    } catch (_) {
+      pending = job;
+      rethrow;
+    }
   }
 
   Future<void> saveResult(GradeResult result) async {

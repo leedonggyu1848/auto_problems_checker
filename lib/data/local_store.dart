@@ -46,7 +46,7 @@ class LocalStore {
   }
 
   Future<String> saveImage(Uint8List bytes, String id) async {
-    final file = File('${root.path}/$id.jpg');
+    final file = File('${root.path}/$id.image');
     await file.writeAsBytes(bytes, flush: true);
     return file.path;
   }

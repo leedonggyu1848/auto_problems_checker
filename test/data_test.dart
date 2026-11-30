@@ -92,7 +92,7 @@ void main() {
       () => c.startGrade(
         const AnswerKey('a', 'Exam', {1: 'apple', 2: 'book'}),
         'Student',
-        Uint8List.fromList([1, 2]),
+        Uint8List.fromList(img.encodeJpg(img.Image(width: 10, height: 10))),
       ),
     );
     expect(c.current, isNull);

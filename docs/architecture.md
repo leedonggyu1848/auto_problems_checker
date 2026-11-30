@@ -17,3 +17,7 @@ Free-layout photos keep whole-page context. This version resizes and JPEG-encode
 A successful response with ambiguous, malformed, missing, or near-matching words produces wrong items with reasons. A failed HTTP request produces a recoverable error, not a zero score. Results snapshot the selected key and original photo. Changed answer keys do not rewrite previous results.
 
 Each completed unit is committed: UI specification, Flutter/domain foundation, provider/storage integration, app UI, and CI/documentation. Tests cover conservative grading, provider payload isolation, persistence, and user flows. Android CI builds an installable release APK with the debug signing key for testing, not Play Store distribution.
+
+## Build verification
+
+Local analysis and the 11 domain, data, and widget tests pass. The GitHub Actions run for PR #1 was refused before starting either job because the account has a payment or spending-limit restriction. No CI APK was produced by that run. The workflow remains configured to upload an APK after successful checks. Local macOS verification also encountered a host Xcode framework symbol mismatch before compilation. These are environment limitations, not passing build results.

@@ -1,27 +1,34 @@
 import 'dart:typed_data';
 import 'dart:io';
 
-import 'package:image_picker/image_picker.dart';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
-import '../data/local_store.dart';
+import '../data/key_photo_picker.dart';
+import '../domain/answer_key_draft.dart';
 import '../domain/grading_engine.dart';
 import 'widgets.dart';
 
 class KeyScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onGrade;
-  const KeyScreen({required this.controller, required this.onGrade, super.key});
+  final KeyPhotoPicker? photoPicker;
+  const KeyScreen({
+    required this.controller,
+    required this.onGrade,
+    this.photoPicker,
+    super.key,
+  });
   @override
   State<KeyScreen> createState() => _KeyScreenState();
 }
 
 class _KeyScreenState extends State<KeyScreen> {
   final name = TextEditingController(), answers = TextEditingController();
-  Uint8List? photo;
+  final photos = <Uint8List>[];
+  List<String> warnings = [];
+  int activePhoto = 0;
+  bool needsExtraction = false;
   bool confirmed = false;
   @override
   void dispose() {
@@ -30,40 +37,63 @@ class _KeyScreenState extends State<KeyScreen> {
     super.dispose();
   }
 
+  void photosChanged() {
+    confirmed = false;
+    warnings = [];
+    needsExtraction = answers.text.trim().isNotEmpty;
+  }
+
   Future<void> pick([bool camera = false]) async {
-    final bytes = await widget.controller.run('정답지 사진 준비 중', () async {
-      if (camera) {
-        final captured = await ImagePicker().pickImage(
-          source: ImageSource.camera,
-        );
-        return captured == null
-            ? null
-            : prepareImage(await captured.readAsBytes());
-      }
-      final files = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png'],
+    final added = await widget.controller.run('정답지 사진 준비 중', () async {
+      final incoming = await (widget.photoPicker ?? KeyPhotoPicker()).pick(
+        camera: camera,
       );
-      if (files == null) return null;
-      return prepareImage(await files.readAsBytes());
+      validateKeyPhotos([...photos, ...incoming]);
+      return incoming;
     });
-    if (bytes != null && mounted) {
+    if (added != null && added.isNotEmpty && mounted) {
       setState(() {
-        photo = bytes;
-        confirmed = false;
+        photos.addAll(added);
+        activePhoto = photos.length - added.length;
+        photosChanged();
       });
     }
   }
 
+  void removePhoto(int index) => setState(() {
+    photos.removeAt(index);
+    activePhoto = photos.isEmpty
+        ? 0
+        : (activePhoto >= photos.length ? photos.length - 1 : activePhoto);
+    photosChanged();
+  });
+
+  void movePhoto(int index, int direction) => setState(() {
+    final next = index + direction;
+    final photo = photos.removeAt(index);
+    photos.insert(next, photo);
+    activePhoto = next;
+    photosChanged();
+  });
+
   Future<void> extract() async {
-    final text = await widget.controller.run(
-      '사진에서 명시된 정답 추출 중',
-      () => widget.controller.extractKey(photo!),
+    setState(() {
+      confirmed = false;
+      needsExtraction = true;
+    });
+    final draft = await widget.controller.run(
+      '사진 ${photos.length}장에서 정답 추출 중',
+      () async {
+        final text = await widget.controller.extractKey(List.of(photos));
+        return parseKeyPhotos(text, photos.length);
+      },
     );
-    if (text != null && mounted) {
+    if (draft != null && mounted) {
       setState(() {
-        answers.text = text;
+        answers.text = draft.csv;
+        warnings = draft.warnings;
         confirmed = false;
+        needsExtraction = false;
       });
     }
   }
@@ -81,7 +111,10 @@ class _KeyScreenState extends State<KeyScreen> {
       setState(() {
         name.clear();
         answers.clear();
-        photo = null;
+        photos.clear();
+        activePhoto = 0;
+        warnings = [];
+        needsExtraction = false;
         confirmed = false;
       });
     }
@@ -94,7 +127,7 @@ class _KeyScreenState extends State<KeyScreen> {
       const PageHeading(
         'ANSWER LIBRARY',
         '정답을 한 번만 등록하세요',
-        '사진에서 읽은 정답을 텍스트로 확인한 뒤 저장합니다.',
+        '한 시험의 여러 페이지를 모아 보내고, 정답 텍스트를 확인한 뒤 저장합니다.',
       ),
       TwoColumns(
         Panel(
@@ -109,33 +142,101 @@ class _KeyScreenState extends State<KeyScreen> {
               OutlinedButton.icon(
                 onPressed: pick,
                 icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('정답지 사진 가져오기'),
+                label: const Text('정답지 사진 여러 장 추가'),
               ),
               if (Platform.isAndroid)
                 OutlinedButton.icon(
                   onPressed: () => pick(true),
                   icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('정답지 촬영'),
+                  label: const Text('한 장 촬영 · 추가'),
                 ),
-              if (photo != null) ...[
+              if (photos.isNotEmpty) ...[
                 const SizedBox(height: 16),
+                Text(
+                  '정답지 사진 ${photos.length}장 · 한 시험으로 합쳐 저장',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < photos.length; i++)
+                      ChoiceChip(
+                        label: Text('${i + 1}페이지'),
+                        selected: activePhoto == i,
+                        onSelected: (_) => setState(() => activePhoto = i),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 SizedBox(
                   height: 240,
                   child: InteractiveViewer(
+                    key: ValueKey(photos[activePhoto]),
                     maxScale: 5,
-                    child: Image.memory(photo!),
+                    child: Image.memory(photos[activePhoto]),
                   ),
                 ),
-                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    IconButton(
+                      onPressed: activePhoto > 0
+                          ? () => movePhoto(activePhoto, -1)
+                          : null,
+                      icon: const Icon(Icons.arrow_back),
+                      tooltip: '이전 순서로 이동',
+                    ),
+                    IconButton(
+                      onPressed: activePhoto < photos.length - 1
+                          ? () => movePhoto(activePhoto, 1)
+                          : null,
+                      icon: const Icon(Icons.arrow_forward),
+                      tooltip: '다음 순서로 이동',
+                    ),
+                    TextButton.icon(
+                      onPressed: () => removePhoto(activePhoto),
+                      icon: const Icon(Icons.delete_outline),
+                      label: Text('${activePhoto + 1}페이지 삭제'),
+                    ),
+                  ],
+                ),
                 const Text(
-                  '문제·보기·해설이 섞여 있어도 사진에 명시된 정답만 추출합니다. 전송 후 아래 텍스트를 확인하세요.',
+                  '문항 번호를 유지한 채 모든 사진을 한 요청에 보냅니다. 최대 20장, 전송용 사진 합계 12MB까지 추가할 수 있습니다.',
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: extract,
-                  child: const Text('사진 전송 · 정답 추출'),
+                  child: Text('사진 ${photos.length}장 한 번에 전송 · 정답 추출'),
                 ),
               ],
+              if (needsExtraction)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    '사진이 변경되었거나 추출이 완료되지 않았습니다. 다시 추출하거나 정답 텍스트를 수정·확인하세요.',
+                  ),
+                ),
+              if (warnings.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '원본과 비교해 확인하세요',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      for (final warning in warnings)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(warning),
+                        ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 20),
               TextField(
                 controller: answers,
@@ -146,17 +247,22 @@ class _KeyScreenState extends State<KeyScreen> {
                   hintText: '1,apple\n2,necessary\n3,environment',
                   helperText: '직접 입력 가능 · ?는 원본을 보고 수정하세요.',
                 ),
-                onChanged: (_) => setState(() => confirmed = false),
+                onChanged: (_) => setState(() {
+                  confirmed = false;
+                  needsExtraction = false;
+                }),
               ),
               const SizedBox(height: 12),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: confirmed,
-                onChanged: (v) => setState(() => confirmed = v!),
+                onChanged: needsExtraction
+                    ? null
+                    : (v) => setState(() => confirmed = v!),
                 title: const Text('사진의 문항 번호와 정답 텍스트를 모두 확인했습니다.'),
               ),
               FilledButton(
-                onPressed: confirmed ? save : null,
+                onPressed: confirmed && !needsExtraction ? save : null,
                 child: const Text('확인한 정답지 저장'),
               ),
             ],

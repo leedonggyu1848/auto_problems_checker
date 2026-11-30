@@ -101,8 +101,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> extractKey(Uint8List image) =>
-      provider.readKey(_config, image);
+  Future<String> extractKey(List<Uint8List> images) =>
+      provider.readKey(_config, images);
   Future<void> startGrade(
     AnswerKey key,
     String student,

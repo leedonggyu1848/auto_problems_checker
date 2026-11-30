@@ -20,4 +20,6 @@ Each completed unit is committed: UI specification, Flutter/domain foundation, p
 
 ## Build verification
 
-Local analysis and the 11 domain, data, and widget tests pass. The GitHub Actions run for PR #1 was refused before starting either job because the account has a payment or spending-limit restriction. No CI APK was produced by that run. The workflow remains configured to upload an APK after successful checks. Local macOS verification also encountered a host Xcode framework symbol mismatch before compilation. These are environment limitations, not passing build results.
+Local analysis and 11 domain, data, and widget tests pass. The first GitHub Actions attempt was refused because of the account payment/spending restriction. After the user made the repository public, CI started and the macOS build passed on a clean runner. Local Xcode has a framework symbol mismatch.
+
+Android setup explicitly installs supported SDK packages because the setup action defaults to the removed `tools` package. The build uses JDK 21 because the current Android lint implementation calls `List.removeLast()`, which is unavailable on JDK 17. Application Java bytecode targets remain at Java 17. Android APK verification runs after these fixes.

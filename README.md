@@ -4,7 +4,7 @@ macOS와 Android에서 영어 주관식 답안을 채점하는 Flutter 앱입니
 
 ## 실행
 
-Flutter 3.50.1과 플랫폼 빌드 도구를 설치하세요.
+Flutter 3.50.1과 플랫폼 빌드 도구를 설치하세요. Android 빌드는 JDK 21을 사용합니다.
 
 ```sh
 flutter pub get --enforce-lockfile

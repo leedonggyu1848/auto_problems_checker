@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
+import '../data/vlm_provider.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/document_crop.dart';
 import '../domain/grading_engine.dart';
 import '../data/local_store.dart';
 import '../domain/models.dart';
 import 'crop_dialog.dart';
+import 'camera_capture.dart';
 import 'json_view.dart';
 import 'widgets.dart';
 
@@ -69,6 +71,16 @@ class _KeyScreenState extends State<KeyScreen> {
         photos.addAll(added);
         activePhoto = photos.length - added.length;
       });
+      if (camera &&
+          await askForNextPhoto(
+            context,
+            photo: photos[activePhoto],
+            count: photos.length,
+            maxPhotos: VlmProvider.maxKeyPhotos,
+          ) &&
+          mounted) {
+        await pick(true);
+      }
     }
   }
 
@@ -363,9 +375,11 @@ class _KeyScreenState extends State<KeyScreen> {
                     ),
                     if (Platform.isAndroid)
                       OutlinedButton.icon(
-                        onPressed: () => pick(true),
+                        onPressed: photos.length < VlmProvider.maxKeyPhotos
+                            ? () => pick(true)
+                            : null,
                         icon: const Icon(Icons.camera_alt_outlined),
-                        label: const Text('촬영'),
+                        label: Text(photos.isEmpty ? '촬영' : '한 장 더 촬영'),
                       ),
                   ],
                 ),

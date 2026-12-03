@@ -10,6 +10,7 @@ import '../data/local_store.dart';
 import '../domain/document_crop.dart';
 import '../domain/models.dart';
 import 'crop_dialog.dart';
+import 'camera_capture.dart';
 import 'grading_list.dart';
 import 'widgets.dart';
 
@@ -96,6 +97,16 @@ class _CaptureScreenState extends State<CaptureScreen> {
         shown = pages.length;
         pages.addAll(added);
       });
+      if (camera &&
+          await askForNextPhoto(
+            context,
+            photo: pages[shown].prepared,
+            count: pages.length,
+            maxPhotos: maxPages,
+          ) &&
+          mounted) {
+        await pick(true);
+      }
     }
   }
 
@@ -419,9 +430,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 ),
                 if (Platform.isAndroid)
                   OutlinedButton.icon(
-                    onPressed: () => pick(true),
+                    onPressed: pages.length < maxPages
+                        ? () => pick(true)
+                        : null,
                     icon: const Icon(Icons.camera_alt_outlined),
-                    label: const Text('촬영'),
+                    label: Text(pages.isEmpty ? '촬영' : '한 장 더 촬영'),
                   ),
               ],
             ),

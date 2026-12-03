@@ -123,7 +123,10 @@ void main() {
         ..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await c.addKey('Exam', keyItems({1: 'apple'}));
       final submission = await c.saveSubmission('Exam', 'First', [jpeg(10)]);
-      c.requestGrading([submission.id]);
+      final grading = expectLater(
+        c.gradeSubmissions([submission.id], selectResult: false),
+        throwsA(isA<ApiFailure>()),
+      );
       await provider.started.future;
       expect(c.busy, isFalse);
       expect((await store.load())['gradingIds'], [submission.id]);
@@ -138,9 +141,7 @@ void main() {
       expect(second, isNotNull);
       expect(c.isGrading(submission.id), isTrue);
       provider.response.completeError(const ApiFailure('채점 API 실패'));
-      for (var i = 0; i < 100 && c.isGrading(submission.id); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      await grading;
       expect(c.isGrading(submission.id), isFalse);
       final persisted = await store.load();
       expect(persisted['gradingIds'], isEmpty);

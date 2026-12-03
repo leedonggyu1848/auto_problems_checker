@@ -48,6 +48,48 @@ class _ResultScreenState extends State<ResultScreen> {
     if (ok == true && mounted) setState(() => previous = null);
   }
 
+  Future<void> deleteCurrent(GradeResult r) async {
+    final c = widget.controller;
+    final linked = c.submissions.where((s) => s.id == r.id).toList();
+    final photos = <String>{
+      ...r.imagePaths,
+      for (final s in linked) ...s.imagePaths,
+    };
+    final notice = linked.isNotEmpty && photos.isNotEmpty
+        ? '연결된 답안과 사진 ${photos.length}장도 함께 삭제합니다.'
+        : linked.isNotEmpty
+        ? '연결된 답안도 함께 삭제합니다.'
+        : photos.isNotEmpty
+        ? '사진 ${photos.length}장도 함께 삭제합니다.'
+        : '이 채점 이력을 삭제합니다.';
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${r.student} · ${r.exam} 삭제'),
+        content: Text(notice),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final ok = await c.run('삭제 중', () async {
+      await c.deleteResult(r.id);
+      return true;
+    });
+    if (ok == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('삭제됨')));
+    }
+  }
+
   Widget section(BuildContext context, String title, List<GradeItem> items) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 20),
@@ -267,6 +309,12 @@ class _ResultScreenState extends State<ResultScreen> {
               },
               child: const Text('결과 저장'),
             ),
+            if (c.results.any((x) => x.id == r.id))
+              OutlinedButton.icon(
+                onPressed: () => deleteCurrent(r),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('이력 삭제'),
+              ),
           ],
         ),
       ],

@@ -112,19 +112,22 @@ class LocalStore {
     ];
   }
 
-  /// Deletes saved pages and their numbered folder once empty.
+  /// Deletes saved pages and their numbered folders once empty.
   Future<void> deletePages(List<String> paths) async {
+    final dirs = <String>{};
     for (final path in paths) {
       final file = File(path);
+      dirs.add(file.parent.path);
       if (await file.exists()) await file.delete();
     }
-    if (paths.isEmpty) return;
-    final dir = File(paths.first).parent;
-    if (dir.path.startsWith('${root.path}/') &&
-        dir.path != root.path &&
-        await dir.exists() &&
-        await dir.list().isEmpty) {
-      await dir.delete();
+    for (final dirPath in dirs) {
+      final dir = Directory(dirPath);
+      if (dir.path.startsWith('${root.path}/') &&
+          dir.path != root.path &&
+          await dir.exists() &&
+          await dir.list().isEmpty) {
+        await dir.delete();
+      }
     }
   }
 }

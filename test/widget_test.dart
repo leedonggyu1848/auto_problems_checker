@@ -405,14 +405,128 @@ void main() {
     await tester.tap(check('가 선택'));
     await tester.tap(check('나 선택'));
     await tester.pump();
-    expect(find.text('선택 삭제 1'), findsOneWidget, reason: '가 is graded');
-    await tester.tap(find.text('선택 삭제 1'));
+    expect(
+      find.text('선택 삭제 2'),
+      findsOneWidget,
+      reason: 'graded 가 can also be deleted',
+    );
+    await tester.tap(find.text('선택 삭제 2'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('채점된 1건은 삭제하지 않습니다'), findsOneWidget);
+    expect(find.textContaining('채점 이력 1건도 함께 삭제합니다'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '삭제'));
     await tester.pump();
     await waitIdle();
-    expect(c.submissions.map((s) => s.student).toSet(), {'가', '다'});
+    expect(c.submissions.map((s) => s.student).toSet(), {'다'});
+    expect(c.results.map((r) => r.student).toSet(), {'다'});
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'graded records can be deleted from grading list, history screen, and result screen',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wordmark-del-history');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(430, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(LocalStore(dir));
+      final page = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 20, height: 30)),
+      );
+      await tester.runAsync(() async {
+        for (final name in ['가', '나', '다', '라']) {
+          final s = await c.saveSubmission('Day 1', name, [page]);
+          await c.saveResult(
+            GradeResult(
+              id: s.id,
+              exam: 'Day 1',
+              student: name,
+              imagePaths: s.imagePaths,
+              date: DateTime(2026, 1, 1, 9, 0),
+              items: const [
+                GradeItem(
+                  index: 1,
+                  expected: 'apple',
+                  read: 'apple',
+                  automaticCorrect: true,
+                ),
+              ],
+            ),
+          );
+        }
+      });
+
+      Future<void> waitIdle() async {
+        for (var i = 0; i < 200 && c.busy; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      c.gradingView = true;
+      await tester.pumpWidget(WordmarkApp(controller: c));
+
+      // 1. Delete a graded item via popup menu in grading list.
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('더 보기').first);
+      await tester.pumpAndSettle();
+      expect(find.text('삭제'), findsOneWidget);
+      await tester.tap(find.text('삭제'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('채점 이력과 사진 1장도 함께 삭제합니다'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await tester.pump();
+      await waitIdle();
+      expect(c.results.length, 3);
+      expect(c.submissions.length, 3);
+
+      // 2. Delete one item and then bulk-delete from history screen.
+      await tester.tap(find.text('채점 이력').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('삭제').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await tester.pump();
+      await waitIdle();
+      expect(c.results.length, 2);
+      expect(c.submissions.length, 2);
+
+      final remaining = c.results.first;
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Checkbox &&
+              w.semanticLabel == '${remaining.student} · ${remaining.exam} 선택',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('선택 삭제 1'), findsOneWidget);
+      await tester.tap(find.text('선택 삭제 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await tester.pump();
+      await waitIdle();
+      expect(c.results.length, 1);
+      expect(c.submissions.length, 1);
+
+      // 3. Open the last record and delete it from result screen.
+      await tester.tap(find.text('결과 보기'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('이력 삭제'));
+      await tester.tap(find.text('이력 삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await tester.pump();
+      await waitIdle();
+      expect(c.results, isEmpty);
+      expect(c.submissions, isEmpty);
+      expect(c.current, isNull);
+      expect(find.text('채점 결과 없음'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

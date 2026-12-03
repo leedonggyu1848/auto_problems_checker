@@ -86,4 +86,137 @@ void main() {
       ),
     );
   });
+  group('empty or cut replies explain why', () {
+    Future<String> failure(Vendor vendor, Map<String, dynamic> reply) async {
+      final dio = Dio()..httpClientAdapter = CatalogAdapter([reply]);
+      try {
+        await VlmProvider(dio)
+            .readKey(ApiConfig(vendor, 'vision', 'secret'), [Uint8List(1)]);
+      } on ApiFailure catch (e) {
+        return e.message;
+      }
+      fail('expected ApiFailure');
+    }
+
+    test('Gemini thinking that uses up the output limit', () async {
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? s, {int? wrapWidth}) {
+        if (s != null) lines.add(s);
+      };
+      addTearDown(() => debugPrint = original);
+      final message = await failure(Vendor.gemini, {
+        'candidates': [
+          {
+            'content': {'role': 'model'},
+            'finishReason': 'MAX_TOKENS',
+          },
+        ],
+        'usageMetadata': {
+          'candidatesTokenCount': 0,
+          'thoughtsTokenCount': 8190,
+        },
+      });
+      expect(message, contains('출력 한도(8192토큰)'));
+      expect(message, contains('8190토큰을 생각'));
+      expect(lines.first, contains('finish=MAX_TOKENS'));
+      expect(lines.first, contains('thinking=8190'));
+      expect(lines.join(), isNot(contains('secret')));
+    });
+    test('Gemini partial text cut at the limit is not used', () async {
+      final message = await failure(Vendor.gemini, {
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': '1,1,app'},
+              ],
+            },
+            'finishReason': 'MAX_TOKENS',
+          },
+        ],
+      });
+      expect(message, contains('응답이 잘렸습니다'));
+    });
+    test('Gemini recitation, safety and blocked prompts', () async {
+      expect(
+        await failure(Vendor.gemini, {
+          'candidates': [
+            {'finishReason': 'RECITATION'},
+          ],
+        }),
+        contains('RECITATION'),
+      );
+      expect(
+        await failure(Vendor.gemini, {
+          'candidates': [
+            {'finishReason': 'SAFETY'},
+          ],
+        }),
+        contains('안전 필터'),
+      );
+      expect(
+        await failure(Vendor.gemini, {
+          'promptFeedback': {'blockReason': 'OTHER'},
+        }),
+        contains('거부했습니다 (OTHER)'),
+      );
+    });
+    test('thought parts are not taken as the answer', () async {
+      expect(
+        await failure(Vendor.gemini, {
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'thinking...', 'thought': true},
+                ],
+              },
+              'finishReason': 'STOP',
+            },
+          ],
+        }),
+        contains('빈 응답을 반환했습니다 (종료 사유: STOP)'),
+      );
+    });
+    test('OpenAI and Claude limits and refusals', () async {
+      expect(
+        await failure(Vendor.openai, {
+          'choices': [
+            {
+              'message': {'content': null},
+              'finish_reason': 'length',
+            },
+          ],
+          'usage': {
+            'completion_tokens': 8192,
+            'completion_tokens_details': {'reasoning_tokens': 8000},
+          },
+        }),
+        allOf(contains('출력 한도'), contains('8000토큰')),
+      );
+      expect(
+        await failure(Vendor.openai, {
+          'choices': [
+            {
+              'message': {'content': null, 'refusal': 'cannot help'},
+              'finish_reason': 'stop',
+            },
+          ],
+        }),
+        contains('거부했습니다 (cannot help)'),
+      );
+      expect(
+        await failure(Vendor.claude, {
+          'content': [],
+          'stop_reason': 'max_tokens',
+        }),
+        contains('출력 한도'),
+      );
+      expect(
+        await failure(Vendor.claude, {'content': [], 'stop_reason': 'refusal'}),
+        contains('안전 필터'),
+      );
+    });
+  });
 }

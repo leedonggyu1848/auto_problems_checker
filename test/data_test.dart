@@ -245,7 +245,10 @@ void main() {
       final adapter = Adapter()..status = 429;
       final dio = Dio()..httpClientAdapter = adapter;
       final store = LocalStore(dir),
-          c = AppController(LocalStore(dir), provider: VlmProvider(dio));
+          c = AppController(
+            LocalStore(dir),
+            provider: VlmProvider(dio, (_) async {}),
+          );
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await c.addKey('Exam', keyItems({1: 'apple', 2: 'book'}));
       final saved = await c.saveSubmission('Exam', 'Student', [

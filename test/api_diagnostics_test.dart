@@ -32,19 +32,18 @@ void main() {
     };
     addTearDown(() => debugPrint = original);
     final encoded = base64Encode(Uint8List(150));
-    final adapter = CatalogAdapter([
-      {
-        'error': {
-          'code': 503,
-          'status': 'UNAVAILABLE',
-          'message':
-              'Model busy. Retry later. Key secret-value. data:image/jpeg;base64,$encoded',
-        },
+    final errorBody = {
+      'error': {
+        'code': 503,
+        'status': 'UNAVAILABLE',
+        'message':
+            'Model busy. Retry later. Key secret-value. data:image/jpeg;base64,$encoded',
       },
-    ])..status = 503;
+    };
+    final adapter = CatalogAdapter(List.filled(3, errorBody))..status = 503;
     final dio = Dio()..httpClientAdapter = adapter;
     try {
-      await VlmProvider(dio).readKey(
+      await VlmProvider(dio, (_) async {}).readKey(
         const ApiConfig(Vendor.gemini, 'gemini-3.8-flash', 'secret-value'),
         [
           Uint8List.fromList([1]),

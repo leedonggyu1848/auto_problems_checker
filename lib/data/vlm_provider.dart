@@ -110,13 +110,17 @@ Rules:
 - Each reference item's "context" is the complete question with the printed answer filled in. The student usually writes only the part that fills the blank(s); find it in the context. The student's answer must be the same as that printed part: the same words, spelling and word order. A different wording, synonym or word order is wrong even if the meaning is the same. Do not correct the student's spelling.
 - Punctuation (periods, commas, question and exclamation marks, colons, semicolons, quotation marks) is not part of correctness: ignore missing, extra or different punctuation, and never mark punctuation as wrong.
 - When a question has several blanks, the student must fill every one of them.
-- verdict "O": correct. "X": wrong or blank. "?": the handwriting is unreadable, overwritten, cut off, or you cannot tell which question it belongs to.
-- "read": exactly what the student wrote, or "[blank]" if empty.
-- "reason": a short Korean explanation when the verdict is "X" or "?"; omit it for "O".
-- "wrong": for "X" or "?", the exact parts of "read" that are wrong or unreadable, copied character for character (for example ["goed"] or ["ie"]); the whole "read" if all of it is wrong; [] if blank. Omit it for "O".
+- Every reference question number must appear exactly once, in either "ok" or "wrong" (never both, never omitted).
+- "ok": list of question numbers whose answer is correct.
+- "wrong": list of objects for every question that is wrong, blank, or uncertain:
+  - "index": question number.
+  - "verdict": "X" (wrong or blank) or "?" (handwriting is unreadable, overwritten, cut off, or you cannot tell which question it belongs to).
+  - "read": exactly what the student wrote, or "[blank]" if empty.
+  - "reason": a short Korean explanation.
+  - "wrong": the exact parts of "read" that are wrong or unreadable, copied character for character (for example ["goed"] or ["ie"]); the whole "read" if all of it is wrong; [] if blank.
 
-Return only one JSON object, no markdown, with one entry per reference question:
-{"items":[{"index":1,"read":"...","verdict":"X","reason":"...","wrong":["..."]}]}
+Return only one JSON object, no markdown:
+{"ok":[1,3],"wrong":[{"index":2,"verdict":"X","read":"...","reason":"...","wrong":["..."]}]}
 
 Reference:
 ${jsonEncode(reference)}

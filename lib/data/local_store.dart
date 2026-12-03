@@ -21,6 +21,10 @@ Uint8List _prepare(Uint8List bytes) {
   // Handwriting reads the same in grayscale; with no color the chroma
   // channels are constant and the JPEG is much smaller to upload.
   image = img.grayscale(image);
+  // Drop camera EXIF (GPS, device info, thumbnail) and color ICC profiles
+  // so they are never uploaded or stored with prepared photos.
+  image.exif = img.ExifData();
+  image.iccProfile = null;
   return Uint8List.fromList(
     img.encodeJpg(image, quality: 90, chroma: img.JpegChroma.yuv420),
   );

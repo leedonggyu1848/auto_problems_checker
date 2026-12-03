@@ -12,7 +12,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/domain/models.dart';
 
 const gradingJson =
-    '{"items":[{"index":1,"read":"apple","verdict":"O"},{"index":2,"read":"bok","verdict":"X","reason":"철자 오류"}]}';
+    '{"ok":[1],"wrong":[{"index":2,"verdict":"X","read":"bok","reason":"철자 오류","wrong":["bok"]}]}';
 
 class Adapter implements HttpClientAdapter {
   RequestOptions? request;
@@ -564,6 +564,24 @@ void main() {
       final gray = await prepareImage(source);
       final color = img.encodeJpg(colorful, quality: 90);
       expect(gray.length, lessThan(color.length));
+
+      final withMeta = img.Image(width: 64, height: 64);
+      img.fill(withMeta, color: img.ColorRgb8(200, 150, 100));
+      withMeta.exif.imageIfd.make = 'TestCam';
+      withMeta.iccProfile = img.IccProfile(
+        'sRGB',
+        img.IccProfileCompression.none,
+        Uint8List.fromList(List<int>.filled(64, 7)),
+      );
+      final encodedWithMeta = Uint8List.fromList(img.encodeJpg(withMeta));
+      final before = img.decodeJpg(encodedWithMeta)!;
+      expect(before.exif.isEmpty, isFalse);
+      expect(before.iccProfile, isNotNull);
+
+      final stripped = await prepareImage(encodedWithMeta);
+      final after = img.decodeJpg(stripped)!;
+      expect(after.exif.isEmpty, isTrue);
+      expect(after.iccProfile, isNull);
     },
   );
 }

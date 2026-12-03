@@ -71,7 +71,7 @@ void main() {
       VlmProvider(dio).readStudent(
         const ApiConfig(Vendor.gemini, 'vision', 'secret'),
         [Uint8List(1)],
-        [1],
+        const {"items": []},
       ),
       throwsA(
         isA<ApiFailure>().having(

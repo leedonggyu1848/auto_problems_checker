@@ -1,36 +1,112 @@
+/// One question of an answer-key reference, detailed enough for a grader
+/// model to judge a student's answer.
+class KeyItem {
+  final int index;
+
+  /// The answer exactly as printed on the key.
+  final String answer;
+
+  /// Other answers the key explicitly accepts.
+  final List<String> accepted;
+
+  /// What a grader needs to judge this question: the sentence or blank,
+  /// choices, required form, hints. Empty when the answer alone suffices.
+  final String context;
+
+  /// Why the extractor could not settle this item (several candidates,
+  /// missing or unreadable answer). Kept only while reviewing.
+  final String? review;
+
+  /// Placeholder answer for an item a person still has to fill in.
+  static const unresolved = '_';
+
+  /// Whether a person still has to fill in the answer.
+  bool get needsReview => answer.trim().isEmpty || answer.trim() == unresolved;
+  const KeyItem({
+    required this.index,
+    required this.answer,
+    this.accepted = const [],
+    this.context = '',
+    this.review,
+  });
+  KeyItem copyWith({
+    String? answer,
+    List<String>? accepted,
+    String? context,
+    String? Function()? review,
+  }) => KeyItem(
+    index: index,
+    answer: answer ?? this.answer,
+    accepted: accepted ?? this.accepted,
+    context: context ?? this.context,
+    review: review == null ? this.review : review(),
+  );
+  Map<String, dynamic> toJson() => {
+    'index': index,
+    'answer': answer,
+    if (accepted.isNotEmpty) 'accepted': accepted,
+    if (context.isNotEmpty) 'context': context,
+    if (review != null) 'review': review,
+  };
+  factory KeyItem.fromJson(Map<String, dynamic> j) => KeyItem(
+    index: j['index'] as int,
+    answer: j['answer'] as String,
+    accepted: (j['accepted'] as List? ?? []).cast<String>(),
+    context: j['context'] as String? ?? '',
+    review: j['review'] as String?,
+  );
+}
+
+List<KeyItem> keyItems(Map<int, String> answers) =>
+    [for (final e in answers.entries) KeyItem(index: e.key, answer: e.value)]
+      ..sort((a, b) => a.index.compareTo(b.index));
+
+/// A saved answer key: the per-question grading reference.
 class AnswerKey {
   final String id;
   final String name;
-  final Map<int, String> answers;
+  final List<KeyItem> items;
 
   /// Saved answer-key photos in page order; empty for typed keys.
   final List<String> imagePaths;
-  const AnswerKey(
-    this.id,
-    this.name,
-    this.answers, {
-    this.imagePaths = const [],
-  });
+  const AnswerKey(this.id, this.name, this.items, {this.imagePaths = const []});
+  AnswerKey.plain(String id, String name, Map<int, String> answers)
+    : this(id, name, keyItems(answers));
+  Map<int, String> get answers => {for (final i in items) i.index: i.answer};
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
-    'answers': answers.map((k, v) => MapEntry('$k', v)),
+    'items': items.map((i) => i.toJson()).toList(),
     if (imagePaths.isNotEmpty) 'imagePaths': imagePaths,
   };
   factory AnswerKey.fromJson(Map<String, dynamic> j) => AnswerKey(
     j['id'] as String,
     j['name'] as String,
-    (j['answers'] as Map<String, dynamic>).map(
-      (k, v) => MapEntry(int.parse(k), v as String),
-    ),
+    j['items'] is List
+        ? [
+            for (final i in j['items'] as List)
+              KeyItem.fromJson(Map<String, dynamic>.from(i as Map)),
+          ]
+        : keyItems(
+            (j['answers'] as Map<String, dynamic>).map(
+              (k, v) => MapEntry(int.parse(k), v as String),
+            ),
+          ),
     imagePaths: readImagePaths(j),
   );
-}
 
-class Reading {
-  final String word;
-  final bool high;
-  const Reading(this.word, this.high);
+  /// The reference sent to the grader, without review notes.
+  Map<String, dynamic> gradingReference() => {
+    'items': [
+      for (final i in items)
+        {
+          'index': i.index,
+          'answer': i.answer,
+          if (i.accepted.isNotEmpty) 'accepted': i.accepted,
+          if (i.context.isNotEmpty) 'context': i.context,
+        },
+    ],
+  };
 }
 
 class GradeItem {
@@ -38,7 +114,19 @@ class GradeItem {
   final String expected;
   final String read;
   final bool automaticCorrect;
+
+  /// Why the answer needs a person to check it; such items count as wrong.
   final String? uncertainty;
+
+  /// The grader's short explanation for a wrong answer.
+  final String? reason;
+
+  /// The question as the key described it when graded (sentence, blank,
+  /// choices); empty when the key had no context.
+  final String question;
+
+  /// Parts of [read] the grader judged wrong or unreadable.
+  final List<String> wrongParts;
   final bool? override;
   const GradeItem({
     required this.index,
@@ -46,6 +134,9 @@ class GradeItem {
     required this.read,
     required this.automaticCorrect,
     this.uncertainty,
+    this.reason,
+    this.question = '',
+    this.wrongParts = const [],
     this.override,
   });
   bool get correct => override ?? automaticCorrect;
@@ -55,6 +146,9 @@ class GradeItem {
     read: read,
     automaticCorrect: automaticCorrect,
     uncertainty: uncertainty,
+    reason: reason,
+    question: question,
+    wrongParts: wrongParts,
     override: value,
   );
   Map<String, dynamic> toJson() => {
@@ -63,6 +157,9 @@ class GradeItem {
     'read': read,
     'correct': automaticCorrect,
     'uncertainty': uncertainty,
+    if (reason != null) 'reason': reason,
+    if (question.isNotEmpty) 'question': question,
+    if (wrongParts.isNotEmpty) 'wrongParts': wrongParts,
     'override': override,
   };
   factory GradeItem.fromJson(Map<String, dynamic> j) => GradeItem(
@@ -71,6 +168,9 @@ class GradeItem {
     read: j['read'] as String,
     automaticCorrect: j['correct'] as bool,
     uncertainty: j['uncertainty'] as String?,
+    reason: j['reason'] as String?,
+    question: j['question'] as String? ?? '',
+    wrongParts: (j['wrongParts'] as List? ?? []).cast<String>(),
     override: j['override'] as bool?,
   );
 }

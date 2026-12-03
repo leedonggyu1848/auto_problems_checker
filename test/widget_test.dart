@@ -53,7 +53,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('7번'), findsOneWidget);
       expect(find.text('1번'), findsNothing);
-      expect(find.text('틀린 문항 1개'), findsOneWidget);
+      expect(find.text('확인 필요 1'), findsOneWidget);
+      expect(find.text('판독 불확실'), findsOneWidget);
       expect(find.text('50'), findsOneWidget);
       await tester.tap(find.text('7번'));
       await tester.pumpAndSettle();
@@ -118,7 +119,7 @@ void main() {
       final c = AppController(MemoryStore(dir));
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await tester.runAsync(() async {
-        await c.addKey('Day 1', {1: 'apple'});
+        await c.addKey('Day 1', keyItems({1: 'apple'}));
         await c.saveSubmission('Day 2', '민수', [
           Uint8List.fromList([1]),
         ]);

@@ -48,6 +48,89 @@ class _ResultScreenState extends State<ResultScreen> {
     if (ok == true && mounted) setState(() => previous = null);
   }
 
+  Widget section(BuildContext context, String title, List<GradeItem> items) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final i in items) tile(context, i),
+          ],
+        ),
+      );
+
+  /// One wrong or uncertain question in full, with the student's answer in
+  /// place and the parts judged wrong in red. Tapping selects it.
+  Widget tile(BuildContext context, GradeItem i) {
+    final on = selected.contains(i.index);
+    final unsure = i.uncertainty != null;
+    final note = i.uncertainty ?? i.reason;
+    final body = Theme.of(context).textTheme.bodyLarge
+        ?.copyWith(color: ink, height: 1.5);
+    return Semantics(
+      label: '${i.index}번 ${unsure ? '확인 필요' : '오답'}',
+      selected: on,
+      button: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: on ? const Color(0xffe8f0e3) : const Color(0xfffffaf7),
+          shape: RoundedRectangleBorder(
+            side: BorderSide(color: on ? green : const Color(0xffe4d4cb)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(
+              () => on ? selected.remove(i.index) : selected.add(i.index),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        unsure ? '?' : 'X',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: unsure ? _amber : _red,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${i.index}번',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const Spacer(),
+                      if (on) const Icon(Icons.check_circle, color: green),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text.rich(TextSpan(style: body, children: questionSpans(i))),
+                  const SizedBox(height: 8),
+                  Text(
+                    '정답 ${i.expected}',
+                    style: const TextStyle(color: green, fontSize: 13),
+                  ),
+                  if (note != null)
+                    Text(
+                      note,
+                      style: const TextStyle(color: _amber, fontSize: 13),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller, r = c.current;
@@ -62,7 +145,8 @@ class _ResultScreenState extends State<ResultScreen> {
       previous = null;
     }
     final wrong = r.items.where((i) => !i.correct).toList(),
-        uncertain = wrong.where((i) => i.uncertainty != null).length;
+        incorrect = wrong.where((i) => i.uncertainty == null).toList(),
+        uncertain = wrong.where((i) => i.uncertainty != null).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -78,8 +162,8 @@ class _ResultScreenState extends State<ResultScreen> {
             final values = [
               ('현재 점수 / 100점', r.score.toStringAsFixed(0)),
               ('O 정답', '${r.correctCount}'),
-              ('X 오답', '${wrong.length}'),
-              ('오답 중 판독 불확실', '$uncertain'),
+              ('X 오답', '${incorrect.length}'),
+              ('확인 필요', '${uncertain.length}'),
             ];
             return Wrap(
               spacing: 12,
@@ -110,82 +194,17 @@ class _ResultScreenState extends State<ResultScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 18,
-                runSpacing: 8,
-                children: [
-                  Text(
-                    '틀린 문항 ${wrong.length}개',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
               if (wrong.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('모든 문항이 정답입니다.'),
                 )
-              else
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: wrong
-                      .map(
-                        (i) => Semantics(
-                          label:
-                              '${i.index}번 오답${i.uncertainty != null ? ', 판독 불확실' : ''}',
-                          selected: selected.contains(i.index),
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: selected.contains(i.index)
-                                  ? const Color(0xffe8f0e3)
-                                  : const Color(0xfffffaf7),
-                              padding: const EdgeInsets.all(16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              side: BorderSide(
-                                color: selected.contains(i.index)
-                                    ? green
-                                    : const Color(0xffe4d4cb),
-                              ),
-                            ),
-                            onPressed: () => setState(
-                              () => selected.contains(i.index)
-                                  ? selected.remove(i.index)
-                                  : selected.add(i.index),
-                            ),
-                            child: SizedBox(
-                              width: 88,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'X',
-                                    style: TextStyle(color: Color(0xffad5547)),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    '${i.index}번',
-                                    style: const TextStyle(fontSize: 28),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    i.uncertainty != null ? '판독 불확실' : '오답',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xff976422),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
+              else ...[
+                if (incorrect.isNotEmpty)
+                  section(context, '오답 ${incorrect.length}', incorrect),
+                if (uncertain.isNotEmpty)
+                  section(context, '확인 필요 ${uncertain.length}', uncertain),
+              ],
               const SizedBox(height: 16),
               Wrap(
                 spacing: 12,
@@ -252,4 +271,82 @@ class _ResultScreenState extends State<ResultScreen> {
       ],
     );
   }
+}
+
+const _red = Color(0xffc62828), _amber = Color(0xff976422);
+
+/// The question with the student's answer placed in its first blank (`__`),
+/// or the question followed by the answer when it has no blank.
+List<InlineSpan> questionSpans(GradeItem i) {
+  final answer = answerSpans(i);
+  final blank = RegExp(r'_{2,}').firstMatch(i.question);
+  if (i.question.isEmpty) {
+    return [
+      const TextSpan(
+        text: '학생 답  ',
+        style: TextStyle(color: Colors.black54),
+      ),
+      ...answer,
+    ];
+  }
+  if (blank == null) {
+    return [
+      TextSpan(text: i.question),
+      const TextSpan(
+        text: '\n학생 답  ',
+        style: TextStyle(color: Colors.black54),
+      ),
+      ...answer,
+    ];
+  }
+  return [
+    TextSpan(text: i.question.substring(0, blank.start)),
+    ...answer,
+    TextSpan(text: i.question.substring(blank.end)),
+  ];
+}
+
+/// The student's answer, underlined, with the parts judged wrong in red.
+/// Without marked parts the whole answer is red.
+List<TextSpan> answerSpans(GradeItem i) {
+  const wrong = TextStyle(
+    color: _red,
+    fontWeight: FontWeight.bold,
+    decoration: TextDecoration.underline,
+    decorationColor: _red,
+  );
+  const plain = TextStyle(
+    fontWeight: FontWeight.bold,
+    decoration: TextDecoration.underline,
+  );
+  final read = i.read.trim();
+  if (read.isEmpty || read == '[blank]') {
+    return const [TextSpan(text: '(빈칸)', style: wrong)];
+  }
+  final marked = List.filled(read.length, false);
+  var from = 0;
+  for (final part in i.wrongParts) {
+    var at = read.indexOf(part, from);
+    if (at < 0) at = read.indexOf(part);
+    if (at < 0) continue;
+    for (var k = at; k < at + part.length; k++) {
+      marked[k] = true;
+    }
+    from = at + part.length;
+  }
+  if (!marked.contains(true)) return [TextSpan(text: read, style: wrong)];
+  final spans = <TextSpan>[];
+  var start = 0;
+  for (var k = 1; k <= read.length; k++) {
+    if (k == read.length || marked[k] != marked[start]) {
+      spans.add(
+        TextSpan(
+          text: read.substring(start, k),
+          style: marked[start] ? wrong : plain,
+        ),
+      );
+      start = k;
+    }
+  }
+  return spans;
 }

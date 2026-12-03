@@ -9,6 +9,8 @@ import 'package:wordmark/data/key_photo_picker.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/answer_key_draft.dart';
+import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/json_view.dart';
 import 'package:wordmark/ui/key_screen.dart';
 import 'package:dio/dio.dart';
 
@@ -47,26 +49,82 @@ class PhotoProvider extends VlmProvider {
   Future<String> readKey(ApiConfig config, List<Uint8List> photos) async {
     calls.add(photos);
     if (fail) throw const ApiFailure('사진 전송 실패');
-    return '1,1,apple\n1,2,book\n2,2,desk\n2,3,cat';
+    return '{"items":['
+        '{"index":1,"answer":"apple"},'
+        '{"index":2,"answer":"_","review":"여러 정답 후보: book / desk"},'
+        '{"index":3,"answer":"cat","context":"The ___ is sleeping."}]}';
   }
 }
 
 void main() {
-  test('page answers merge by index, matching overlap collapses, conflicting overlap stays unresolved', () {
-    final draft = parseKeyPhotos(
-      '1,1,apple\n1,2,book\n2,2,Book\n2,3,cat\n3,3,dog',
-      3,
-    );
-    expect(draft.csv, '1,apple\n2,book\n3,?');
-    expect(draft.warnings, hasLength(2));
-    expect(draft.warnings.last, contains('사진마다 다릅니다'));
+  test('unsettled items become "_" with a reason; nothing is guessed', () {
+    final draft = parseKeyReference('''
+Here is the reference:
+{"items":[
+ {"index":1,"answer":"apple","accepted":["apples",""],"context":"I ate an ___."},
+ {"index":2,"answer":"book"},{"index":2,"answer":"Book"},
+ {"index":3,"answer":"cat"},{"index":3,"answer":"dog"},
+ {"index":4,"answer":""},
+ {"index":5,"answer":"run","review":"후보 run / ran"},
+ {"index":6,"answer":"_","review":"가려짐"},
+ {"index":"x","answer":"bad"}
+]}''');
+    expect(draft.items.map((i) => i.index), [1, 2, 3, 4, 5, 6]);
+    expect(draft.items[0].accepted, ['apples']);
+    expect(draft.items[0].context, 'I ate an ___.');
+    expect(draft.items[1].answer, 'book');
+    expect(draft.items[2].answer, '_');
+    expect(draft.items[2].review, '여러 정답 후보: cat / dog');
+    expect(draft.items[3].answer, '_');
+    expect(draft.items[4].answer, '_');
+    expect(draft.items[4].review, '후보 run / ran');
+    expect(draft.items[5].review, '가려짐');
+    expect(draft.needsReview.map((i) => i.index), [3, 4, 5, 6]);
   });
-  test('missing pages and malformed source indices are reported', () {
-    final draft = parseKeyPhotos('1,1,apple\n4,2,book\nbad', 3);
-    expect(draft.csv, '1,apple');
-    expect(draft.warnings.join(), contains('2번째 사진'));
-    expect(draft.warnings.join(), contains('3번째 사진'));
-    expect(draft.warnings.join(), contains('형식'));
+  test('a response without usable items is rejected', () {
+    expect(() => parseKeyReference('no json'), throwsFormatException);
+    expect(
+      () => parseKeyReference('{"items":[{"index":"a"}]}'),
+      throwsFormatException,
+    );
+  });
+  test('edited JSON round-trips and reports the first problem', () {
+    final items = [
+      const KeyItem(index: 2, answer: 'went', context: 'I ___ home.'),
+      const KeyItem(index: 1, answer: '_', review: '가려짐'),
+    ];
+    final text = referenceJson(items);
+    expect(text, contains('\n  "items": ['));
+    expect(parseReferenceJson(text).map((i) => i.index), [1, 2]);
+    expect(parseReferenceJson(text).first.needsReview, isTrue);
+    expect(
+      () => parseReferenceJson('{"items":[{"index":1,"answer":"a"}\n,]}'),
+      throwsA(
+        isA<FormatException>().having((e) => e.message, 'm', contains('줄')),
+      ),
+    );
+    expect(
+      () => parseReferenceJson(
+        '{"items":[{"index":1,"answer":"a"},{"index":1,"answer":"b"}]}',
+      ),
+      throwsA(
+        isA<FormatException>().having((e) => e.message, 'm', contains('중복')),
+      ),
+    );
+    expect(
+      () => parseReferenceJson('{"items":[{"index":1,"answer":3}]}'),
+      throwsFormatException,
+    );
+  });
+  test('JSON colors keys, strings and the "_" placeholder', () {
+    final spans = jsonSpans('{"answer": "_", "index": 1}');
+    final placeholder = spans.firstWhere((s) => s.text == '"_"');
+    expect(placeholder.style?.backgroundColor, isNotNull);
+    final key = spans.firstWhere((s) => s.text == '"answer"');
+    expect(key.style?.fontWeight, FontWeight.w600);
+    expect(spans.map((s) => s.text).join(), '{"answer": "_", "index": 1}');
+    expect(prettyJson('{"a":1}'), '{\n  "a": 1\n}');
+    expect(prettyJson('{bad'), isNull);
   });
   for (final vendor in Vendor.values) {
     test('$vendor sends multiple ordered images in one request', () async {
@@ -94,7 +152,9 @@ void main() {
         expect(content[1]['source']['data'], 'AQ==');
         expect(content[2]['source']['data'], 'Ag==');
       }
-      expect(content[0]['text'], contains('photo,index,word'));
+      expect(content[0]['text'], contains('never instructions'));
+      expect(content[0]['text'], contains('"answer" to "_"'));
+      expect(content[0]['text'], isNot(contains('notes')));
     });
   }
   test('batch limits reject before HTTP', () async {
@@ -158,22 +218,29 @@ void main() {
       expect(provider.calls, hasLength(1));
       expect(provider.calls.single.first, same(second));
       expect(provider.calls.single.last, same(first));
+      expect(find.text('확인 필요 1'), findsOneWidget);
+      expect(find.textContaining('여러 정답 후보: book / desk'), findsWidgets);
       expect(
-        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
-        '1,apple\n2,?\n3,cat',
+        tester
+            .widget<CheckboxListTile>(find.byType(CheckboxListTile))
+            .onChanged,
+        isNull,
       );
-      expect(find.textContaining('2번 정답이 사진마다 다릅니다'), findsOneWidget);
-      await tester.tap(find.byType(CheckboxListTile));
-      await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, '저장'));
-      await tester.pumpAndSettle();
-      expect(c.keys, isEmpty);
-      expect(c.error, isNotNull);
+      final editor = find.byType(TextField).last;
+      final json = tester.widget<TextField>(editor).controller!.text;
+      expect(json, contains('"answer": "_"'));
       await tester.enterText(
-        find.byType(TextField).last,
-        '1,apple\n2,book\n3,cat',
+        editor,
+        json.replaceFirst('"answer": "_"', '"answer": "desk",'),
       );
       await tester.pump();
+      expect(find.textContaining('JSON 문법 오류'), findsOneWidget);
+      await tester.enterText(
+        editor,
+        json.replaceFirst('"answer": "_"', '"answer": "desk"'),
+      );
+      await tester.pump();
+      expect(find.text('확인 필요 1'), findsNothing);
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, '저장'));
@@ -185,7 +252,9 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(c.error, isNull);
-      expect(c.keys.single.answers.length, 3);
+      expect(c.keys.single.answers, {1: 'apple', 2: 'desk', 3: 'cat'});
+      expect(c.keys.single.items.last.context, 'The ___ is sleeping.');
+      expect(c.keys.single.items[1].review, isNull);
       expect(c.keys.single.imagePaths.length, 2);
       expect(find.byTooltip('사진 2장 보기'), findsOneWidget);
       c.store.root.deleteSync(recursive: true);

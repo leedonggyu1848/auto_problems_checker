@@ -20,12 +20,23 @@ class _ResultScreenState extends State<ResultScreen> {
   final selected = <int>{};
   GradeResult? previous;
   String? activeId;
-  Future<void> correct() async {
+  bool showCorrect = false;
+
+  /// Whether [value] would change [i]: true/false only for items currently
+  /// judged the other way, null only for items with a manual override.
+  bool changes(GradeItem i, bool? value) =>
+      value == null ? i.override != null : i.correct != value;
+
+  Future<void> apply(bool? value) async {
     final c = widget.controller;
     final before = c.current!;
     final updated = before.withItems(
       before.items
-          .map((i) => selected.contains(i.index) ? i.corrected(true) : i)
+          .map(
+            (i) => selected.contains(i.index) && changes(i, value)
+                ? i.corrected(value)
+                : i,
+          )
           .toList(),
     );
     final ok = await c.run('수정 저장 중', () async {
@@ -103,16 +114,47 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
       );
 
-  /// One wrong or uncertain question in full, with the student's answer in
+  Widget correctSection(BuildContext context, List<GradeItem> items) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () => setState(() => showCorrect = !showCorrect),
+          child: Row(
+            children: [
+              Text(
+                '정답 ${items.length}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(width: 8),
+              Icon(showCorrect ? Icons.expand_less : Icons.expand_more),
+            ],
+          ),
+        ),
+        if (showCorrect) ...[
+          const SizedBox(height: 12),
+          for (final i in items) tile(context, i),
+        ],
+      ],
+    ),
+  );
+
+  /// One question in full, question in full, with the student's answer in
   /// place and the parts judged wrong in red. Tapping selects it.
   Widget tile(BuildContext context, GradeItem i) {
     final on = selected.contains(i.index);
-    final unsure = i.uncertainty != null;
-    final note = i.uncertainty ?? i.reason;
+    final unsure = !i.correct && i.uncertainty != null;
+    final note = i.correct ? null : i.uncertainty ?? i.reason;
     final body = Theme.of(context).textTheme.bodyLarge
         ?.copyWith(color: ink, height: 1.5);
     return Semantics(
-      label: '${i.index}번 ${unsure ? '확인 필요' : '오답'}',
+      label:
+          '${i.index}번 ${i.correct
+              ? '정답'
+              : unsure
+              ? '확인 필요'
+              : '오답'}',
       selected: on,
       button: true,
       child: Padding(
@@ -136,10 +178,18 @@ class _ResultScreenState extends State<ResultScreen> {
                   Row(
                     children: [
                       Text(
-                        unsure ? '?' : 'X',
+                        i.correct
+                            ? 'O'
+                            : unsure
+                            ? '?'
+                            : 'X',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: unsure ? _amber : _red,
+                          color: i.correct
+                              ? green
+                              : unsure
+                              ? _amber
+                              : _red,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -148,6 +198,13 @@ class _ResultScreenState extends State<ResultScreen> {
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.bold),
                       ),
+                      if (i.override != null) ...[
+                        const SizedBox(width: 10),
+                        const Text(
+                          '수동 수정',
+                          style: TextStyle(color: Colors.black54, fontSize: 12),
+                        ),
+                      ],
                       const Spacer(),
                       if (on) const Icon(Icons.check_circle, color: green),
                     ],
@@ -174,6 +231,9 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
+  bool pick(GradeResult r, bool? value) =>
+      r.items.any((i) => selected.contains(i.index) && changes(i, value));
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller, r = c.current;
@@ -187,7 +247,8 @@ class _ResultScreenState extends State<ResultScreen> {
       selected.clear();
       previous = null;
     }
-    final wrong = r.items.where((i) => !i.correct).toList(),
+    final right = r.items.where((i) => i.correct).toList(),
+        wrong = r.items.where((i) => !i.correct).toList(),
         incorrect = wrong.where((i) => i.uncertainty == null).toList(),
         uncertain = wrong.where((i) => i.uncertainty != null).toList();
     return Column(
@@ -248,6 +309,7 @@ class _ResultScreenState extends State<ResultScreen> {
                 if (uncertain.isNotEmpty)
                   section(context, '확인 필요 ${uncertain.length}', uncertain),
               ],
+              if (right.isNotEmpty) correctSection(context, right),
               const SizedBox(height: 16),
               Wrap(
                 spacing: 12,
@@ -260,8 +322,16 @@ class _ResultScreenState extends State<ResultScreen> {
                     child: const Text('수정 취소'),
                   ),
                   OutlinedButton(
-                    onPressed: selected.isEmpty ? null : correct,
+                    onPressed: pick(r, true) ? () => apply(true) : null,
                     child: const Text('선택 문항을 정답으로'),
+                  ),
+                  OutlinedButton(
+                    onPressed: pick(r, false) ? () => apply(false) : null,
+                    child: const Text('선택 문항을 오답으로'),
+                  ),
+                  OutlinedButton(
+                    onPressed: pick(r, null) ? () => apply(null) : null,
+                    child: const Text('자동 판정으로'),
                   ),
                 ],
               ),
@@ -295,19 +365,6 @@ class _ResultScreenState extends State<ResultScreen> {
           children: [
             Text(
               '정답 ${r.correctCount}개 · 오답 ${wrong.length}개 / 전체 ${r.items.length}문항',
-            ),
-            FilledButton(
-              onPressed: () async {
-                final ok = await c.run('결과 저장 중', () async {
-                  await c.saveResult(r);
-                  return true;
-                });
-                if (ok == true && context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('저장됨')));
-                }
-              },
-              child: const Text('결과 저장'),
             ),
             if (c.results.any((x) => x.id == r.id))
               OutlinedButton.icon(
@@ -370,9 +427,13 @@ List<TextSpan> answerSpans(GradeItem i) {
     decoration: TextDecoration.underline,
   );
   final read = i.read.trim();
+  if (i.correct && (read.isEmpty || read == '[blank]')) {
+    return const [TextSpan(text: '(정답으로 판정됨)', style: plain)];
+  }
   if (read.isEmpty || read == '[blank]') {
     return const [TextSpan(text: '(빈칸)', style: wrong)];
   }
+  if (i.correct) return [TextSpan(text: read, style: plain)];
   final marked = List.filled(read.length, false);
   var from = 0;
   for (final part in i.wrongParts) {

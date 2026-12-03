@@ -183,78 +183,92 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
-    final state = await store.load();
-    for (final kind in ['key', 'submission']) {
-      try {
-        final draft = await draftStore.load(kind);
-        if (draft != null) drafts[kind] = draft;
-      } catch (_) {
-        _failedDrafts.add(kind);
-        draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
+    Future<void> restore(Map<String, dynamic> state) async {
+      for (final kind in ['key', 'submission']) {
+        try {
+          final draft = await draftStore.load(kind);
+          if (draft != null) drafts[kind] = draft;
+        } catch (_) {
+          _failedDrafts.add(kind);
+          draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
+        }
       }
-    }
-    keys = (state['keys'] as List? ?? [])
-        .map((j) => AnswerKey.fromJson(Map<String, dynamic>.from(j as Map)))
-        .toList();
-    results = (state['results'] as List? ?? [])
-        .map((j) => GradeResult.fromJson(Map<String, dynamic>.from(j as Map)))
-        .toList();
-    final rawSubmissions = [
-      for (final j in state['submissions'] as List? ?? [])
-        Map<String, dynamic>.from(j as Map),
-    ];
-    final interrupted = (state['gradingIds'] as List? ?? []).toSet();
-    submissions = rawSubmissions
-        .map(Submission.fromJson)
-        .map(
-          (s) => interrupted.contains(s.id)
-              ? s.withError('앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
-              : s,
-        )
-        .toList();
-    examKeys = Map<String, String>.from(state['examKeys'] as Map? ?? {});
-    keySheets = [
-      for (final j in state['keySheets'] as List? ?? [])
-        KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
-    ];
-    usage = {
-      for (final e in (state['usage'] as Map? ?? {}).entries)
-        e.key as String: DailyUsage.fromJson(
-          Map<String, dynamic>.from(e.value as Map),
-        ),
-    };
-    // Earlier versions linked keys per submission; keep the newest per exam.
-    for (final j in rawSubmissions) {
-      final keyId = j['keyId'];
-      if (keyId is String) {
-        examKeys.putIfAbsent(j['exam'] as String, () => keyId);
-      }
-    }
-    final legacy = state['pending'];
-    if (legacy is Map) {
-      final job = Map<String, dynamic>.from(legacy);
-      final key = AnswerKey.fromJson(
-        Map<String, dynamic>.from(job['key'] as Map),
-      );
-      if (!keys.any((k) => k.id == key.id)) keys = [...keys, key];
-      examKeys.putIfAbsent(key.name, () => key.id);
-      submissions = [
-        Submission(
-          id: job['id'] as String,
-          exam: key.name,
-          student: job['student'] as String,
-          attempt: 1,
-          imagePaths: readImagePaths(job),
-          savedAt: DateTime.now(),
-          error: '이전 버전에서 완료하지 못한 채점입니다.',
-        ),
-        ...submissions.where((s) => s.id != job['id']),
+      keys = (state['keys'] as List? ?? [])
+          .map((j) => AnswerKey.fromJson(Map<String, dynamic>.from(j as Map)))
+          .toList();
+      results = (state['results'] as List? ?? [])
+          .map((j) => GradeResult.fromJson(Map<String, dynamic>.from(j as Map)))
+          .toList();
+      final rawSubmissions = [
+        for (final j in state['submissions'] as List? ?? [])
+          Map<String, dynamic>.from(j as Map),
       ];
+      final interrupted = (state['gradingIds'] as List? ?? []).toSet();
+      submissions = rawSubmissions
+          .map(Submission.fromJson)
+          .map(
+            (s) => interrupted.contains(s.id)
+                ? s.withError('앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
+                : s,
+          )
+          .toList();
+      examKeys = Map<String, String>.from(state['examKeys'] as Map? ?? {});
+      keySheets = [
+        for (final j in state['keySheets'] as List? ?? [])
+          KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
+      ];
+      usage = {
+        for (final e in (state['usage'] as Map? ?? {}).entries)
+          e.key as String: DailyUsage.fromJson(
+            Map<String, dynamic>.from(e.value as Map),
+          ),
+      };
+      // Earlier versions linked keys per submission; keep the newest per exam.
+      for (final j in rawSubmissions) {
+        final keyId = j['keyId'];
+        if (keyId is String) {
+          examKeys.putIfAbsent(j['exam'] as String, () => keyId);
+        }
+      }
+      final legacy = state['pending'];
+      if (legacy is Map) {
+        final job = Map<String, dynamic>.from(legacy);
+        final key = AnswerKey.fromJson(
+          Map<String, dynamic>.from(job['key'] as Map),
+        );
+        if (!keys.any((k) => k.id == key.id)) keys = [...keys, key];
+        examKeys.putIfAbsent(key.name, () => key.id);
+        submissions = [
+          Submission(
+            id: job['id'] as String,
+            exam: key.name,
+            student: job['student'] as String,
+            attempt: 1,
+            imagePaths: readImagePaths(job),
+            savedAt: DateTime.now(),
+            error: '이전 버전에서 완료하지 못한 채점입니다.',
+          ),
+          ...submissions.where((s) => s.id != job['id']),
+        ];
+      }
+      try {
+        config = await settings.load();
+      } catch (_) {
+        startupError = 'API 설정을 읽지 못했습니다. 설정 화면에서 다시 입력하세요.';
+      }
     }
+
     try {
-      config = await settings.load();
+      await restore(await store.load());
     } catch (_) {
-      startupError = 'API 설정을 읽지 못했습니다. 설정 화면에서 다시 입력하세요.';
+      if (store.recoveredFromBackup) rethrow;
+      await restore(await store.loadBackup());
+    }
+    await store.acceptRecovery();
+    if (store.recoveredFromBackup) {
+      startupError =
+          '저장 데이터가 손상되어 마지막 백업에서 복구했습니다. 최근 작업 일부가 없을 수 있습니다.'
+          '${startupError == null ? '' : '\n$startupError'}';
     }
     notifyListeners();
   }
@@ -793,7 +807,10 @@ class AppController extends ChangeNotifier {
       await store.deletePages(paths);
       rethrow;
     }
-    if (!isGraded(s)) await store.deletePages(s.imagePaths);
+    final referenced = _referencedImagePaths();
+    await store.deletePages(
+      s.imagePaths.where((path) => !referenced.contains(path)).toList(),
+    );
   }
 
   /// Deletes the chosen submissions (graded or not), any grading results with

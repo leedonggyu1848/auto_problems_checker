@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../app_controller.dart';
 import '../data/local_store.dart';
+import '../domain/document_crop.dart';
 import '../domain/models.dart';
 import 'crop_dialog.dart';
 import 'grading_list.dart';
@@ -133,6 +134,87 @@ class _CaptureScreenState extends State<CaptureScreen> {
       () =>
           pages[index] = (original: uncut, prepared: prepared, uncropped: null),
     );
+  }
+
+  /// Automatically crops every page that has not been cropped yet, keeping
+  /// each uncut original so individual or all crops can be undone before saving.
+  Future<void> cropAll() async {
+    final snapshot = List.of(pages);
+    final targets = [
+      for (var i = 0; i < snapshot.length; i++)
+        if (snapshot[i].uncropped == null) i,
+    ];
+    if (targets.isEmpty) return;
+    final result = await widget.controller.run('전체 자동 자르기 중', () async {
+      final cropped = <int, ({Uint8List original, Uint8List prepared})>{};
+      var failed = 0;
+      for (final i in targets) {
+        final page = snapshot[i];
+        final corners = await detectPaper(page.original);
+        if (corners == null) {
+          failed++;
+          continue;
+        }
+        final cut = await cropPaper(page.original, corners);
+        final prepared = await prepareImage(cut);
+        cropped[i] = (original: cut, prepared: prepared);
+      }
+      return (cropped: cropped, failed: failed);
+    });
+    if (result == null || !mounted) return;
+    if (result.cropped.isNotEmpty) {
+      setState(() {
+        for (final entry in result.cropped.entries) {
+          final i = entry.key;
+          if (i < pages.length && pages[i] == snapshot[i]) {
+            pages[i] = (
+              original: entry.value.original,
+              prepared: entry.value.prepared,
+              uncropped: snapshot[i].original,
+            );
+          }
+        }
+      });
+    }
+    final ok = result.cropped.length, fail = result.failed;
+    final message = ok == 0
+        ? '자동 인식 실패 · 직접 자르기를 사용하세요'
+        : fail == 0
+        ? '$ok장 자동 자르기 완료'
+        : '$ok장 완료 · $fail장 자동 인식 실패';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Restores every cropped page back to its uncut original before saving.
+  Future<void> undoAllCrops() async {
+    final snapshot = List.of(pages);
+    final targets = [
+      for (var i = 0; i < snapshot.length; i++)
+        if (snapshot[i].uncropped != null) i,
+    ];
+    if (targets.isEmpty) return;
+    final restored = await widget.controller.run('원래대로 되돌리는 중', () async {
+      final map = <int, ({Uint8List original, Uint8List prepared})>{};
+      for (final i in targets) {
+        final uncut = snapshot[i].uncropped!;
+        map[i] = (original: uncut, prepared: await prepareImage(uncut));
+      }
+      return map;
+    });
+    if (restored == null || !mounted) return;
+    setState(() {
+      for (final entry in restored.entries) {
+        final i = entry.key;
+        if (i < pages.length && pages[i] == snapshot[i]) {
+          pages[i] = (
+            original: entry.value.original,
+            prepared: entry.value.prepared,
+            uncropped: null,
+          );
+        }
+      }
+    });
   }
 
   void removePage(int index) => setState(() {
@@ -395,6 +477,14 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 onAuto: () => crop(shown, manual: false),
                 onManual: () => crop(shown, manual: true),
                 onUndo: () => undoCrop(shown),
+                onAutoAll:
+                    pages.length > 1 && pages.any((p) => p.uncropped == null)
+                    ? cropAll
+                    : null,
+                onUndoAll:
+                    pages.length > 1 && pages.any((p) => p.uncropped != null)
+                    ? undoAllCrops
+                    : null,
               ),
               if (pages.length > 1)
                 SizedBox(

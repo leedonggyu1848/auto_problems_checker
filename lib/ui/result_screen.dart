@@ -275,11 +275,12 @@ class _ResultScreenState extends State<ResultScreen> {
 
 const _red = Color(0xffc62828), _amber = Color(0xff976422);
 
-/// The question with the student's answer placed in its first blank (`__`),
-/// or the question followed by the answer when it has no blank.
+/// The question with the student's answer placed in its blank (`__`) when
+/// it has exactly one, otherwise the question followed by the answer.
 List<InlineSpan> questionSpans(GradeItem i) {
   final answer = answerSpans(i);
-  final blank = RegExp(r'_{2,}').firstMatch(i.question);
+  final blanks = RegExp(r'_{2,}').allMatches(i.question).toList();
+  final blank = blanks.length == 1 ? blanks.single : null;
   if (i.question.isEmpty) {
     return [
       const TextSpan(

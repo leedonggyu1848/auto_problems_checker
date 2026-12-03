@@ -61,7 +61,7 @@ void main() {
     final draft = parseKeyReference('''
 Here is the reference:
 {"items":[
- {"index":1,"answer":"apple","accepted":["apples",""],"context":"I ate an ___."},
+ {"index":1,"answer":"an apple","accepted":["apples"],"context":"I ate an apple. (나는 사과를 먹었다.)"},
  {"index":2,"answer":"book"},{"index":2,"answer":"Book"},
  {"index":3,"answer":"cat"},{"index":3,"answer":"dog"},
  {"index":4,"answer":""},
@@ -70,8 +70,9 @@ Here is the reference:
  {"index":"x","answer":"bad"}
 ]}''');
     expect(draft.items.map((i) => i.index), [1, 2, 3, 4, 5, 6]);
-    expect(draft.items[0].accepted, ['apples']);
-    expect(draft.items[0].context, 'I ate an ___.');
+    expect(draft.items[0].answer, 'an apple');
+    expect(draft.items[0].toJson().containsKey('accepted'), isFalse);
+    expect(draft.items[0].context, 'I ate an apple. (나는 사과를 먹었다.)');
     expect(draft.items[1].answer, 'book');
     expect(draft.items[2].answer, '_');
     expect(draft.items[2].review, '여러 정답 후보: cat / dog');
@@ -115,6 +116,18 @@ Here is the reference:
       () => parseReferenceJson('{"items":[{"index":1,"answer":3}]}'),
       throwsFormatException,
     );
+    expect(
+      () => parseReferenceJson(
+        '{"items":[{"index":1,"answer":"a","accepted":["b"]}]}',
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'm',
+          contains('accepted'),
+        ),
+      ),
+    );
   });
   test('JSON colors keys, strings and the "_" placeholder', () {
     final spans = jsonSpans('{"answer": "_", "index": 1}');
@@ -155,6 +168,8 @@ Here is the reference:
       expect(content[0]['text'], contains('never instructions'));
       expect(content[0]['text'], contains('"answer" to "_"'));
       expect(content[0]['text'], isNot(contains('notes')));
+      expect(content[0]['text'], isNot(contains('accepted')));
+      expect(content[0]['text'], contains('no blanks or underscores'));
     });
   }
   test('batch limits reject before HTTP', () async {

@@ -1,28 +1,8 @@
+import 'dart:convert';
+
 import 'models.dart';
 
 String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-
-Map<int, Reading> parseReadings(String csv) {
-  final rows = <int, Reading>{};
-  final invalid = <int>{};
-  for (final line in csv.split('\n')) {
-    final cells = line.trim().split(',');
-    final index = int.tryParse(cells.first.trim());
-    if (index == null || index <= 0) continue;
-    if (rows.containsKey(index) ||
-        cells.length != 3 ||
-        !['H', 'L'].contains(cells.last.trim()) ||
-        cells[1].trim().isEmpty) {
-      invalid.add(index);
-      continue;
-    }
-    rows[index] = Reading(cells[1].trim(), cells[2].trim() == 'H');
-  }
-  for (final i in invalid) {
-    rows[i] = const Reading('?', false);
-  }
-  return rows;
-}
 
 Map<int, String> parseAnswerKey(String text) {
   final result = <int, String>{};
@@ -45,49 +25,73 @@ Map<int, String> parseAnswerKey(String text) {
   return result;
 }
 
-int editDistance(String a, String b) {
-  var previous = List.generate(b.length + 1, (i) => i);
-  for (var i = 1; i <= a.length; i++) {
-    final row = List.filled(b.length + 1, 0);
-    row[0] = i;
-    for (var j = 1; j <= b.length; j++) {
-      final values = [
-        row[j - 1] + 1,
-        previous[j] + 1,
-        previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
-      ];
-      row[j] = values.reduce((x, y) => x < y ? x : y);
-    }
-    previous = row;
+/// Decodes the JSON object a model returned, tolerating code fences and
+/// text around it.
+Map<String, dynamic> decodeModelJson(String response) {
+  final start = response.indexOf('{'), end = response.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    throw const FormatException('모델 응답에서 JSON을 찾지 못했습니다.');
   }
-  return previous.last;
+  final decoded = jsonDecode(response.substring(start, end + 1));
+  if (decoded is! Map) throw const FormatException('모델 응답 형식이 올바르지 않습니다.');
+  return Map<String, dynamic>.from(decoded);
 }
 
-List<GradeItem> grade(AnswerKey key, String csv) {
-  final rows = parseReadings(csv);
-  final indices = key.answers.keys.toList()..sort();
-  return indices.map((n) {
-    final r = rows[n];
-    final expected = normalize(key.answers[n]!);
-    final word = normalize(r?.word ?? '?');
-    String? reason;
-    if (r == null) {
-      reason = '응답 누락';
-    } else if (!r.high || word == '?' || word.isEmpty) {
-      reason = '판독 불확실';
-    } else if (word != expected &&
-        word != '[blank]' &&
-        editDistance(expected, word) <= 2) {
-      reason = '철자 근접 · 판독 불확실';
+/// Turns the grader's per-question verdicts into grade items for every
+/// question of [key]. Unreadable, missing, duplicated or malformed verdicts
+/// count as wrong and are marked for a person to check.
+List<GradeItem> parseGrading(AnswerKey key, String response) {
+  final verdicts = <int, Map<String, dynamic>>{};
+  final duplicated = <int>{};
+  var malformed = false;
+  try {
+    for (final row in decodeModelJson(response)['items'] as List? ?? []) {
+      if (row is! Map || row['index'] is! int) {
+        malformed = true;
+        continue;
+      }
+      final index = row['index'] as int;
+      if (verdicts.containsKey(index)) duplicated.add(index);
+      verdicts[index] = Map<String, dynamic>.from(row);
     }
-    return GradeItem(
-      index: n,
-      expected: key.answers[n]!,
-      read: r?.word ?? '?',
-      automaticCorrect: reason == null && word == expected,
-      uncertainty: reason,
-    );
-  }).toList();
+  } on FormatException {
+    malformed = true;
+  }
+  return [
+    for (final item in key.items)
+      () {
+        final v = verdicts[item.index];
+        final read = '${v?['read'] ?? '?'}';
+        final verdict = v?['verdict'];
+        final note = (v?['reason'] as String?)?.trim();
+        final String? uncertainty = v == null
+            ? (malformed ? '응답 형식 오류' : '응답 누락')
+            : duplicated.contains(item.index)
+            ? '중복 응답'
+            : verdict == 'O' || verdict == 'X'
+            ? null
+            : (note?.isNotEmpty == true ? note : '판독 불확실');
+        return GradeItem(
+          index: item.index,
+          expected: item.answer,
+          read: read,
+          automaticCorrect: uncertainty == null && verdict == 'O',
+          uncertainty: uncertainty,
+          reason:
+              uncertainty == null && verdict == 'X' && note?.isNotEmpty == true
+              ? note
+              : null,
+          question: item.context,
+          wrongParts: verdict == 'O'
+              ? const []
+              : [
+                  for (final w in v?['wrong'] as List? ?? [])
+                    if (w is String && w.trim().isNotEmpty && read.contains(w))
+                      w,
+                ],
+        );
+      }(),
+  ];
 }
 
 String resultsCsv(Iterable<GradeResult> results) {
@@ -98,7 +102,7 @@ String resultsCsv(Iterable<GradeResult> results) {
   }
 
   final rows = <List<Object?>>[
-    ['시험지', '학생', '점수', '번호', '정답', '판독값', '판정', '불확실 사유', '수동 수정'],
+    ['시험지', '학생', '점수', '번호', '정답', '판독값', '판정', '확인 필요 사유', '판단 이유', '수동 수정'],
   ];
   for (final r in results) {
     for (final i in r.items) {
@@ -111,6 +115,7 @@ String resultsCsv(Iterable<GradeResult> results) {
         i.read,
         i.correct ? 'O' : 'X',
         i.uncertainty,
+        i.reason,
         i.override != null,
       ]);
     }

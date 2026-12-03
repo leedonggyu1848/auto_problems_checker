@@ -7,9 +7,9 @@ Two structures were considered: screens calling HTTP and files directly, or scre
 - `domain/models.dart`: immutable answer keys, parsed readings, grade items, and saved results.
 - `domain/answer_key_draft.dart`: merges source-page answer rows, retaining conflicts as unresolved values and warning about missing pages.
 - `data/key_photo_picker.dart`: multi-file selection and repeat camera capture with local JPEG preparation.
-- `domain/grading_engine.dart`: strict CSV parsing, normalization, edit distance, conservative O/X grading.
-- `data/vlm_provider.dart`: provider-specific requests. Student requests receive image bytes and expected indices, never the answer key or student name.
-- `data/local_store.dart`: atomic local JSON snapshots and original image files under `answers/<exam>/<student>/<attempt>/`.
+- `domain/grading_engine.dart`: verdict parsing: unreadable, missing, duplicated or malformed verdicts count as wrong and are marked for checking.
+- `data/vlm_provider.dart`: provider-specific requests. Answer-key extraction returns a JSON grading reference (answer, accepted answers, context per question). Unsettled questions get the answer `"_"` and a review reason; a person fixes them by editing the JSON before saving. Grading requests send the student's pages with that reference, never the student name, and the model returns per-question verdicts (O/X/?) with reasons.
+- `data/local_store.dart`: atomic local JSON snapshots and original image files under `answers/<exam>/<student>/<attempt>/` and answer-key photos under `keys/<exam>/<version>/`.
 - `data/api_settings.dart`: Keychain/Keystore credentials, runtime injection, and imported settings.
 - `app_controller.dart`: loading, mutations, failure recovery, and persistence. Student photos are saved as submissions without any API call; answer keys are linked per exam name (`examKeys`; an exam without a link uses the key with the same name), and grading is sent on demand. A result reuses its submission id.
 - `ui/`: adaptive navigation and feature screens. Widgets own only temporary input and selection state.

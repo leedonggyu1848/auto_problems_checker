@@ -129,17 +129,36 @@ class AppController extends ChangeNotifier {
     config = c;
   }
 
-  Future<void> addKey(String name, Map<int, String> answers) async {
+  /// Saves an answer key named after its exam, with its photos if any, and
+  /// links that exam to it, creating the exam name when it is new.
+  Future<void> addKey(
+    String name,
+    List<KeyItem> items, {
+    List<Uint8List> photos = const [],
+  }) async {
+    if (items.isEmpty) throw const FormatException('문항이 없습니다.');
+    if (items.any((i) => i.needsReview)) {
+      throw const FormatException('확인 필요 문항의 정답(_)을 채우세요.');
+    }
+    items = [for (final i in items) i.copyWith(review: () => null)];
+    final paths = photos.isEmpty
+        ? const <String>[]
+        : await store.saveKeyPages(name, photos);
     final key = AnswerKey(
       DateTime.now().microsecondsSinceEpoch.toString(),
       name,
-      Map.of(answers),
+      List.of(items),
+      imagePaths: paths,
     );
+    final previousKeys = keys, previousLinks = examKeys;
     keys = [...keys, key];
+    examKeys = {...examKeys, name: key.id};
     try {
       await _save();
     } catch (_) {
-      keys.removeLast();
+      keys = previousKeys;
+      examKeys = previousLinks;
+      await store.deletePages(paths);
       rethrow;
     }
     notifyListeners();
@@ -156,6 +175,7 @@ class AppController extends ChangeNotifier {
       s.exam,
     for (final r in [...results]..sort((a, b) => b.date.compareTo(a.date)))
       r.exam,
+    ...examKeys.keys,
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);
@@ -222,7 +242,7 @@ class AppController extends ChangeNotifier {
         for (final path in s.imagePaths)
           await prepareImage(await File(path).readAsBytes()),
       ];
-      csv = await provider.readStudent(c, pages, key.answers.keys);
+      csv = await provider.readStudent(c, pages, key.gradingReference());
     } catch (e) {
       await _update(
         s.id,
@@ -237,7 +257,7 @@ class AppController extends ChangeNotifier {
         student: s.student,
         imagePaths: s.imagePaths,
         date: DateTime.now(),
-        items: grade(key, csv),
+        items: parseGrading(key, csv),
       ),
     );
     await _update(s.id, (s) => s.withError(null));

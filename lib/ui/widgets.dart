@@ -33,6 +33,41 @@ class PageHeading extends StatelessWidget {
   );
 }
 
+/// Exam name input that offers earlier exam names; a typed name that is not
+/// in [names] becomes a new exam.
+class ExamNameField extends StatelessWidget {
+  final TextEditingController controller;
+  final List<String> names;
+  final String label;
+  final String? helper;
+  const ExamNameField({
+    required this.controller,
+    required this.names,
+    this.label = '문제 이름',
+    this.helper,
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: helper,
+      suffixIcon: names.isEmpty
+          ? null
+          : PopupMenuButton<String>(
+              icon: const Icon(Icons.arrow_drop_down),
+              tooltip: '문제 이름 선택',
+              onSelected: (name) => controller.text = name,
+              itemBuilder: (_) => [
+                for (final name in names)
+                  PopupMenuItem(value: name, child: Text(name)),
+              ],
+            ),
+    ),
+  );
+}
+
 class Panel extends StatelessWidget {
   final Widget child;
   const Panel({required this.child, super.key});

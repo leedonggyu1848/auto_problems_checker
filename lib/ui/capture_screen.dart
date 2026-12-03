@@ -169,27 +169,14 @@ class _CaptureScreenState extends State<CaptureScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
+            ExamNameField(
               controller: exam,
-              decoration: InputDecoration(
-                labelText: '문제 이름',
-                helperText: exam.text.trim().isEmpty
-                    ? null
-                    : key == null
-                    ? '답안지 미연결'
-                    : '답안지: ${key.name}',
-                suffixIcon: c.examNames.isEmpty
-                    ? null
-                    : PopupMenuButton<String>(
-                        icon: const Icon(Icons.arrow_drop_down),
-                        tooltip: '이전 문제 이름 선택',
-                        onSelected: (name) => exam.text = name,
-                        itemBuilder: (_) => [
-                          for (final name in c.examNames)
-                            PopupMenuItem(value: name, child: Text(name)),
-                        ],
-                      ),
-              ),
+              names: c.examNames,
+              helper: exam.text.trim().isEmpty
+                  ? null
+                  : key == null
+                  ? '답안지 미연결'
+                  : '답안지: ${key.name}',
             ),
             const SizedBox(height: 18),
             TextField(

@@ -53,7 +53,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('7번'), findsOneWidget);
       expect(find.text('1번'), findsNothing);
-      expect(find.text('틀린 문항 1개'), findsOneWidget);
+      expect(find.text('확인 필요 1'), findsOneWidget);
+      expect(find.text('판독 불확실'), findsOneWidget);
       expect(find.text('50'), findsOneWidget);
       await tester.tap(find.text('7번'));
       await tester.pumpAndSettle();
@@ -118,7 +119,7 @@ void main() {
       final c = AppController(MemoryStore(dir));
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await tester.runAsync(() async {
-        await c.addKey('Day 1', {1: 'apple'});
+        await c.addKey('Day 1', keyItems({1: 'apple'}));
         await c.saveSubmission('Day 2', '민수', [
           Uint8List.fromList([1]),
         ]);
@@ -208,7 +209,7 @@ void main() {
       await tester.pumpAndSettle();
       final field = find.widgetWithText(TextField, '문제 이름');
       expect(tester.widget<TextField>(field).controller!.text, 'Day 3');
-      await tester.tap(find.byTooltip('이전 문제 이름 선택'));
+      await tester.tap(find.byTooltip('문제 이름 선택'));
       await tester.pumpAndSettle();
       expect(find.text('Midterm'), findsOneWidget);
       await tester.tap(find.text('Day 2').last);
@@ -217,4 +218,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('answer key name picks an existing exam or creates a new one', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('wordmark-keyname');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1300, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController(MemoryStore(dir));
+    await tester.runAsync(
+      () => c.saveSubmission('Day 3', '민수', [
+        Uint8List.fromList([1]),
+      ]),
+    );
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.byTooltip('문제 이름 선택'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Day 3').last);
+    await tester.pumpAndSettle();
+    expect(find.text('새 문제'), findsNothing);
+    await tester.enterText(find.byType(TextField).at(1), '1,apple');
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, '저장'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(c.keyForExam('Day 3')!.answers, {1: 'apple'});
+    expect(find.text('1문항 · 연결: Day 3'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'Day 4');
+    await tester.pump();
+    expect(find.text('새 문제'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

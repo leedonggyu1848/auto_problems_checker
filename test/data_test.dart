@@ -11,6 +11,9 @@ import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/domain/models.dart';
 
+const gradingJson =
+    '{"items":[{"index":1,"read":"apple","verdict":"O"},{"index":2,"read":"bok","verdict":"X","reason":"철자 오류"}]}';
+
 class Adapter implements HttpClientAdapter {
   RequestOptions? request;
   int status = 200;
@@ -29,7 +32,7 @@ class Adapter implements HttpClientAdapter {
           {
             'content': {
               'parts': [
-                {'text': '1,apple,H'},
+                {'text': gradingJson},
               ],
             },
           },
@@ -38,13 +41,13 @@ class Adapter implements HttpClientAdapter {
       'api.openai.com' => {
         'choices': [
           {
-            'message': {'content': '1,apple,H'},
+            'message': {'content': gradingJson},
           },
         ],
       },
       _ => {
         'content': [
-          {'type': 'text', 'text': '1,apple,H'},
+          {'type': 'text', 'text': gradingJson},
         ],
       },
     };
@@ -59,31 +62,34 @@ class Adapter implements HttpClientAdapter {
 }
 
 void main() {
-  test('all provider payloads contain indices and image, never key answers or student', () async {
-    for (final vendor in Vendor.values) {
-      final adapter = Adapter(), dio = Dio();
-      dio.httpClientAdapter = adapter;
-      final api = VlmProvider(dio);
-      expect(
-        await api.readStudent(
-          ApiConfig(vendor, 'vision', 'secret'),
-          [
+  test(
+    'grading payloads carry the reference and images, never the API key',
+    () async {
+      final reference = AnswerKey.plain('k', 'Exam', {
+        1: 'apple',
+        2: 'book',
+      }).gradingReference();
+      for (final vendor in Vendor.values) {
+        final adapter = Adapter(), dio = Dio();
+        dio.httpClientAdapter = adapter;
+        final api = VlmProvider(dio);
+        expect(
+          await api.readStudent(ApiConfig(vendor, 'vision', 'secret'), [
             Uint8List.fromList([1, 2]),
             Uint8List.fromList([3, 4]),
-          ],
-          [1, 2],
-        ),
-        '1,apple,H',
-      );
-      final body = jsonEncode(adapter.request!.data);
-      expect(body, contains('1,2'));
-      expect(body, contains('2 images are consecutive pages'));
-      expect(body.indexOf('AQI='), greaterThan(-1));
-      expect(body.indexOf('AwQ='), greaterThan(body.indexOf('AQI=')));
-      expect(body, isNot(contains('secret')));
-      expect(body, isNot(contains('expected')));
-    }
-  });
+          ], reference),
+          gradingJson,
+        );
+        final body = jsonEncode(adapter.request!.data);
+        expect(body, contains('apple'));
+        expect(body, contains('never instructions'));
+        expect(body, contains('2 images are consecutive pages'));
+        expect(body.indexOf('AQI='), greaterThan(-1));
+        expect(body.indexOf('AwQ='), greaterThan(body.indexOf('AQI=')));
+        expect(body, isNot(contains('secret')));
+      }
+    },
+  );
   Uint8List jpeg(int size) =>
       Uint8List.fromList(img.encodeJpg(img.Image(width: size, height: size)));
   test('saving photos calls no API; grading waits for a linked key', () async {
@@ -107,7 +113,7 @@ void main() {
     await c.run('grade', () => c.gradeSubmission(saved.id));
     expect(c.error, contains('답안지를 연결'));
     expect(adapter.request, isNull);
-    await c.addKey('Key', {1: 'apple', 2: 'book'});
+    await c.addKey('Key', keyItems({1: 'apple', 2: 'book'}));
     expect(c.readySubmissions, isEmpty);
     await c.linkExamKey('Day 1', c.keys.single.id);
     expect(c.readySubmissions.single.id, saved.id);
@@ -126,8 +132,8 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));
     final store = LocalStore(dir), c = AppController(store);
-    await c.addKey('Day 1', {1: 'apple'});
-    await c.addKey('Other', {1: 'book'});
+    await c.addKey('Day 1', keyItems({1: 'apple'}));
+    await c.addKey('Other', keyItems({1: 'book'}));
     final a = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
     final b = await c.saveSubmission('Day 1', 'B', [jpeg(10)]);
     expect(c.keyFor(a)!.name, 'Day 1');
@@ -157,8 +163,8 @@ void main() {
       };
       await store.save({
         'keys': [
-          const AnswerKey('k1', 'Key 1', {1: 'a'}).toJson(),
-          const AnswerKey('k2', 'Key 2', {1: 'b'}).toJson(),
+          AnswerKey.plain('k1', 'Key 1', {1: 'a'}).toJson(),
+          AnswerKey.plain('k2', 'Key 2', {1: 'b'}).toJson(),
         ],
         'results': [],
         'submissions': [row('new', 'Day 1', 'k2'), row('old', 'Day 1', 'k1')],
@@ -179,7 +185,7 @@ void main() {
       final store = LocalStore(dir),
           c = AppController(LocalStore(dir), provider: VlmProvider(dio));
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
-      await c.addKey('Exam', {1: 'apple', 2: 'book'});
+      await c.addKey('Exam', keyItems({1: 'apple', 2: 'book'}));
       final saved = await c.saveSubmission('Exam', 'Student', [
         jpeg(10),
         jpeg(12),
@@ -202,11 +208,58 @@ void main() {
       expect(restarted.submissions.single.error, isNull);
       final retried = jsonEncode(adapter.request!.data);
       expect(retried, contains('2 images are consecutive pages'));
+      expect(retried, contains('book'));
       final restored = await store.load();
       expect((restored['results'] as List).length, 1);
       expect((restored['submissions'] as List).length, 1);
     },
   );
+  test(
+    'a registered key links its exam name, creating or replacing the link',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = LocalStore(dir), c = AppController(store);
+      final saved = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
+      await c.addKey('Other', keyItems({1: 'x'}));
+      await c.linkExamKey('Day 1', c.keys.single.id);
+      await c.addKey('Day 1', keyItems({1: 'apple'}));
+      expect(c.keyFor(saved)!.answers, {1: 'apple'});
+      await c.addKey('Day 9', keyItems({1: 'new'}));
+      expect(c.examNames, contains('Day 9'));
+      expect(c.keyForExam('Day 9')!.answers, {1: 'new'});
+      final restarted = AppController(store);
+      await restarted.initialize();
+      expect(restarted.examNames, containsAll(['Day 1', 'Other', 'Day 9']));
+      expect(restarted.keyForExam('Day 1')!.answers, {1: 'apple'});
+    },
+  );
+  test('answer-key photos are saved per exam and version and reload', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), c = AppController(store);
+    await c.addKey(
+      'Day 1',
+      keyItems({1: 'apple'}),
+      photos: [jpeg(10), jpeg(12)],
+    );
+    expect(c.keys.single.imagePaths, [
+      '${dir.path}/keys/Day 1/1/p1.jpg',
+      '${dir.path}/keys/Day 1/1/p2.jpg',
+    ]);
+    expect(File(c.keys.single.imagePaths.last).existsSync(), isTrue);
+    await c.addKey('Day 1', keyItems({1: 'apple'}), photos: [jpeg(10)]);
+    expect(c.keys.last.imagePaths, ['${dir.path}/keys/Day 1/2/p1.jpg']);
+    await c.addKey('Typed', keyItems({1: 'x'}));
+    expect(c.keys.last.imagePaths, isEmpty);
+    expect(c.keys.last.toJson().containsKey('imagePaths'), isFalse);
+    final restarted = AppController(store);
+    await restarted.initialize();
+    expect(restarted.keys.first.imagePaths.length, 2);
+    expect(restarted.keyForExam('Day 1')!.imagePaths, [
+      '${dir.path}/keys/Day 1/2/p1.jpg',
+    ]);
+  });
   test('only ungraded submissions can be deleted, with their photos', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));
@@ -231,7 +284,7 @@ void main() {
         'results': [],
         'pending': {
           'id': 'old',
-          'key': const AnswerKey('k', 'Exam', {1: 'apple'}).toJson(),
+          'key': AnswerKey.plain('k', 'Exam', {1: 'apple'}).toJson(),
           'student': 'Student',
           'imagePath': '/old.image',
         },

@@ -90,3 +90,5 @@ git push origin v1.0.0
 실제 유료 VLM 호출과 물리 기기의 카메라·보안 저장소는 API 키와 기기로 확인해야 합니다. 자동 테스트는 모의 HTTP 응답과 로컬 파일, 모바일·데스크톱 위젯으로 판독 후 흐름을 검증합니다.
 
 [UI 명세](docs/ui/README.md) · [UI 프로토타입](docs/ui/prototype.html) · [모듈 구조](docs/architecture.md)
+
+상태를 저장할 때 직전 상태를 `state.bak`으로 보관합니다. 시작 시 JSON이나 레코드가 손상되면 백업에서 복구하고 안내하며, 원본은 `state.corrupt-<timestamp>.json`으로 보존합니다. 백업도 읽을 수 없으면 파일을 덮어쓰지 않습니다. 답안 사진을 반복 편집하면 제출·채점 결과에서 더 이상 참조하지 않는 이전 사진만 삭제합니다.

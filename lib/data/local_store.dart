@@ -39,18 +39,55 @@ class LocalStore {
     return LocalStore(root);
   }
 
+  bool recoveredFromBackup = false;
+
+  Future<Map<String, dynamic>> _readState(File file) async =>
+      Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map);
+
   Future<Map<String, dynamic>> load() async {
+    recoveredFromBackup = false;
     final file = File('${root.path}/state.json');
-    if (!await file.exists()) return {};
-    return Map<String, dynamic>.from(
-      jsonDecode(await file.readAsString()) as Map,
-    );
+    if (!await file.exists() &&
+        !await File('${root.path}/state.bak').exists()) {
+      return {};
+    }
+    try {
+      return await _readState(file);
+    } catch (_) {
+      return loadBackup();
+    }
+  }
+
+  /// Preserve the original even if the backup also cannot be read.
+  Future<Map<String, dynamic>> loadBackup() async {
+    final file = File('${root.path}/state.json');
+    if (await file.exists()) {
+      await file.copy(
+        '${root.path}/state.corrupt-${DateTime.now().microsecondsSinceEpoch}.json',
+      );
+    }
+    final state = await _readState(File('${root.path}/state.bak'));
+    recoveredFromBackup = true;
+    return state;
+  }
+
+  /// Install a recovered snapshot only after the controller parsed it fully.
+  Future<void> acceptRecovery() async {
+    if (!recoveredFromBackup) return;
+    final temporary = await File('${root.path}/state.bak')
+        .copy('${root.path}/state.tmp');
+    await temporary.rename('${root.path}/state.json');
   }
 
   Future<void> save(Map<String, dynamic> state) async {
     final temporary = File('${root.path}/state.tmp');
     await temporary.writeAsString(jsonEncode(state), flush: true);
-    await temporary.rename('${root.path}/state.json');
+    final current = File('${root.path}/state.json');
+    if (await current.exists()) {
+      await current.copy('${root.path}/state.bak.tmp');
+      await File('${root.path}/state.bak.tmp').rename('${root.path}/state.bak');
+    }
+    await temporary.rename(current.path);
   }
 
   /// Saves one submission's pages as `answers/<exam>/<student>/<attempt>/p<n>`,

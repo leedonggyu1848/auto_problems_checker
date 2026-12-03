@@ -70,7 +70,7 @@ void main() {
     await expectLater(
       VlmProvider(dio).readStudent(
         const ApiConfig(Vendor.gemini, 'vision', 'secret'),
-        Uint8List(1),
+        [Uint8List(1)],
         [1],
       ),
       throwsA(

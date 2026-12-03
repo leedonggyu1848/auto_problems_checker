@@ -32,6 +32,40 @@ void main() {
     expect(items[4].uncertainty, '응답 누락');
     expect(items[4].expected, 'cat');
   });
+  test('compact ok/wrong format parses verdicts and catches missing or overlapping indices', () {
+    final items = parseGrading(key, """
+```json
+{
+  "ok": [1, 4],
+  "wrong": [
+    {"index": 2, "verdict": "X", "read": "neccessary", "reason": "철자 오류", "wrong": ["cc"]},
+    {"index": 3, "verdict": "?", "read": "envir?", "reason": "글씨를 읽을 수 없음"}
+  ]
+}
+```""");
+    expect(items[0].correct, isTrue);
+    expect(items[0].read, '');
+    expect(items[0].uncertainty, isNull);
+    expect(items[1].correct, isFalse);
+    expect(items[1].reason, '철자 오류');
+    expect(items[1].wrongParts, ['cc']);
+    expect(items[2].correct, isFalse);
+    expect(items[2].uncertainty, '글씨를 읽을 수 없음');
+    expect(items[3].correct, isTrue);
+    expect(items[4].correct, isFalse);
+    expect(items[4].uncertainty, '응답 누락');
+
+    final overlap = parseGrading(
+      key,
+      '{"ok":[1,1],"wrong":[{"index":1,"verdict":"X","read":"aple"}]}',
+    );
+    expect(overlap.first.correct, isFalse);
+    expect(overlap.first.uncertainty, '중복 응답');
+
+    final emptyObj = parseGrading(key, '{}');
+    expect(emptyObj.every((i) => !i.correct), isTrue);
+    expect(emptyObj.first.uncertainty, '응답 형식 오류');
+  });
   test('duplicate, unknown or malformed verdicts cannot silently pass', () {
     final dup = parseGrading(
       key,

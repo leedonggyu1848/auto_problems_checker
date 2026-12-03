@@ -12,7 +12,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/domain/models.dart';
 
 const gradingJson =
-    '{"items":[{"index":1,"read":"apple","verdict":"O"},{"index":2,"read":"bok","verdict":"X","reason":"철자 오류"}]}';
+    '{"ok":[1],"wrong":[{"index":2,"verdict":"X","read":"bok","reason":"철자 오류","wrong":["bok"]}]}';
 
 class Adapter implements HttpClientAdapter {
   RequestOptions? request;
@@ -539,7 +539,7 @@ void main() {
     },
   );
   test(
-    'image prep is grayscale, smaller, and limits the longest edge',
+    'image prep preserves color, strips metadata, and limits the longest edge',
     () async {
       final photo = img.Image(width: 2200, height: 40);
       img.fill(photo, color: img.ColorRgb8(180, 100, 80));
@@ -549,9 +549,8 @@ void main() {
       final decoded = img.decodeJpg(bytes)!;
       expect(decoded.width, 2048);
       final p = decoded.getPixel(10, 10);
-      expect((p.r - p.g).abs(), lessThanOrEqualTo(2));
-      expect((p.g - p.b).abs(), lessThanOrEqualTo(2));
-      expect(p.luminance, closeTo(img.ColorRgb8(180, 100, 80).luminance, 4));
+      expect(p.r, greaterThan(p.g));
+      expect(p.g, greaterThan(p.b));
 
       final colorful = img.Image(width: 1200, height: 900);
       for (final px in colorful) {
@@ -561,9 +560,27 @@ void main() {
           ..b = (px.x + px.y * 3) % 256;
       }
       final source = Uint8List.fromList(img.encodePng(colorful));
-      final gray = await prepareImage(source);
-      final color = img.encodeJpg(colorful, quality: 90);
-      expect(gray.length, lessThan(color.length));
+      final prepared = await prepareImage(source);
+      final yuv444 = img.encodeJpg(colorful, quality: 90);
+      expect(prepared.length, lessThan(yuv444.length));
+
+      final withMeta = img.Image(width: 64, height: 64);
+      img.fill(withMeta, color: img.ColorRgb8(200, 150, 100));
+      withMeta.exif.imageIfd.make = 'TestCam';
+      withMeta.iccProfile = img.IccProfile(
+        'sRGB',
+        img.IccProfileCompression.none,
+        Uint8List.fromList(List<int>.filled(64, 7)),
+      );
+      final encodedWithMeta = Uint8List.fromList(img.encodeJpg(withMeta));
+      final before = img.decodeJpg(encodedWithMeta)!;
+      expect(before.exif.isEmpty, isFalse);
+      expect(before.iccProfile, isNotNull);
+
+      final stripped = await prepareImage(encodedWithMeta);
+      final after = img.decodeJpg(stripped)!;
+      expect(after.exif.isEmpty, isTrue);
+      expect(after.iccProfile, isNull);
     },
   );
 }

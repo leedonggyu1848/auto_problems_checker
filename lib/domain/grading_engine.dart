@@ -44,15 +44,60 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
   final verdicts = <int, Map<String, dynamic>>{};
   final duplicated = <int>{};
   var malformed = false;
+  void record(int index, Map<String, dynamic> entry) {
+    if (verdicts.containsKey(index)) duplicated.add(index);
+    verdicts[index] = entry;
+  }
+
   try {
-    for (final row in decodeModelJson(response)['items'] as List? ?? []) {
-      if (row is! Map || row['index'] is! int) {
+    final decoded = decodeModelJson(response);
+    final hasCompact =
+        decoded.containsKey('ok') || decoded.containsKey('wrong');
+    final hasItems = decoded.containsKey('items');
+    if (!hasCompact && !hasItems) {
+      malformed = true;
+    }
+    if (decoded.containsKey('ok')) {
+      final ok = decoded['ok'];
+      if (ok is! List) {
         malformed = true;
-        continue;
+      } else {
+        for (final entry in ok) {
+          if (entry is! int) {
+            malformed = true;
+            continue;
+          }
+          record(entry, const {'verdict': 'O'});
+        }
       }
-      final index = row['index'] as int;
-      if (verdicts.containsKey(index)) duplicated.add(index);
-      verdicts[index] = Map<String, dynamic>.from(row);
+    }
+    if (decoded.containsKey('wrong')) {
+      final wrong = decoded['wrong'];
+      if (wrong is! List) {
+        malformed = true;
+      } else {
+        for (final row in wrong) {
+          if (row is! Map || row['index'] is! int) {
+            malformed = true;
+            continue;
+          }
+          record(row['index'] as int, Map<String, dynamic>.from(row));
+        }
+      }
+    }
+    if (decoded.containsKey('items')) {
+      final items = decoded['items'];
+      if (items is! List) {
+        malformed = true;
+      } else {
+        for (final row in items) {
+          if (row is! Map || row['index'] is! int) {
+            malformed = true;
+            continue;
+          }
+          record(row['index'] as int, Map<String, dynamic>.from(row));
+        }
+      }
     }
   } on FormatException {
     malformed = true;
@@ -61,7 +106,10 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
     for (final item in key.items)
       () {
         final v = verdicts[item.index];
-        final read = '${v?['read'] ?? '?'}';
+        final rawRead = v?['read'];
+        final read = rawRead == null
+            ? (v?['verdict'] == 'O' ? '' : '?')
+            : '$rawRead';
         final note = (v?['reason'] as String?)?.trim();
         // Punctuation never decides correctness, whatever the grader said.
         final verdict =

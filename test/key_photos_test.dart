@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'memory_draft_store.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
@@ -222,8 +224,11 @@ Here is the reference:
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final c = AppController(MemoryStore(), provider: provider)
-      ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
+    final c = AppController(
+      MemoryStore(),
+      draftStore: MemoryDraftStore(),
+      provider: provider,
+    )..config = const ApiConfig(Vendor.openai, 'vision', 'test');
     addTearDown(() => c.store.root.deleteSync(recursive: true));
     await tester.pumpWidget(
       MaterialApp(

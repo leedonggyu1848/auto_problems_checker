@@ -131,6 +131,23 @@ class _AppShellState extends State<AppShell> {
                             padding: const EdgeInsets.all(10),
                             child: Text(c.phase),
                           ),
+                        if (c.draftError != null)
+                          MaterialBanner(
+                            content: Text(c.draftError!),
+                            actions: [
+                              TextButton(
+                                onPressed: () async {
+                                  for (final entry in Map.of(
+                                    c.drafts,
+                                  ).entries) {
+                                    c.updateDraft(entry.key, entry.value);
+                                  }
+                                  await c.flushDrafts();
+                                },
+                                child: const Text('임시 저장 재시도'),
+                              ),
+                            ],
+                          ),
                         if (c.error != null || c.startupError != null)
                           MaterialBanner(
                             content: Text(c.error ?? c.startupError!),

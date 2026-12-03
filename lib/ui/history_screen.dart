@@ -8,6 +8,7 @@ import '../app_controller.dart';
 import '../domain/grading_engine.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
+import 'grading_progress.dart';
 
 class HistoryScreen extends StatefulWidget {
   final AppController controller;
@@ -145,6 +146,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return Column(
       children: [
         const PageHeading('채점 이력'),
+        GradingProgressView(controller: c),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,7 +208,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   title: Text('${s.student} · ${s.exam}'),
                   subtitle: Text(
                     c.isGrading(s.id)
-                        ? '채점 중 · ${s.attempt}회차 · 사진 ${s.imagePaths.length}장'
+                        ? '${c.gradingStatus(s.id).label} · ${s.attempt}회차 · 사진 ${s.imagePaths.length}장'
                         : '채점 실패 · ${s.error}',
                   ),
                   trailing: c.isGrading(s.id)
@@ -236,7 +238,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ),
                     title: Text('${r.student} · ${r.exam}'),
                     subtitle: Text(
-                      '${r.score.toStringAsFixed(0)}점 · 오답 ${r.items.length - r.correctCount}개 / ${r.date.toLocal().toString().substring(0, 16)}',
+                      '완료 · ${r.score.toStringAsFixed(0)}점 · 오답 ${r.items.length - r.correctCount}개 / ${r.date.toLocal().toString().substring(0, 16)}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,

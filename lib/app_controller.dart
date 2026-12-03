@@ -4,6 +4,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'data/api_settings.dart';
+import 'data/draft_store.dart';
+import 'domain/editor_draft.dart';
+import 'domain/grading_status.dart';
 import 'data/local_store.dart';
 import 'data/vlm_provider.dart';
 import 'domain/answer_key_draft.dart';
@@ -12,6 +15,50 @@ import 'domain/grading_engine.dart';
 
 class AppController extends ChangeNotifier {
   final LocalStore store;
+  final DraftStore draftStore;
+  final drafts = <String, EditorDraft>{};
+  final _pendingDrafts = <String, EditorDraft>{};
+  Future<void>? _draftSaving;
+  String? draftError;
+  final _failedDrafts = <String>{};
+
+  void updateDraft(String kind, EditorDraft draft) {
+    drafts[kind] = draft;
+    _pendingDrafts[kind] = draft;
+    _draftSaving ??= _drainDrafts();
+  }
+
+  Future<void> _drainDrafts() async {
+    // Start after updateDraft has assigned _draftSaving, even for in-memory stores.
+    await Future<void>.value();
+    try {
+      while (_pendingDrafts.isNotEmpty) {
+        final kind = _pendingDrafts.keys.first;
+        final draft = _pendingDrafts.remove(kind)!;
+        try {
+          await draftStore.save(kind, draft);
+          _failedDrafts.remove(kind);
+          if (_failedDrafts.isEmpty && draftError != null) {
+            draftError = null;
+            notifyListeners();
+          }
+        } catch (_) {
+          _failedDrafts.add(kind);
+          draftError = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
+          notifyListeners();
+        }
+      }
+    } finally {
+      _draftSaving = null;
+    }
+  }
+
+  Future<void> flushDrafts() async {
+    while (_draftSaving != null) {
+      await _draftSaving;
+    }
+  }
+
   final ApiSettings settings;
   final VlmProvider provider;
   List<AnswerKey> keys = [];
@@ -39,8 +86,33 @@ class AppController extends ChangeNotifier {
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};
-  final _gradingIds = <String>{};
-  bool isGrading(String id) => _gradingIds.contains(id);
+  final _gradingStages = <String, GradingStatus>{};
+  Set<String> get _gradingIds => {
+    for (final entry in _gradingStages.entries)
+      if (entry.value == GradingStatus.waiting ||
+          entry.value == GradingStatus.sending)
+        entry.key,
+  };
+  bool isGrading(String id) =>
+      _gradingStages[id] == GradingStatus.waiting ||
+      _gradingStages[id] == GradingStatus.sending;
+  GradingStatus gradingStatus(String id) {
+    if (_gradingStages[id] case final stage?) return stage;
+    if (submissions.any((s) => s.id == id && s.error != null)) {
+      return GradingStatus.failed;
+    }
+    if (results.any((r) => r.id == id)) return GradingStatus.completed;
+    return GradingStatus.waiting;
+  }
+
+  int get gradingTotal => _gradingStages.length;
+  int gradingCount(GradingStatus status) =>
+      _gradingStages.values.where((s) => s == status).length;
+  int get gradingFinished =>
+      gradingCount(GradingStatus.completed) +
+      gradingCount(GradingStatus.failed);
+  String get gradingSummary =>
+      '채점 진행 $gradingFinished/$gradingTotal · 대기 ${gradingCount(GradingStatus.waiting)} · 전송 중 ${gradingCount(GradingStatus.sending)} · 완료 ${gradingCount(GradingStatus.completed)} · 실패 ${gradingCount(GradingStatus.failed)}';
 
   void requestGrading(List<String> ids) {
     error = null;
@@ -67,9 +139,14 @@ class AppController extends ChangeNotifier {
   String phase = '';
   String? error;
   String? startupError;
-  AppController(this.store, {ApiSettings? settings, VlmProvider? provider})
-    : settings = settings ?? ApiSettings(),
-      provider = provider ?? VlmProvider() {
+  AppController(
+    this.store, {
+    ApiSettings? settings,
+    VlmProvider? provider,
+    DraftStore? draftStore,
+  }) : draftStore = draftStore ?? DraftStore(store.root),
+       settings = settings ?? ApiSettings(),
+       provider = provider ?? VlmProvider() {
     this.provider.onUsage = recordUsage;
   }
 
@@ -87,6 +164,15 @@ class AppController extends ChangeNotifier {
 
   Future<void> initialize() async {
     final state = await store.load();
+    for (final kind in ['key', 'submission']) {
+      try {
+        final draft = await draftStore.load(kind);
+        if (draft != null) drafts[kind] = draft;
+      } catch (_) {
+        _failedDrafts.add(kind);
+        draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
+      }
+    }
     keys = (state['keys'] as List? ?? [])
         .map((j) => AnswerKey.fromJson(Map<String, dynamic>.from(j as Map)))
         .toList();
@@ -590,24 +676,39 @@ class AppController extends ChangeNotifier {
       throw const FormatException('답안지가 연결되지 않은 답안이 있습니다. 답안지를 연결하세요.');
     }
     final keys = [for (final s in targets) keyFor(s)!];
-    _gradingIds.addAll(unique);
+    if (_gradingIds.isEmpty) _gradingStages.clear();
+    for (final id in unique) {
+      _gradingStages[id] = GradingStatus.waiting;
+    }
     notifyListeners();
     var failed = 0;
     try {
       await _save();
       for (var i = 0; i < targets.length; i++) {
+        _gradingStages[targets[i].id] = GradingStatus.sending;
+        notifyListeners();
         try {
           await _gradeSubmission(targets[i], keys[i], config, selectResult);
+          _gradingStages[targets[i].id] = GradingStatus.completed;
         } catch (_) {
+          _gradingStages[targets[i].id] = GradingStatus.failed;
           failed++;
         } finally {
-          _gradingIds.remove(targets[i].id);
           await _save();
           notifyListeners();
         }
       }
     } finally {
-      _gradingIds.removeAll(unique);
+      for (final id in unique) {
+        if (isGrading(id)) {
+          _gradingStages[id] = GradingStatus.failed;
+          // Keep interrupted batch entries visible with a retry action.
+          submissions = [
+            for (final s in submissions)
+              s.id == id ? s.withError('채점 작업이 중단되었습니다. 다시 채점하세요.') : s,
+          ];
+        }
+      }
       notifyListeners();
     }
     if (failed > 0) throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');

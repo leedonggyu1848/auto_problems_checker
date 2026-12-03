@@ -9,6 +9,7 @@ import '../app_controller.dart';
 import '../data/local_store.dart';
 import '../domain/document_crop.dart';
 import '../domain/models.dart';
+import '../domain/editor_draft.dart';
 import 'crop_dialog.dart';
 import 'camera_capture.dart';
 import 'grading_list.dart';
@@ -44,6 +45,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   final pages =
       <({Uint8List original, Uint8List prepared, Uint8List? uncropped})>[];
   var shown = 0;
+  final cropFailed = Expando<bool>();
 
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
@@ -55,8 +57,54 @@ class _CaptureScreenState extends State<CaptureScreen> {
     exam.text = c.examNames.firstOrNull ?? '';
     final preset = c.keys.where((k) => k.id == c.selectedKeyId).firstOrNull;
     if (preset != null) exam.text = preset.name;
-    exam.addListener(() => setState(() {}));
+    final draft = c.drafts['submission'];
+    if (draft != null && !draft.isEmpty) {
+      exam.text = draft.name;
+      student.text = draft.student;
+      pages.addAll(
+        draft.photos.map(
+          (p) => (
+            original: p.original,
+            prepared: p.prepared,
+            uncropped: p.uncropped,
+          ),
+        ),
+      );
+      for (final p in draft.photos) {
+        cropFailed[p.original] = p.cropFailed;
+      }
+      shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
+      editing = c.submissions
+          .where((s) => s.id == draft.submissionId)
+          .firstOrNull;
+    }
+    student.addListener(stashDraft);
+    exam.addListener(() => change(() {}));
   }
+
+  void change(VoidCallback action) {
+    setState(action);
+    stashDraft();
+  }
+
+  void stashDraft() => widget.controller.updateDraft(
+    'submission',
+    EditorDraft(
+      name: exam.text,
+      student: student.text,
+      selected: shown,
+      submissionId: editing?.id,
+      photos: [
+        for (final p in pages)
+          DraftPhoto(
+            original: p.original,
+            prepared: p.prepared,
+            uncropped: p.uncropped,
+            cropFailed: cropFailed[p.original] == true,
+          ),
+      ],
+    ),
+  );
 
   @override
   void dispose() {
@@ -93,7 +141,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       ];
     });
     if (added != null && added.isNotEmpty && mounted) {
-      setState(() {
+      change(() {
         shown = pages.length;
         pages.addAll(added);
       });
@@ -126,7 +174,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
       () => prepareImage(cut),
     );
     if (prepared == null || !mounted || pages[index] != page) return;
-    setState(
+    cropFailed[page.original] = false;
+    change(
       () => pages[index] = (
         original: cut,
         prepared: prepared,
@@ -143,7 +192,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       () => prepareImage(uncut),
     );
     if (prepared == null || !mounted || pages[index] != page) return;
-    setState(
+    change(
       () =>
           pages[index] = (original: uncut, prepared: prepared, uncropped: null),
     );
@@ -160,36 +209,41 @@ class _CaptureScreenState extends State<CaptureScreen> {
     if (targets.isEmpty) return;
     final result = await widget.controller.run('전체 자동 자르기 중', () async {
       final cropped = <int, ({Uint8List original, Uint8List prepared})>{};
-      var failed = 0;
+      final failed = <int>[];
       for (final i in targets) {
         final page = snapshot[i];
-        final corners = await detectPaper(page.original);
-        if (corners == null) {
-          failed++;
-          continue;
+        try {
+          final corners = await detectPaper(page.original);
+          if (corners == null) {
+            failed.add(i);
+            continue;
+          }
+          final cut = await cropPaper(page.original, corners);
+          final prepared = await prepareImage(cut);
+          cropped[i] = (original: cut, prepared: prepared);
+        } on Exception {
+          failed.add(i);
         }
-        final cut = await cropPaper(page.original, corners);
-        final prepared = await prepareImage(cut);
-        cropped[i] = (original: cut, prepared: prepared);
       }
       return (cropped: cropped, failed: failed);
     });
     if (result == null || !mounted) return;
-    if (result.cropped.isNotEmpty) {
-      setState(() {
-        for (final entry in result.cropped.entries) {
-          final i = entry.key;
-          if (i < pages.length && pages[i] == snapshot[i]) {
-            pages[i] = (
-              original: entry.value.original,
-              prepared: entry.value.prepared,
-              uncropped: snapshot[i].original,
-            );
-          }
+    change(() {
+      for (final i in targets) {
+        cropFailed[snapshot[i].original] = result.failed.contains(i);
+      }
+      for (final entry in result.cropped.entries) {
+        final i = entry.key;
+        if (i < pages.length && pages[i] == snapshot[i]) {
+          pages[i] = (
+            original: entry.value.original,
+            prepared: entry.value.prepared,
+            uncropped: snapshot[i].original,
+          );
         }
-      });
-    }
-    final ok = result.cropped.length, fail = result.failed;
+      }
+    });
+    final ok = result.cropped.length, fail = result.failed.length;
     final message = ok == 0
         ? '자동 인식 실패 · 직접 자르기를 사용하세요'
         : fail == 0
@@ -216,7 +270,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       return map;
     });
     if (restored == null || !mounted) return;
-    setState(() {
+    change(() {
       for (final entry in restored.entries) {
         final i = entry.key;
         if (i < pages.length && pages[i] == snapshot[i]) {
@@ -230,12 +284,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
     });
   }
 
-  void removePage(int index) => setState(() {
+  void removePage(int index) => change(() {
     pages.removeAt(index);
     if (shown >= pages.length) shown = pages.isEmpty ? 0 : pages.length - 1;
   });
 
-  void movePage(int index, int offset) => setState(() {
+  void movePage(int index, int offset) => change(() {
     final page = pages.removeAt(index);
     pages.insert(index + offset, page);
     shown = index + offset;
@@ -244,6 +298,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
   /// Loads a saved submission's photos into the form so they can be
   /// cropped, reordered, added to or removed like new ones.
   Future<void> edit(Submission s) async {
+    if ((pages.isNotEmpty || student.text.isNotEmpty) &&
+        !await confirmReplaceDraft(context)) {
+      return;
+    }
+    if (!mounted) return;
     final c = widget.controller;
     final loaded = await c.run('사진 불러오는 중', () async {
       return [
@@ -259,7 +318,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       ];
     });
     if (loaded == null || !mounted) return;
-    setState(() {
+    change(() {
       c.gradingView = false;
       editing = s;
       exam.text = s.exam;
@@ -271,7 +330,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     });
   }
 
-  void cancelEdit() => setState(() {
+  void cancelEdit() => change(() {
     editing = null;
     pages.clear();
     shown = 0;
@@ -323,7 +382,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       ),
     );
     if (saved == null || !mounted) return;
-    setState(() {
+    change(() {
       pages.clear();
       shown = 0;
       student.clear();
@@ -333,7 +392,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         content: Text('${saved.student} · ${saved.attempt}회차 저장됨'),
         action: SnackBarAction(
           label: '채점 목록',
-          onPressed: () => setState(() => c.gradingView = true),
+          onPressed: () => change(() => c.gradingView = true),
         ),
       ),
     );
@@ -362,14 +421,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
               ),
             ],
             selected: {c.gradingView},
-            onSelectionChanged: (v) => setState(() {
+            onSelectionChanged: (v) => change(() {
               c.gradingView = v.first;
-              if (editing != null) {
-                editing = null;
-                pages.clear();
-                shown = 0;
-                student.clear();
-              }
             }),
           ),
         ),
@@ -418,7 +471,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
               decoration: const InputDecoration(labelText: '학생 이름'),
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
+            const Text('사진과 입력 내용은 자동으로 임시 저장됩니다.'),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -445,6 +500,39 @@ class _CaptureScreenState extends State<CaptureScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (pages.any((p) => cropFailed[p.original] == true))
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                color: const Color(0xfffdf6ea),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '자동 자르기 실패',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < pages.length; i++)
+                          if (cropFailed[pages[i].original] == true)
+                            ActionChip(
+                              avatar: const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 18,
+                              ),
+                              label: Text('${i + 1}페이지 확인'),
+                              onPressed: () => change(() => shown = i),
+                            ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             if (pages.isEmpty)
               const SizedBox(
                 height: 240,
@@ -514,7 +602,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       selected: i == shown,
                       button: true,
                       child: GestureDetector(
-                        onTap: () => setState(() => shown = i),
+                        onTap: () => change(() => shown = i),
                         child: Container(
                           width: 56,
                           decoration: BoxDecoration(
@@ -534,6 +622,14 @@ class _CaptureScreenState extends State<CaptureScreen> {
                                 fit: BoxFit.cover,
                                 cacheWidth: 112,
                               ),
+                              if (cropFailed[pages[i].original] == true)
+                                const Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: Color(0xff976422),
+                                  ),
+                                ),
                               Align(
                                 alignment: Alignment.bottomRight,
                                 child: Container(

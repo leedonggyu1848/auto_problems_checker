@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -55,9 +57,27 @@ class ApiFailure implements Exception {
 class VlmProvider {
   final Dio dio;
 
+  /// Maximum attempts for a generation request (initial try plus 2 retries).
+  static const maxAttempts = 3;
+
+  /// Maximum `retry-after` delay honored before giving up without retrying.
+  static const maxRetryAfter = Duration(seconds: 60);
+
+  static const _backoff = [Duration(seconds: 2), Duration(seconds: 6)];
+  static const _jitterMaxMs = 500;
+  static const _retryStatuses = {429, 500, 502, 503, 504, 529};
+
   /// Told the tokens of every reply that reports them, including failed or
   /// cut replies, which still cost tokens.
   void Function(TokenUsage usage)? onUsage;
+
+  /// Told before waiting for an automatic retry, with the upcoming 1-based
+  /// attempt number (2..[maxAttempts]), [maxAttempts], and the wait duration.
+  void Function(int attempt, int maxAttempts, Duration wait)? onRetry;
+
+  final Future<void> Function(Duration) _sleep;
+  final DateTime Function() _now;
+  final Random _random;
 
   void _report(Vendor vendor, Object? data) {
     if (onUsage == null || data is! Map) return;
@@ -66,17 +86,24 @@ class VlmProvider {
     onUsage!(TokenUsage(reply.inputTokens ?? 0, reply.billedOutputTokens ?? 0));
   }
 
-  VlmProvider([Dio? client])
-    : dio =
-          client ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 20),
-              // Long outputs with reasoning can take minutes.
-              receiveTimeout: const Duration(minutes: 10),
-              sendTimeout: const Duration(seconds: 60),
-            ),
-          );
+  VlmProvider([
+    Dio? client,
+    Future<void> Function(Duration)? sleep,
+    DateTime Function()? now,
+    Random? random,
+  ]) : dio =
+           client ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 20),
+               // Long outputs with reasoning can take minutes.
+               receiveTimeout: const Duration(minutes: 10),
+               sendTimeout: const Duration(seconds: 60),
+             ),
+           ),
+       _sleep = sleep ?? Future<void>.delayed,
+       _now = now ?? DateTime.now,
+       _random = random ?? Random();
   static const maxKeyPhotos = 20;
   static const maxKeyPhotoBytes = 12 * 1024 * 1024;
 
@@ -427,18 +454,15 @@ ${jsonEncode(reference)}
         'Reply with OK.',
         const [],
       );
-      try {
-        final response = await dio.post<dynamic>(
-          url,
-          data: body,
-          options: Options(headers: headers),
-        );
-        _report(config.vendor, response.data);
-        return true;
-      } on DioException catch (e) {
-        if (e.response?.statusCode == 400) return false;
-        throw _failure(e);
-      }
+      final response = await _postWithRetry(
+        url,
+        headers,
+        body,
+        ignore400: true,
+      );
+      if (response == null) return false;
+      _report(config.vendor, response.data);
+      return true;
     }
 
     if (!await accepts(const {})) {
@@ -458,20 +482,96 @@ ${jsonEncode(reference)}
     return options;
   }
 
+  static bool _isRetryable(DioException e) {
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.connectionError) {
+      return true;
+    }
+    if (e.type == DioExceptionType.sendTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.cancel ||
+        e.type == DioExceptionType.badCertificate) {
+      return false;
+    }
+    final status = e.response?.statusCode;
+    return status != null && _retryStatuses.contains(status);
+  }
+
+  /// Parses a `retry-after` header (delay-seconds or HTTP-date).
+  /// Returns `null` when absent or unparseable.
+  Duration? _parseRetryAfter(Response<dynamic>? response) {
+    final raw = response?.headers.value('retry-after')?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final seconds = double.tryParse(raw);
+    if (seconds != null && seconds.isFinite) {
+      if (seconds < 0) return null;
+      if (seconds > maxRetryAfter.inSeconds) {
+        return maxRetryAfter + const Duration(seconds: 1);
+      }
+      return Duration(milliseconds: (seconds * 1000).round());
+    }
+    try {
+      final date = HttpDate.parse(raw);
+      final delta = date.difference(_now());
+      return delta.isNegative ? Duration.zero : delta;
+    } on HttpException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Wait duration before retrying after failed [attempt] (1-based), or `null`
+  /// when the server asked to wait longer than [maxRetryAfter].
+  Duration? _retryDelay(DioException e, int attempt) {
+    final retryAfter = _parseRetryAfter(e.response);
+    if (retryAfter != null) {
+      if (retryAfter > maxRetryAfter) return null;
+      return retryAfter;
+    }
+    final base = _backoff[attempt - 1];
+    final jitter = Duration(milliseconds: _random.nextInt(_jitterMaxMs));
+    return base + jitter;
+  }
+
+  Future<Response<dynamic>?> _postWithRetry(
+    String url,
+    Map<String, String> headers,
+    Map<String, dynamic> body, {
+    bool ignore400 = false,
+  }) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await dio.post<dynamic>(
+          url,
+          data: body,
+          options: Options(headers: headers),
+        );
+      } on DioException catch (e) {
+        if (ignore400 && e.response?.statusCode == 400) return null;
+        final retried = attempt > 1;
+        if (attempt >= maxAttempts || !_isRetryable(e)) {
+          throw _failure(e, retried: retried);
+        }
+        final wait = _retryDelay(e, attempt);
+        if (wait == null) {
+          throw _failure(e, retried: retried);
+        }
+        onRetry?.call(attempt + 1, maxAttempts, wait);
+        await _sleep(wait);
+      }
+    }
+  }
+
   Future<String> _generate(
     ApiConfig c,
     String prompt,
     List<Uint8List> photos,
   ) async {
     final (url, headers, body) = request(c, prompt, photos);
-    int? responseStatus;
+    final response = (await _postWithRetry(url, headers, body))!;
+    final responseStatus = response.statusCode;
     try {
-      final response = await dio.post<dynamic>(
-        url,
-        data: body,
-        options: Options(headers: headers),
-      );
-      responseStatus = response.statusCode;
       final j = Map<String, dynamic>.from(response.data as Map);
       _report(c.vendor, j);
       final reply = readReply(c.vendor, j);
@@ -487,8 +587,6 @@ ${jsonEncode(reference)}
       }
       final text = reply.text;
       return text.trim();
-    } on DioException catch (e) {
-      throw _failure(e);
     } on ApiFailure catch (e) {
       debugPrint(
         '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · ${e.message}',
@@ -596,11 +694,14 @@ ${jsonEncode(reference)}
     return null;
   }
 
-  ApiFailure _failure(DioException e) {
+  ApiFailure _failure(DioException e, {bool retried = false}) {
     final status = e.response?.statusCode;
     final title = switch (status) {
       401 || 403 => 'API 키 또는 모델 접근 권한을 확인하세요. 기존 설정은 유지됩니다.',
-      429 => 'API 사용량 한도에 도달했습니다. 잠시 후 직접 재시도하세요.',
+      429 =>
+        retried
+            ? 'API 사용량 한도에 도달했습니다. 자동 재시도 후에도 실패했습니다. 잠시 후 다시 채점하세요.'
+            : 'API 사용량 한도에 도달했습니다. 잠시 후 직접 재시도하세요.',
       400 || 404 => '모델명과 이미지 입력 지원 여부를 확인하세요.',
       413 => 'API가 사진 전송 용량을 거절했습니다. 사진 수를 줄이세요.',
       _ => switch (e.type) {

@@ -1,0 +1,185 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:wordmark/app_controller.dart';
+import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/data/vlm_provider.dart';
+import 'package:wordmark/domain/grading_status.dart';
+import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/grading_list.dart';
+
+class HeldGrader extends VlmProvider {
+  final calls = <Completer<String>>[];
+  @override
+  Future<String> readStudent(
+    ApiConfig config,
+    List<Uint8List> pages,
+    Map<String, dynamic> reference,
+  ) {
+    final response = Completer<String>();
+    calls.add(response);
+    return response.future;
+  }
+}
+
+void main() {
+  test('elapsed time reads in seconds, minutes and hours', () {
+    expect(elapsedLabel(const Duration(seconds: 7)), '7초');
+    expect(elapsedLabel(const Duration(minutes: 1, seconds: 20)), '1분 20초');
+    expect(elapsedLabel(const Duration(hours: 1, minutes: 5)), '1시간 5분');
+  });
+
+  testWidgets(
+    'filters split not requested from queued and rows show sending time',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final provider = HeldGrader();
+      late Directory root;
+      late AppController c;
+      late List<Submission> queued;
+      var now = DateTime(2026, 12, 4, 9);
+      await tester.runAsync(() async {
+        root = await Directory.systemTemp.createTemp('grading-list');
+        c = AppController(LocalStore(root), provider: provider)
+          ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+          ..clock = () => now;
+        await c.addKey('Exam', keyItems({1: 'apple'}));
+        final photo = Uint8List.fromList(
+          img.encodeJpg(img.Image(width: 10, height: 10)),
+        );
+        Future<Submission> save(String exam, String student) =>
+            c.saveSubmission(exam, student, [photo]);
+        final graded = await save('Exam', 'Graded');
+        final failed = await save('Exam', 'Failed');
+        await save('Exam', 'Fresh');
+        await save('Other', 'Unlinked');
+        queued = [
+          for (final name in ['Q1', 'Q2', 'Q3']) await save('Exam', name),
+        ];
+        await c.saveResult(
+          GradeResult(
+            id: graded.id,
+            exam: 'Exam',
+            student: 'Graded',
+            imagePaths: graded.imagePaths,
+            date: now,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'apple',
+                read: 'apple',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+          select: false,
+        );
+        c.submissions = [
+          for (final s in c.submissions)
+            s.id == failed.id ? s.withError('사진을 읽지 못했습니다.') : s,
+        ];
+      });
+      addTearDown(() => root.deleteSync(recursive: true));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('채점 전 4'), findsOneWidget);
+      expect(find.text('전송 대기 0'), findsOneWidget);
+      expect(find.textContaining('채점 전 · 사진 1장'), findsNWidgets(4));
+
+      late Future<void> grading;
+      await tester.runAsync(() async {
+        grading = c
+            .gradeSubmissions([for (final s in queued) s.id])
+            .then((_) {}, onError: (_) {});
+        for (var i = 0; i < 200 && provider.calls.length < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(provider.calls, hasLength(2));
+      now = now.add(const Duration(minutes: 1, seconds: 20));
+      await tester.pump(const Duration(seconds: 1));
+
+      for (final label in [
+        '전체 7',
+        '채점 전 1',
+        '전송 대기 1',
+        '전송 중 2',
+        '미연결 1',
+        '실패 1',
+        '완료 1',
+      ]) {
+        expect(
+          find.widgetWithText(ChoiceChip, label),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      expect(
+        find.text('채점 진행 0/3 · 전송 대기 1 · 전송 중 2 · 완료 0 · 실패 0'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('전송 중 · 1분 20초 · 사진 1장'), findsNWidgets(2));
+      expect(find.textContaining('전송 대기 · 사진 1장'), findsOneWidget);
+      expect(find.textContaining('채점 전 · 사진 1장'), findsOneWidget);
+
+      // The timer refreshes the sending time without other changes.
+      now = now.add(const Duration(seconds: 5));
+      // The ticker may run on real or fake time, depending on where the
+      // sending notification came from; let both pass a second.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('전송 중 · 1분 25초'), findsNWidgets(2));
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '전송 대기 1'));
+      await tester.pump();
+      expect(find.textContaining('전송 대기 · 사진 1장'), findsOneWidget);
+      expect(find.textContaining('전송 중 ·'), findsNothing);
+      expect(find.textContaining('채점 전 ·'), findsNothing);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '채점 전 1'));
+      await tester.pump();
+      expect(find.textContaining('채점 전 · 사진 1장'), findsOneWidget);
+      expect(find.textContaining('전송 대기 ·'), findsNothing);
+
+      await tester.runAsync(() async {
+        for (var i = 0; i < 3; i++) {
+          for (var j = 0; j < 200 && provider.calls.length <= i; j++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          provider.calls[i].complete('{"ok":[1],"wrong":[]}');
+        }
+        await grading;
+      });
+      await tester.pump();
+      expect(c.gradingCount(GradingStatus.completed), 3);
+      await tester.tap(find.widgetWithText(ChoiceChip, '완료 4'));
+      await tester.pump();
+      expect(find.textContaining('전송 중 ·'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

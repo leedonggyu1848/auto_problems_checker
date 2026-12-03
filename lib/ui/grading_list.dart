@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
@@ -6,7 +8,30 @@ import 'widgets.dart';
 import 'grading_progress.dart';
 import '../domain/grading_status.dart';
 
-enum _Filter { all, ready, grading, unlinked, failed, graded }
+enum _Filter {
+  all('전체'),
+
+  /// Linked to a key, never requested and not graded yet.
+  notRequested('채점 전'),
+
+  /// Reserved in a running batch, waiting for a free send slot.
+  queued('전송 대기'),
+  sending('전송 중'),
+  unlinked('미연결'),
+  failed('실패'),
+  graded('완료');
+
+  final String label;
+  const _Filter(this.label);
+}
+
+/// "20초", "1분 20초" or "1시간 5분": how long a request has been sending.
+String elapsedLabel(Duration d) {
+  final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
+  if (h > 0) return '$h시간 $m분';
+  if (m > 0) return '$m분 $s초';
+  return '$s초';
+}
 
 const _red = Color(0xffad5547), _amber = Color(0xff976422);
 
@@ -33,6 +58,44 @@ class GradingList extends StatefulWidget {
 
 class _GradingListState extends State<GradingList> {
   var filter = _Filter.all;
+
+  /// Rebuilds every second while a request is sending, to show its time.
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_syncTicker);
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(GradingList old) {
+    super.didUpdateWidget(old);
+    if (old.controller == widget.controller) return;
+    old.controller.removeListener(_syncTicker);
+    widget.controller.addListener(_syncTicker);
+    _syncTicker();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncTicker);
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  void _syncTicker() {
+    final sending = widget.controller.gradingCount(GradingStatus.sending) > 0;
+    if (!sending) {
+      _ticker?.cancel();
+      _ticker = null;
+    } else {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
 
   /// Checked submissions, for grading (those with a linked key) or deleting.
   final selected = <String>{};
@@ -63,13 +126,13 @@ class _GradingListState extends State<GradingList> {
     final c = widget.controller;
     if (c.isGrading(s.id)) {
       return c.gradingStatus(s.id) == GradingStatus.waiting
-          ? _Filter.ready
-          : _Filter.grading;
+          ? _Filter.queued
+          : _Filter.sending;
     }
     if (s.error != null) return _Filter.failed;
     if (c.isGraded(s)) return _Filter.graded;
     if (c.keyFor(s) == null) return _Filter.unlinked;
-    return _Filter.ready;
+    return _Filter.notRequested;
   }
 
   Future<bool> confirmSend(int photos) async =>
@@ -201,14 +264,6 @@ class _GradingListState extends State<GradingList> {
       (exams[s.exam] ??= []).add(s);
     }
     final ready = c.readySubmissions;
-    const labels = {
-      _Filter.all: '전체',
-      _Filter.ready: '대기',
-      _Filter.grading: '전송 중',
-      _Filter.unlinked: '미연결',
-      _Filter.failed: '실패',
-      _Filter.graded: '완료',
-    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -234,7 +289,7 @@ class _GradingListState extends State<GradingList> {
             children: [
               for (final f in _Filter.values)
                 ChoiceChip(
-                  label: Text('${labels[f]} ${counts[f]}'),
+                  label: Text('${f.label} ${counts[f]}'),
                   selected: filter == f,
                   onSelected: (_) => setState(() => filter = f),
                 ),
@@ -519,21 +574,25 @@ class _SubmissionTile extends StatelessWidget {
     final result = c.results.where((r) => r.id == s.id).firstOrNull;
     final grading = c.isGrading(s.id);
     final failed = !grading && s.error != null;
+    final elapsed = c.sendingElapsed(s.id);
     final (icon, color, status) = grading
         ? (
             c.gradingStatus(s.id) == GradingStatus.waiting
                 ? Icons.schedule
                 : Icons.hourglass_top,
             _amber,
-            c.gradingStatus(s.id).label,
+            [
+              c.gradingStatus(s.id).label,
+              if (elapsed != null) elapsedLabel(elapsed),
+            ].join(' · '),
           )
         : failed
-        ? (Icons.error_outline, _red, '실패')
+        ? (Icons.error_outline, _red, _Filter.failed.label)
         : result != null
         ? (Icons.check_circle, green, '${result.score.toStringAsFixed(0)}점')
         : c.keyFor(s) == null
-        ? (Icons.link_off, _amber, '미연결')
-        : (Icons.schedule, ink, '대기');
+        ? (Icons.link_off, _amber, _Filter.unlinked.label)
+        : (Icons.schedule, ink, _Filter.notRequested.label);
     final date = s.savedAt.toLocal().toString().substring(5, 16);
     void openResult() {
       c.current = result;

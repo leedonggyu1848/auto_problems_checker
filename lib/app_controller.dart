@@ -1,5 +1,6 @@
-import 'dart:io';
 import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -87,6 +88,25 @@ class AppController extends ChangeNotifier {
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};
   final _gradingStages = <String, GradingStatus>{};
+
+  /// Most grading requests sent at once, across all batches. One slow or
+  /// stuck request then holds only its own slot.
+  static const gradingConcurrency = 2;
+  int _activeSends = 0;
+  final _slotWaiters = Queue<Completer<void>>();
+
+  /// When each item currently sending entered [GradingStatus.sending].
+  final _sendingSince = <String, DateTime>{};
+
+  /// Time source for [sendingElapsed]; tests replace it.
+  DateTime Function() clock = DateTime.now;
+
+  /// How long [id] has been sending, or null when it is not sending.
+  Duration? sendingElapsed(String id) {
+    final since = _sendingSince[id];
+    return since == null ? null : clock().difference(since);
+  }
+
   Set<String> get _gradingIds => {
     for (final entry in _gradingStages.entries)
       if (entry.value == GradingStatus.waiting ||
@@ -112,7 +132,7 @@ class AppController extends ChangeNotifier {
       gradingCount(GradingStatus.completed) +
       gradingCount(GradingStatus.failed);
   String get gradingSummary =>
-      '채점 진행 $gradingFinished/$gradingTotal · 대기 ${gradingCount(GradingStatus.waiting)} · 전송 중 ${gradingCount(GradingStatus.sending)} · 완료 ${gradingCount(GradingStatus.completed)} · 실패 ${gradingCount(GradingStatus.failed)}';
+      '채점 진행 $gradingFinished/$gradingTotal · ${[for (final status in GradingStatus.values) '${status.label} ${gradingCount(status)}'].join(' · ')}';
 
   void requestGrading(List<String> ids) {
     error = null;
@@ -245,27 +265,51 @@ class AppController extends ChangeNotifier {
 
   /// Writes the current state once no other save is running. Each save
   /// takes its snapshot when it starts, so it holds every earlier change.
-  Future<void> _save() async {
+  /// [undo] runs when this write fails, before the next save takes its
+  /// snapshot, so that save never writes the change that was undone.
+  Future<void> _save({void Function()? undo}) async {
     while (_saving != null) {
       try {
         await _saving;
       } catch (_) {}
     }
-    final run = store.save({
-      'keys': keys.map((k) => k.toJson()).toList(),
-      'results': results.map((r) => r.toJson()).toList(),
-      'gradingIds': _gradingIds.toList(),
-      'submissions': submissions.map((s) => s.toJson()).toList(),
-      'examKeys': examKeys,
-      'keySheets': keySheets.map((k) => k.toJson()).toList(),
-      'usage': usage.map((k, v) => MapEntry(k, v.toJson())),
-    });
+    // Future.sync also turns a synchronous throw into this save's failure.
+    final run = Future.sync(
+      () => store.save({
+        'keys': keys.map((k) => k.toJson()).toList(),
+        'results': results.map((r) => r.toJson()).toList(),
+        'gradingIds': _gradingIds.toList(),
+        'submissions': submissions.map((s) => s.toJson()).toList(),
+        'examKeys': examKeys,
+        'keySheets': keySheets.map((k) => k.toJson()).toList(),
+        'usage': usage.map((k, v) => MapEntry(k, v.toJson())),
+      }),
+    );
     _saving = run;
     try {
       await run;
+    } catch (_) {
+      undo?.call();
+      rethrow;
     } finally {
       if (identical(_saving, run)) _saving = null;
     }
+  }
+
+  /// Applies [change] and saves it. When the save fails, undoes only what
+  /// [change] did, against the state at that moment: grading runs in the
+  /// background, so other changes made during the save must survive.
+  Future<void> _commit(void Function() change) async {
+    final before = _State.of(this);
+    change();
+    final after = _State.of(this);
+    try {
+      await _save(undo: () => before.undo(after, this));
+    } catch (_) {
+      notifyListeners();
+      rethrow;
+    }
+    notifyListeners();
   }
 
   ApiConfig get _config {
@@ -326,18 +370,15 @@ class AppController extends ChangeNotifier {
       List.of(items),
       imagePaths: paths,
     );
-    final previousKeys = keys, previousLinks = examKeys;
-    keys = [...keys, key];
-    examKeys = {...examKeys, name: key.id};
     try {
-      await _save();
+      await _commit(() {
+        keys = [...keys, key];
+        examKeys = {...examKeys, name: key.id};
+      });
     } catch (_) {
-      keys = previousKeys;
-      examKeys = previousLinks;
       if (photos.isNotEmpty) await store.deletePages(paths);
       rethrow;
     }
-    notifyListeners();
   }
 
   Future<void> updateKeyItems(String id, List<KeyItem> items) async {
@@ -345,53 +386,37 @@ class AppController extends ChangeNotifier {
       throw const FormatException('문항 내용을 모두 확인한 뒤 저장하세요.');
     }
     final key = keys.firstWhere((k) => k.id == id);
-    final previousKeys = keys;
-    keys = [
-      for (final k in keys)
-        if (k.id == id)
-          AnswerKey(
-            key.id,
-            key.name,
-            List.of(items),
-            imagePaths: key.imagePaths,
-          )
-        else
-          k,
-    ];
-    try {
-      await _save();
-    } catch (_) {
-      keys = previousKeys;
-      rethrow;
-    }
-    notifyListeners();
+    await _commit(
+      () => keys = [
+        for (final k in keys)
+          if (k.id == id)
+            AnswerKey(
+              key.id,
+              key.name,
+              List.of(items),
+              imagePaths: key.imagePaths,
+            )
+          else
+            k,
+      ],
+    );
   }
 
   /// Deletes a registered answer key, clears any exam links pointing to it,
   /// and removes its unreferenced photos. Existing grading results stay intact.
   Future<void> deleteKey(String id) async {
     final key = keys.firstWhere((k) => k.id == id);
-    final previousKeys = keys;
-    final previousLinks = examKeys;
-    final previousSelected = selectedKeyId;
-    keys = [
-      for (final k in keys)
-        if (k.id != id) k,
-    ];
-    examKeys = {
-      for (final e in examKeys.entries)
-        if (e.value != id) e.key: e.value,
-    };
-    if (selectedKeyId == id) selectedKeyId = null;
-    try {
-      await _save();
-    } catch (_) {
-      keys = previousKeys;
-      examKeys = previousLinks;
-      selectedKeyId = previousSelected;
-      rethrow;
-    }
-    notifyListeners();
+    await _commit(() {
+      keys = [
+        for (final k in keys)
+          if (k.id != id) k,
+      ];
+      examKeys = {
+        for (final e in examKeys.entries)
+          if (e.value != id) e.key: e.value,
+      };
+      if (selectedKeyId == id) selectedKeyId = null;
+    });
     final inUse = _referencedImagePaths();
     final orphanPaths = {
       for (final p in key.imagePaths)
@@ -528,17 +553,8 @@ class AppController extends ChangeNotifier {
   Future<void> _updateSheet(String id, KeySheet Function(KeySheet) change) =>
       _replaceSheets([for (final k in keySheets) k.id == id ? change(k) : k]);
 
-  Future<void> _replaceSheets(List<KeySheet> value) async {
-    final previous = keySheets;
-    keySheets = value;
-    try {
-      await _save();
-    } catch (_) {
-      keySheets = previous;
-      rethrow;
-    }
-    notifyListeners();
-  }
+  Future<void> _replaceSheets(List<KeySheet> value) =>
+      _commit(() => keySheets = value);
 
   /// Exam names typed so far, most recently used first, without duplicates.
   List<String> get examNames => {
@@ -570,15 +586,7 @@ class AppController extends ChangeNotifier {
   /// Links an exam name to an answer key for all of its submissions; null
   /// unlinks it, even when a key has the same name.
   Future<void> linkExamKey(String exam, String? keyId) async {
-    final previous = Map.of(examKeys);
-    examKeys = {...examKeys, exam: keyId ?? ''};
-    try {
-      await _save();
-    } catch (_) {
-      examKeys = previous;
-      rethrow;
-    }
-    notifyListeners();
+    await _commit(() => examKeys = {...examKeys, exam: keyId ?? ''});
   }
 
   /// Saves one student's page photos locally without calling any API.
@@ -682,26 +690,47 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     var failed = 0;
-    try {
-      await _save();
-      for (var i = 0; i < targets.length; i++) {
-        _gradingStages[targets[i].id] = GradingStatus.sending;
+    // Set once a save fails: items not sent yet stay queued and are marked
+    // interrupted below instead of being sent.
+    var stopped = false;
+    Future<void> gradeOne(int i) async {
+      final s = targets[i];
+      await _acquireSendSlot();
+      try {
+        if (stopped) return;
+        _gradingStages[s.id] = GradingStatus.sending;
+        _sendingSince[s.id] = clock();
         notifyListeners();
         try {
-          await _gradeSubmission(targets[i], keys[i], config, selectResult);
-          _gradingStages[targets[i].id] = GradingStatus.completed;
+          await _gradeSubmission(s, keys[i], config, selectResult);
+          _gradingStages[s.id] = GradingStatus.completed;
         } catch (_) {
-          _gradingStages[targets[i].id] = GradingStatus.failed;
+          _gradingStages[s.id] = GradingStatus.failed;
           failed++;
         } finally {
-          await _save();
-          notifyListeners();
+          _sendingSince.remove(s.id);
+          try {
+            await _save();
+          } catch (_) {
+            stopped = true;
+            rethrow;
+          } finally {
+            notifyListeners();
+          }
         }
+      } finally {
+        _releaseSendSlot();
       }
+    }
+
+    try {
+      await _save();
+      await Future.wait([for (var i = 0; i < targets.length; i++) gradeOne(i)]);
     } finally {
       for (final id in unique) {
         if (isGrading(id)) {
           _gradingStages[id] = GradingStatus.failed;
+          _sendingSince.remove(id);
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)
@@ -713,6 +742,27 @@ class AppController extends ChangeNotifier {
     }
     if (failed > 0) throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');
     return targets.length;
+  }
+
+  /// Waits for one of the [gradingConcurrency] send slots, first come first
+  /// served across batches.
+  Future<void> _acquireSendSlot() async {
+    if (_activeSends < gradingConcurrency) {
+      _activeSends++;
+      return;
+    }
+    final turn = Completer<void>();
+    _slotWaiters.add(turn);
+    await turn.future;
+  }
+
+  /// Hands the slot to the next waiting item, or frees it.
+  void _releaseSendSlot() {
+    if (_slotWaiters.isNotEmpty) {
+      _slotWaiters.removeFirst().complete();
+    } else {
+      _activeSends--;
+    }
   }
 
   /// Replaces a submission's photos with edited ones (cropped, reordered,
@@ -813,29 +863,19 @@ class AppController extends ChangeNotifier {
   };
 
   Future<void> _removeRecords(Set<String> ids, List<String> imagePaths) async {
-    final previousSubmissions = submissions;
-    final previousResults = results;
-    final previousCurrent = current;
-    submissions = [
-      for (final s in submissions)
-        if (!ids.contains(s.id)) s,
-    ];
-    results = [
-      for (final r in results)
-        if (!ids.contains(r.id)) r,
-    ];
-    if (current != null && ids.contains(current!.id)) {
-      current = null;
-    }
-    try {
-      await _save();
-    } catch (_) {
-      submissions = previousSubmissions;
-      results = previousResults;
-      current = previousCurrent;
-      rethrow;
-    }
-    notifyListeners();
+    await _commit(() {
+      submissions = [
+        for (final s in submissions)
+          if (!ids.contains(s.id)) s,
+      ];
+      results = [
+        for (final r in results)
+          if (!ids.contains(r.id)) r,
+      ];
+      if (current != null && ids.contains(current!.id)) {
+        current = null;
+      }
+    });
     final inUse = _referencedImagePaths();
     final orphanPaths = {
       for (final p in imagePaths)
@@ -851,28 +891,120 @@ class AppController extends ChangeNotifier {
         for (final s in submissions) s.id == id ? change(s) : s,
       ]);
 
-  Future<void> _replaceSubmissions(List<Submission> value) async {
-    final previous = submissions;
-    submissions = value;
-    try {
-      await _save();
-    } catch (_) {
-      submissions = previous;
-      rethrow;
-    }
-    notifyListeners();
-  }
+  Future<void> _replaceSubmissions(List<Submission> value) =>
+      _commit(() => submissions = value);
 
   Future<void> saveResult(GradeResult result, {bool select = true}) async {
-    final previous = results;
-    results = [result, ...results.where((r) => r.id != result.id)];
-    try {
-      await _save();
-    } catch (_) {
-      results = previous;
-      rethrow;
+    await _commit(
+      () => results = [result, ...results.where((r) => r.id != result.id)],
+    );
+    if (select) {
+      current = result;
+      notifyListeners();
     }
-    if (select) current = result;
-    notifyListeners();
   }
+}
+
+/// The saved parts of [AppController] that a [AppController._commit] may
+/// change, kept to undo one change without touching any other.
+class _State {
+  final List<AnswerKey> keys;
+  final List<GradeResult> results;
+  final List<Submission> submissions;
+  final List<KeySheet> keySheets;
+  final Map<String, String> examKeys;
+  final GradeResult? current;
+  final String? selectedKeyId;
+
+  _State.of(AppController c)
+    : keys = List.of(c.keys),
+      results = List.of(c.results),
+      submissions = List.of(c.submissions),
+      keySheets = List.of(c.keySheets),
+      examKeys = Map.of(c.examKeys),
+      current = c.current,
+      selectedKeyId = c.selectedKeyId;
+
+  /// Turns every part [after] changed relative to this state back, but only
+  /// where [c] still holds the value [after] set; anything changed since
+  /// belongs to another operation and is kept.
+  void undo(_State after, AppController c) {
+    c.keys = restoreById(c.keys, keys, after.keys, (k) => k.id);
+    c.results = restoreById(c.results, results, after.results, (r) => r.id);
+    c.submissions = restoreById(
+      c.submissions,
+      submissions,
+      after.submissions,
+      (s) => s.id,
+    );
+    c.keySheets = restoreById(
+      c.keySheets,
+      keySheets,
+      after.keySheets,
+      (k) => k.id,
+    );
+    final links = Map.of(c.examKeys);
+    for (final exam in {...examKeys.keys, ...after.examKeys.keys}) {
+      final was = examKeys[exam], set = after.examKeys[exam];
+      if (was == set || links[exam] != set) continue;
+      was == null ? links.remove(exam) : links[exam] = was;
+    }
+    c.examKeys = links;
+    if (!identical(current, after.current) &&
+        identical(c.current, after.current)) {
+      c.current = current;
+    }
+    if (selectedKeyId != after.selectedKeyId &&
+        c.selectedKeyId == after.selectedKeyId) {
+      c.selectedKeyId = selectedKeyId;
+    }
+  }
+}
+
+/// Undoes the change from [before] to [after] on [current], entry by entry:
+/// an entry the change added is removed, and an entry it replaced or removed
+/// is put back, each only while [current] still holds what the change left.
+/// Entries the change did not touch, or that changed again since, are kept.
+@visibleForTesting
+List<T> restoreById<T>(
+  List<T> current,
+  List<T> before,
+  List<T> after,
+  String Function(T) idOf,
+) {
+  final was = {for (final x in before) idOf(x): x};
+  final set = {for (final x in after) idOf(x): x};
+  final touched = {
+    for (final id in {...was.keys, ...set.keys})
+      if (!identical(was[id], set[id])) id,
+  };
+  if (touched.isEmpty) return current;
+  final result = <T>[];
+  final present = <String>{};
+  for (final x in current) {
+    final id = idOf(x);
+    present.add(id);
+    if (!touched.contains(id) || !identical(x, set[id])) {
+      result.add(x);
+    } else if (was[id] case final old?) {
+      result.add(old);
+    }
+  }
+  // Put removed entries back before the entry that followed them.
+  for (var i = before.length - 1; i >= 0; i--) {
+    final id = idOf(before[i]);
+    if (!touched.contains(id) || set.containsKey(id) || present.contains(id)) {
+      continue;
+    }
+    final next = [
+      for (final x in before.skip(i + 1))
+        if (result.any((y) => idOf(y) == idOf(x))) idOf(x),
+    ].firstOrNull;
+    final at = next == null
+        ? result.length
+        : result.indexWhere((y) => idOf(y) == next);
+    result.insert(at, before[i]);
+    present.add(id);
+  }
+  return result;
 }

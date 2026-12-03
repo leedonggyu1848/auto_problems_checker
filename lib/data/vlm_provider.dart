@@ -297,24 +297,18 @@ ${jsonEncode(reference)}
       );
       responseStatus = response.statusCode;
       final j = Map<String, dynamic>.from(response.data as Map);
-      final String text;
-      switch (c.vendor) {
-        case Vendor.gemini:
-          text = (j['candidates'][0]['content']['parts'] as List)
-              .where((p) => p['text'] != null)
-              .map((p) => p['text'])
-              .join('\n');
-        case Vendor.openai:
-          text = j['choices'][0]['message']['content'] as String;
-        case Vendor.claude:
-          text = (j['content'] as List)
-              .where((p) => p['type'] == 'text')
-              .map((p) => p['text'])
-              .join('\n');
+      final reply = readReply(c.vendor, j);
+      final problem = replyProblem(reply, maxOutputTokens);
+      if (problem != null) {
+        debugPrint(
+          '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · '
+          'finish=${reply.finish ?? '-'} block=${reply.blocked ?? '-'} '
+          'output=${reply.outputTokens ?? '-'} thinking=${reply.thinkingTokens ?? '-'} '
+          'text=${reply.text.length}',
+        );
+        throw ApiFailure(problem);
       }
-      if (text.trim().isEmpty) {
-        throw const ApiFailure('모델이 판독 결과를 반환하지 않았습니다. 원본을 확인하세요.');
-      }
+      final text = reply.text;
       return text.trim();
     } on DioException catch (e) {
       throw _failure(e);
@@ -329,6 +323,91 @@ ${jsonEncode(reference)}
       );
       throw ApiFailure('모델 응답을 읽지 못했습니다. HTTP $responseStatus · 응답 형식 오류');
     }
+  }
+
+  /// Pulls the text and the stop details out of a provider response.
+  static ModelReply readReply(Vendor vendor, Map<String, dynamic> j) {
+    Map<String, dynamic>? map(Object? v) =>
+        v is Map ? Map<String, dynamic>.from(v) : null;
+    int? number(Object? v) => v is int ? v : null;
+    switch (vendor) {
+      case Vendor.gemini:
+        final candidates = j['candidates'] as List? ?? const [];
+        final first = candidates.isEmpty ? null : map(candidates.first);
+        final parts = map(first?['content'])?['parts'] as List? ?? const [];
+        final usage = map(j['usageMetadata']);
+        return ModelReply(
+          text: [
+            for (final p in parts)
+              if (p is Map && p['text'] is String && p['thought'] != true)
+                p['text'] as String,
+          ].join('\n'),
+          finish: first?['finishReason'] as String?,
+          blocked: map(j['promptFeedback'])?['blockReason'] as String?,
+          outputTokens: number(usage?['candidatesTokenCount']),
+          thinkingTokens: number(usage?['thoughtsTokenCount']),
+        );
+      case Vendor.openai:
+        final choices = j['choices'] as List? ?? const [];
+        final first = choices.isEmpty ? null : map(choices.first);
+        final message = map(first?['message']);
+        final usage = map(j['usage']);
+        return ModelReply(
+          text: message?['content'] as String? ?? '',
+          finish: first?['finish_reason'] as String?,
+          blocked: message?['refusal'] as String?,
+          outputTokens: number(usage?['completion_tokens']),
+          thinkingTokens: number(
+            map(usage?['completion_tokens_details'])?['reasoning_tokens'],
+          ),
+        );
+      case Vendor.claude:
+        final usage = map(j['usage']);
+        return ModelReply(
+          text: [
+            for (final p in j['content'] as List? ?? const [])
+              if (p is Map && p['type'] == 'text' && p['text'] is String)
+                p['text'] as String,
+          ].join('\n'),
+          finish: j['stop_reason'] as String?,
+          outputTokens: number(usage?['output_tokens']),
+        );
+    }
+  }
+
+  /// Why a reply cannot be used, in words a teacher can act on; null when
+  /// it holds complete text. A reply cut off at the output limit is
+  /// rejected even with partial text, because the CSV/JSON would be cut.
+  static String? replyProblem(ModelReply r, int limit) {
+    final finish = r.finish?.toUpperCase();
+    final thinking = r.thinkingTokens == null
+        ? ''
+        : ' 그중 ${r.thinkingTokens}토큰을 생각(추론)에 썼습니다.';
+    if (r.blocked != null && r.text.trim().isEmpty) {
+      return '모델이 요청을 거부했습니다 (${r.blocked}). 사진 내용을 확인하세요.';
+    }
+    if (finish == 'MAX_TOKENS' || finish == 'LENGTH') {
+      return '모델이 출력 한도($limit토큰)에 도달해 응답이 잘렸습니다.$thinking '
+          '추론이 적은 모델을 고르거나 사진 수를 줄이세요.';
+    }
+    if (finish == 'RECITATION') {
+      return '원문 인용 제한으로 응답이 차단됐습니다 (RECITATION). 사진 속 문장을 그대로 옮기는 부분이 원인일 수 있습니다.';
+    }
+    if (const {
+      'SAFETY',
+      'PROHIBITED_CONTENT',
+      'BLOCKLIST',
+      'SPII',
+      'IMAGE_SAFETY',
+      'CONTENT_FILTER',
+      'REFUSAL',
+    }.contains(finish)) {
+      return '안전 필터가 응답을 차단했습니다 ($finish). 사진 내용을 확인하세요.';
+    }
+    if (r.text.trim().isEmpty) {
+      return '모델이 빈 응답을 반환했습니다 (종료 사유: ${r.finish ?? '없음'}).$thinking';
+    }
+    return null;
   }
 
   ApiFailure _failure(DioException e) {
@@ -404,4 +483,24 @@ ${jsonEncode(reference)}
     );
     return ApiFailure('$title\n$details');
   }
+}
+
+/// Text and stop details of one model reply.
+class ModelReply {
+  final String text;
+
+  /// Provider's stop reason (Gemini finishReason, OpenAI finish_reason,
+  /// Claude stop_reason).
+  final String? finish;
+
+  /// Why the provider refused the input, when it says so.
+  final String? blocked;
+  final int? outputTokens, thinkingTokens;
+  const ModelReply({
+    required this.text,
+    this.finish,
+    this.blocked,
+    this.outputTokens,
+    this.thinkingTokens,
+  });
 }

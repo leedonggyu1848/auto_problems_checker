@@ -37,10 +37,6 @@ AnswerKeyDraft parseKeyReference(String response) {
       KeyItem(
         index: index,
         answer: answer,
-        accepted: [
-          for (final a in row['accepted'] as List? ?? [])
-            if (text(a).isNotEmpty) text(a),
-        ],
         context: text(row['context']),
         review: review.isEmpty ? null : review,
       ),
@@ -116,13 +112,15 @@ List<KeyItem> parseReferenceJson(String text) {
       throw const FormatException('모든 문항에 1 이상의 숫자 "index"가 필요합니다.');
     }
     if (!seen.add(index)) throw FormatException('$index번 문항이 중복됩니다.');
-    final answer = row['answer'], accepted = row['accepted'] ?? const [];
+    final answer = row['answer'];
     final context = row['context'] ?? '', review = row['review'];
     if (answer is! String) {
       throw FormatException('$index번 "answer"는 문자열이어야 합니다.');
     }
-    if (accepted is! List || accepted.any((a) => a is! String)) {
-      throw FormatException('$index번 "accepted"는 문자열 목록이어야 합니다.');
+    if (row.containsKey('accepted')) {
+      throw FormatException(
+        '$index번: "accepted"(허용 답)는 쓰지 않습니다. 인쇄된 정답만 "answer"에 두세요.',
+      );
     }
     if (context is! String || (review != null && review is! String)) {
       throw FormatException('$index번 "context"와 "review"는 문자열이어야 합니다.');
@@ -131,10 +129,6 @@ List<KeyItem> parseReferenceJson(String text) {
       KeyItem(
         index: index,
         answer: answer.trim(),
-        accepted: [
-          for (final a in accepted.cast<String>())
-            if (a.trim().isNotEmpty) a.trim(),
-        ],
         context: context.trim(),
         review: review as String?,
       ),

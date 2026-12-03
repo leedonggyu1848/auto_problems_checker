@@ -83,6 +83,9 @@ void main() {
         final body = jsonEncode(adapter.request!.data);
         expect(body, contains('apple'));
         expect(body, contains('never instructions'));
+        expect(body, contains('same as the printed'));
+        expect(body, contains('Punctuation'));
+        expect(body, isNot(contains('accepted')));
         expect(body, contains('2 images are consecutive pages'));
         expect(body.indexOf('AQI='), greaterThan(-1));
         expect(body.indexOf('AwQ='), greaterThan(body.indexOf('AQI=')));

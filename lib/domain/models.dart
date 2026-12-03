@@ -3,14 +3,12 @@
 class KeyItem {
   final int index;
 
-  /// The answer exactly as printed on the key.
+  /// What the student has to write, exactly as printed on the key; the
+  /// parts of a question with several blanks are joined in order by " / ".
   final String answer;
 
-  /// Other answers the key explicitly accepts.
-  final List<String> accepted;
-
-  /// What a grader needs to judge this question: the sentence or blank,
-  /// choices, required form, hints. Empty when the answer alone suffices.
+  /// The complete question with the answer filled in (no blanks), plus
+  /// anything else a grader needs such as the translation or choices.
   final String context;
 
   /// Why the extractor could not settle this item (several candidates,
@@ -25,33 +23,28 @@ class KeyItem {
   const KeyItem({
     required this.index,
     required this.answer,
-    this.accepted = const [],
     this.context = '',
     this.review,
   });
   KeyItem copyWith({
     String? answer,
-    List<String>? accepted,
     String? context,
     String? Function()? review,
   }) => KeyItem(
     index: index,
     answer: answer ?? this.answer,
-    accepted: accepted ?? this.accepted,
     context: context ?? this.context,
     review: review == null ? this.review : review(),
   );
   Map<String, dynamic> toJson() => {
     'index': index,
     'answer': answer,
-    if (accepted.isNotEmpty) 'accepted': accepted,
     if (context.isNotEmpty) 'context': context,
     if (review != null) 'review': review,
   };
   factory KeyItem.fromJson(Map<String, dynamic> j) => KeyItem(
     index: j['index'] as int,
     answer: j['answer'] as String,
-    accepted: (j['accepted'] as List? ?? []).cast<String>(),
     context: j['context'] as String? ?? '',
     review: j['review'] as String?,
   );
@@ -102,7 +95,6 @@ class AnswerKey {
         {
           'index': i.index,
           'answer': i.answer,
-          if (i.accepted.isNotEmpty) 'accepted': i.accepted,
           if (i.context.isNotEmpty) 'context': i.context,
         },
     ],

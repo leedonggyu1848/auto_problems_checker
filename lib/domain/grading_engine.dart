@@ -62,8 +62,14 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
       () {
         final v = verdicts[item.index];
         final read = '${v?['read'] ?? '?'}';
-        final verdict = v?['verdict'];
         final note = (v?['reason'] as String?)?.trim();
+        // Punctuation never decides correctness, whatever the grader said.
+        final verdict =
+            v?['verdict'] == 'X' &&
+                read.trim() != '[blank]' &&
+                withoutPunctuation(read) == withoutPunctuation(item.answer)
+            ? 'O'
+            : v?['verdict'];
         final String? uncertainty = v == null
             ? (malformed ? '응답 형식 오류' : '응답 누락')
             : duplicated.contains(item.index)
@@ -86,13 +92,23 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
               ? const []
               : [
                   for (final w in v?['wrong'] as List? ?? [])
-                    if (w is String && w.trim().isNotEmpty && read.contains(w))
+                    if (w is String &&
+                        withoutPunctuation(w).isNotEmpty &&
+                        read.contains(w))
                       w,
                 ],
         );
       }(),
   ];
 }
+
+final _punctuation = RegExp(r'[.,!?;:"“”«»…/]');
+
+/// [s] without punctuation and with single spaces; apostrophes stay, since
+/// they are part of spellings like "doesn't". The " / " between blank parts
+/// counts as punctuation.
+String withoutPunctuation(String s) =>
+    s.replaceAll(_punctuation, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
 String resultsCsv(Iterable<GradeResult> results) {
   String cell(Object? s) {

@@ -67,15 +67,27 @@ void main() {
       KeyItem(
         index: 1,
         answer: 'went',
-        accepted: ['had gone'],
-        context: 'Yesterday I ___ (go) to school. 과거형',
+        context: 'Yesterday I went to school. (어제 나는 학교에 갔다.)',
       ),
     ]);
     final copy = AnswerKey.fromJson(full.toJson());
-    expect(copy.items.single.accepted, ['had gone']);
+    expect(copy.toJson()['items'].single.containsKey('accepted'), isFalse);
     final ref = copy.gradingReference();
+    expect((ref['items'] as List).single.containsKey('accepted'), isFalse);
     expect(ref.containsKey('notes'), isFalse);
-    expect((ref['items'] as List).single['context'], contains('과거형'));
+    expect((ref['items'] as List).single['context'], contains('went to'));
+    final withAccepted = AnswerKey.fromJson({
+      'id': 'a',
+      'name': 'Old',
+      'items': [
+        {
+          'index': 1,
+          'answer': 'went',
+          'accepted': ['had gone'],
+        },
+      ],
+    });
+    expect(withAccepted.toJson().toString(), isNot(contains('had gone')));
     expect((ref['items'] as List).single.containsKey('review'), isFalse);
     final legacy = AnswerKey.fromJson({
       'id': 'o',
@@ -157,5 +169,63 @@ void main() {
         'Spell: 받다\n학생 답  recieve',
       );
     });
+  });
+  group('punctuation is not part of correctness', () {
+    final key = AnswerKey('k', 'Day', const [
+      KeyItem(index: 1, answer: 'used black in some of his paintings.'),
+      KeyItem(index: 2, answer: 'The great / artists, / were close friends.'),
+      KeyItem(index: 3, answer: "Why doesn't she have eyebrows?"),
+    ]);
+    test('an X that differs only by punctuation becomes O', () {
+      final items = parseGrading(key, """
+{"items":[
+ {"index":1,"read":"used black in some of his paintings","verdict":"X","reason":"마침표 누락","wrong":["paintings"]},
+ {"index":2,"read":"The great artists were close friends","verdict":"X"},
+ {"index":3,"read":"Why doesnt she have eyebrows","verdict":"X","wrong":["doesnt"]}
+]}""");
+      expect(items[0].correct, isTrue);
+      expect(items[0].reason, isNull);
+      expect(items[0].wrongParts, isEmpty);
+      expect(items[1].correct, isTrue);
+      expect(items[2].correct, isFalse, reason: 'apostrophes are spelling');
+      expect(items[2].wrongParts, ['doesnt']);
+    });
+    test(
+      'word or case differences stay wrong; punctuation-only marks drop',
+      () {
+        final items = parseGrading(key, """
+{"items":[
+ {"index":1,"read":"used black in some of her paintings.","verdict":"X","wrong":["her","."]},
+ {"index":2,"read":"the great / artists / were close friends","verdict":"X","wrong":["the"]},
+ {"index":3,"read":"[blank]","verdict":"X"}
+]}""");
+        expect(items[0].correct, isFalse);
+        expect(items[0].wrongParts, ['her']);
+        expect(items[1].correct, isFalse);
+        expect(items[2].correct, isFalse);
+      },
+    );
+    test('helper strips punctuation but keeps apostrophes', () {
+      expect(
+        withoutPunctuation('The great / artists, / were.'),
+        'The great artists were',
+      );
+      expect(withoutPunctuation("doesn't?"), "doesn't");
+    });
+  });
+  test('multi-blank questions show the answer after the question', () {
+    final spans = questionSpans(
+      const GradeItem(
+        index: 1,
+        expected: 'a / b',
+        read: 'x y',
+        automaticCorrect: false,
+        question: '__ French __ Monet',
+      ),
+    );
+    expect(
+      spans.map((s) => (s as TextSpan).text).join(),
+      '__ French __ Monet\n학생 답  x y',
+    );
   });
 }

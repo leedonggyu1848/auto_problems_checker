@@ -319,3 +319,32 @@ class KeySheet {
     error: j['error'] as String?,
   );
 }
+
+/// Tokens used on one local calendar day.
+class DailyUsage {
+  final int input, output, requests;
+  const DailyUsage({this.input = 0, this.output = 0, this.requests = 0});
+  int get total => input + output;
+  DailyUsage add(int input, int output) => DailyUsage(
+    input: this.input + input,
+    output: this.output + output,
+    requests: requests + 1,
+  );
+  Map<String, dynamic> toJson() => {
+    'input': input,
+    'output': output,
+    'requests': requests,
+  };
+  factory DailyUsage.fromJson(Map<String, dynamic> j) => DailyUsage(
+    input: j['input'] as int? ?? 0,
+    output: j['output'] as int? ?? 0,
+    requests: j['requests'] as int? ?? 0,
+  );
+}
+
+/// The local date as `yyyy-MM-dd`, the key of [DailyUsage] entries.
+String dayKey(DateTime t) {
+  final d = t.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.year}-${two(d.month)}-${two(d.day)}';
+}

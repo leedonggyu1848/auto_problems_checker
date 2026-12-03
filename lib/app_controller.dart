@@ -25,6 +25,9 @@ class AppController extends ChangeNotifier {
   /// Answer-key photos saved for extraction, newest first.
   List<KeySheet> keySheets = [];
 
+  /// Tokens used per local day (`yyyy-MM-dd`), across all requests.
+  Map<String, DailyUsage> usage = {};
+
   /// Exam name -> answer key id. An empty id means explicitly unlinked;
   /// an exam without an entry uses the key with the same name.
   Map<String, String> examKeys = {};
@@ -40,7 +43,21 @@ class AppController extends ChangeNotifier {
   String? startupError;
   AppController(this.store, {ApiSettings? settings, VlmProvider? provider})
     : settings = settings ?? ApiSettings(),
-      provider = provider ?? VlmProvider();
+      provider = provider ?? VlmProvider() {
+    this.provider.onUsage = recordUsage;
+  }
+
+  /// Adds one request's tokens to today and saves; a failed save only
+  /// loses the count, never the work that used the tokens.
+  void recordUsage(TokenUsage used, {DateTime? at}) {
+    final day = dayKey(at ?? DateTime.now());
+    usage = {
+      ...usage,
+      day: (usage[day] ?? const DailyUsage()).add(used.input, used.output),
+    };
+    notifyListeners();
+    _save().catchError((_) {});
+  }
 
   Future<void> initialize() async {
     final state = await store.load();
@@ -60,6 +77,12 @@ class AppController extends ChangeNotifier {
       for (final j in state['keySheets'] as List? ?? [])
         KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
     ];
+    usage = {
+      for (final e in (state['usage'] as Map? ?? {}).entries)
+        e.key as String: DailyUsage.fromJson(
+          Map<String, dynamic>.from(e.value as Map),
+        ),
+    };
     // Earlier versions linked keys per submission; keep the newest per exam.
     for (final j in rawSubmissions) {
       final keyId = j['keyId'];
@@ -96,13 +119,34 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save() => store.save({
-    'keys': keys.map((k) => k.toJson()).toList(),
-    'results': results.map((r) => r.toJson()).toList(),
-    'submissions': submissions.map((s) => s.toJson()).toList(),
-    'examKeys': examKeys,
-    'keySheets': keySheets.map((k) => k.toJson()).toList(),
-  });
+  /// The save in progress, if any; saves run one at a time so two writes
+  /// of the state file never overlap.
+  Future<void>? _saving;
+
+  /// Writes the current state once no other save is running. Each save
+  /// takes its snapshot when it starts, so it holds every earlier change.
+  Future<void> _save() async {
+    while (_saving != null) {
+      try {
+        await _saving;
+      } catch (_) {}
+    }
+    final run = store.save({
+      'keys': keys.map((k) => k.toJson()).toList(),
+      'results': results.map((r) => r.toJson()).toList(),
+      'submissions': submissions.map((s) => s.toJson()).toList(),
+      'examKeys': examKeys,
+      'keySheets': keySheets.map((k) => k.toJson()).toList(),
+      'usage': usage.map((k, v) => MapEntry(k, v.toJson())),
+    });
+    _saving = run;
+    try {
+      await run;
+    } finally {
+      if (identical(_saving, run)) _saving = null;
+    }
+  }
+
   ApiConfig get _config {
     if (config == null) throw const ApiFailure('설정에서 API를 먼저 연결하세요.');
     return config!;

@@ -119,6 +119,10 @@ void main() {
     expect(restarted.current!.items.last.correct, false);
     expect(restarted.pending, isNull);
     expect(restarted.current!.imagePaths.length, 2);
+    expect(restarted.current!.imagePaths, [
+      '${dir.path}/answers/Exam/Student/1/p1.jpg',
+      '${dir.path}/answers/Exam/Student/1/p2.jpg',
+    ]);
     expect(File(restarted.current!.imagePaths.last).existsSync(), isTrue);
     final retried = jsonEncode(adapter.request!.data);
     expect(retried, contains('2 images are consecutive pages'));
@@ -138,6 +142,30 @@ void main() {
     expect(legacy.imagePaths, ['/old.image']);
     expect(legacy.toJson()['imagePaths'], ['/old.image']);
     expect(readImagePaths({'imagePath': '/pending.image'}), ['/pending.image']);
+  });
+  test('pages are grouped by exam, student and attempt number', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-folders');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), page = Uint8List.fromList([0xff, 0xd8]);
+    expect(await store.saveAttemptPages('Day 1', '김민수', [page]), [
+      '${dir.path}/answers/Day 1/김민수/1/p1.jpg',
+    ]);
+    expect(await store.saveAttemptPages('Day 1', '김민수', [page, page]), [
+      '${dir.path}/answers/Day 1/김민수/2/p1.jpg',
+      '${dir.path}/answers/Day 1/김민수/2/p2.jpg',
+    ]);
+    expect(await store.saveAttemptPages('Day 2', '김민수', [page]), [
+      '${dir.path}/answers/Day 2/김민수/1/p1.jpg',
+    ]);
+    expect(await store.saveAttemptPages('Day 1', '', [page]), [
+      '${dir.path}/answers/Day 1/이름 없음/1/p1.jpg',
+    ]);
+  });
+  test('folder names are safe and never escape the store', () {
+    expect(safeFolder('김민수', 'x'), '김민수');
+    expect(safeFolder('../a/b:c', 'x'), '.._a_b_c');
+    expect(safeFolder('..', 'x'), 'x');
+    expect(safeFolder('   ', 'x'), 'x');
   });
   test(
     'settings supports JSON and env without accepting incomplete config',

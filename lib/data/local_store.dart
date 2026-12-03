@@ -45,9 +45,51 @@ class LocalStore {
     await temporary.rename('${root.path}/state.json');
   }
 
-  Future<String> saveImage(Uint8List bytes, String id) async {
-    final file = File('${root.path}/$id.image');
-    await file.writeAsBytes(bytes, flush: true);
-    return file.path;
+  /// Saves one grading's pages as `answers/<exam>/<student>/<attempt>/p<n>`,
+  /// where attempt counts up from 1 per exam and student.
+  Future<List<String>> saveAttemptPages(
+    String exam,
+    String student,
+    List<Uint8List> pages,
+  ) async {
+    final parent = Directory(
+      '${root.path}/answers/${safeFolder(exam, '이름 없는 문제')}/'
+      '${safeFolder(student, '이름 없음')}',
+    );
+    await parent.create(recursive: true);
+    var last = 0;
+    await for (final entry in parent.list()) {
+      final n = int.tryParse(entry.uri.pathSegments.lastWhere((s) => s != ''));
+      if (entry is Directory && n != null && n > last) last = n;
+    }
+    final dir = Directory('${parent.path}/${last + 1}');
+    await dir.create();
+    final paths = <String>[];
+    for (var i = 0; i < pages.length; i++) {
+      final file = File('${dir.path}/p${i + 1}.${_extension(pages[i])}');
+      await file.writeAsBytes(pages[i], flush: true);
+      paths.add(file.path);
+    }
+    return paths;
   }
 }
+
+/// Turns a typed name into one safe folder name: path separators and
+/// characters invalid on macOS/Android become `_`, and empty or dot-only
+/// names use [fallback].
+String safeFolder(String name, String fallback) {
+  var value = name.replaceAll(RegExp(r'[\x00-\x1f/\\:*?"<>|]'), '_').trim();
+  if (value.length > 80) value = value.substring(0, 80).trim();
+  return RegExp(r'^[.\s]*$').hasMatch(value) ? fallback : value;
+}
+
+String _extension(Uint8List bytes) =>
+    bytes.length > 3 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4e &&
+        bytes[3] == 0x47
+    ? 'png'
+    : bytes.length > 1 && bytes[0] == 0xff && bytes[1] == 0xd8
+    ? 'jpg'
+    : 'image';

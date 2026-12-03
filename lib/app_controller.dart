@@ -113,10 +113,7 @@ class AppController extends ChangeNotifier {
     if (pages.isEmpty) throw const ApiFailure('답안 사진을 한 장 이상 선택하세요.');
     final c = _config;
     final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final paths = <String>[
-      for (var i = 0; i < pages.length; i++)
-        await store.saveImage(pages[i], pages.length == 1 ? id : '${id}_$i'),
-    ];
+    final paths = await store.saveAttemptPages(key.name, student, pages);
     pending = {
       'id': id,
       'key': key.toJson(),

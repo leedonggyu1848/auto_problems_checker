@@ -172,6 +172,7 @@ class _GradingListState extends State<GradingList> {
               onGrade: gradeOne,
               onDelete: delete,
               onResult: widget.onResult,
+              onToggle: () => setState(() {}),
             ),
       ],
     );
@@ -184,7 +185,7 @@ class _ExamGroup extends StatelessWidget {
   final List<Submission> items;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete;
-  final VoidCallback onResult;
+  final VoidCallback onResult, onToggle;
   const _ExamGroup({
     required this.controller,
     required this.exam,
@@ -193,12 +194,14 @@ class _ExamGroup extends StatelessWidget {
     required this.onGrade,
     required this.onDelete,
     required this.onResult,
+    required this.onToggle,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = controller, key = c.keyForExam(exam);
     final ready = c.readySubmissions.where((s) => s.exam == exam).toList();
+    final collapsed = c.collapsedExams.contains(exam);
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,10 +211,36 @@ class _ExamGroup extends StatelessWidget {
             runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                exam,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  collapsed
+                      ? c.collapsedExams.remove(exam)
+                      : c.collapsedExams.add(exam);
+                  onToggle();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        collapsed ? Icons.chevron_right : Icons.expand_more,
+                        semanticLabel: collapsed ? '펼치기' : '접기',
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        exam,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      if (collapsed) ...[
+                        const SizedBox(width: 8),
+                        Text('${items.length}명'),
+                      ],
+                    ],
+                  ),
+                ),
               ),
               SizedBox(
                 width: 240,
@@ -251,15 +280,16 @@ class _ExamGroup extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          for (final s in items)
-            _SubmissionTile(
-              controller: c,
-              submission: s,
-              onGrade: () => onGrade(s),
-              onDelete: () => onDelete(s),
-              onResult: onResult,
-            ),
+          if (!collapsed) const SizedBox(height: 8),
+          if (!collapsed)
+            for (final s in items)
+              _SubmissionTile(
+                controller: c,
+                submission: s,
+                onGrade: () => onGrade(s),
+                onDelete: () => onDelete(s),
+                onResult: onResult,
+              ),
         ],
       ),
     );

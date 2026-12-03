@@ -45,9 +45,9 @@ class LocalStore {
     await temporary.rename('${root.path}/state.json');
   }
 
-  /// Saves one grading's pages as `answers/<exam>/<student>/<attempt>/p<n>`,
+  /// Saves one submission's pages as `answers/<exam>/<student>/<attempt>/p<n>`,
   /// where attempt counts up from 1 per exam and student.
-  Future<List<String>> saveAttemptPages(
+  Future<({int attempt, List<String> paths})> saveAttemptPages(
     String exam,
     String student,
     List<Uint8List> pages,
@@ -70,7 +70,22 @@ class LocalStore {
       await file.writeAsBytes(pages[i], flush: true);
       paths.add(file.path);
     }
-    return paths;
+    return (attempt: last + 1, paths: paths);
+  }
+
+  /// Deletes a submission's pages and its attempt folder once empty.
+  Future<void> deletePages(List<String> paths) async {
+    for (final path in paths) {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    }
+    if (paths.isEmpty) return;
+    final dir = File(paths.first).parent;
+    if (dir.path.startsWith('${root.path}/answers/') &&
+        await dir.exists() &&
+        await dir.list().isEmpty) {
+      await dir.delete();
+    }
   }
 }
 

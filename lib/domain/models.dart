@@ -118,3 +118,59 @@ List<String> readImagePaths(Map<String, dynamic> j) {
   final legacy = j['imagePath'];
   return legacy is String ? [legacy] : const [];
 }
+
+/// One student's saved answer photos, graded later against a linked key.
+///
+/// Grading stores its [GradeResult] under the same [id], so a submission is
+/// graded when a result with its id exists.
+class Submission {
+  final String id;
+  final String exam;
+  final String student;
+  final int attempt;
+  final List<String> imagePaths;
+  final DateTime savedAt;
+  final String? keyId;
+  final String? error;
+  const Submission({
+    required this.id,
+    required this.exam,
+    required this.student,
+    required this.attempt,
+    required this.imagePaths,
+    required this.savedAt,
+    this.keyId,
+    this.error,
+  });
+  Submission copyWith({String? Function()? keyId, String? Function()? error}) =>
+      Submission(
+        id: id,
+        exam: exam,
+        student: student,
+        attempt: attempt,
+        imagePaths: imagePaths,
+        savedAt: savedAt,
+        keyId: keyId == null ? this.keyId : keyId(),
+        error: error == null ? this.error : error(),
+      );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'exam': exam,
+    'student': student,
+    'attempt': attempt,
+    'imagePaths': imagePaths,
+    'savedAt': savedAt.toIso8601String(),
+    'keyId': keyId,
+    'error': error,
+  };
+  factory Submission.fromJson(Map<String, dynamic> j) => Submission(
+    id: j['id'] as String,
+    exam: j['exam'] as String,
+    student: j['student'] as String,
+    attempt: j['attempt'] as int? ?? 1,
+    imagePaths: readImagePaths(j),
+    savedAt: DateTime.parse(j['savedAt'] as String),
+    keyId: j['keyId'] as String?,
+    error: j['error'] as String?,
+  );
+}

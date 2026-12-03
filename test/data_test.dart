@@ -84,52 +84,117 @@ void main() {
       expect(body, isNot(contains('expected')));
     }
   });
-  test('failed API call retains pending photo across restart, retry produces result', () async {
+  Uint8List jpeg(int size) =>
+      Uint8List.fromList(img.encodeJpg(img.Image(width: size, height: size)));
+  test('saving photos calls no API; grading waits for a linked key', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));
-    final adapter = Adapter()..status = 429;
+    final adapter = Adapter();
     final dio = Dio()..httpClientAdapter = adapter;
-    final store = LocalStore(dir),
-        c = AppController(LocalStore(dir), provider: VlmProvider(dio));
+    final c = AppController(LocalStore(dir), provider: VlmProvider(dio));
     c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
-    await c.run(
-      'test',
-      () => c.startGrade(
-        const AnswerKey('a', 'Exam', {1: 'apple', 2: 'book'}),
-        'Student',
-        [
-          Uint8List.fromList(img.encodeJpg(img.Image(width: 10, height: 10))),
-          Uint8List.fromList(img.encodeJpg(img.Image(width: 12, height: 12))),
-        ],
-      ),
-    );
-    expect(c.current, isNull);
-    expect(c.pending, isNotNull);
-    expect(c.error, contains('한도'));
-    final state = await store.load();
-    expect(state['pending'], isNotNull);
-    expect(jsonEncode(state), isNot(contains('secret')));
-    final restarted = AppController(store, provider: VlmProvider(dio));
-    await restarted.initialize();
-    restarted.config = c.config;
-    expect(restarted.pending, isNotNull);
-    adapter.status = 200;
-    await restarted.run('retry', restarted.retry);
-    expect(restarted.current!.correctCount, 1);
-    expect(restarted.current!.items.last.correct, false);
-    expect(restarted.pending, isNull);
-    expect(restarted.current!.imagePaths.length, 2);
-    expect(restarted.current!.imagePaths, [
-      '${dir.path}/answers/Exam/Student/1/p1.jpg',
-      '${dir.path}/answers/Exam/Student/1/p2.jpg',
+    final saved = await c.saveSubmission('Day 1', 'Student', [
+      jpeg(10),
+      jpeg(12),
     ]);
-    expect(File(restarted.current!.imagePaths.last).existsSync(), isTrue);
-    final retried = jsonEncode(adapter.request!.data);
-    expect(retried, contains('2 images are consecutive pages'));
-    final restored = await store.load();
-    expect((restored['results'] as List).length, 1);
-    expect(restored['pending'], isNull);
+    expect(adapter.request, isNull);
+    expect(saved.attempt, 1);
+    expect(saved.imagePaths, [
+      '${dir.path}/answers/Day 1/Student/1/p1.jpg',
+      '${dir.path}/answers/Day 1/Student/1/p2.jpg',
+    ]);
+    expect(c.readySubmissions, isEmpty);
+    await c.run('grade', () => c.gradeSubmission(saved.id));
+    expect(c.error, contains('답안지를 연결'));
+    expect(adapter.request, isNull);
+    await c.addKey('Key', {1: 'apple', 2: 'book'});
+    await c.linkKey(saved.id, c.keys.single.id);
+    expect(c.readySubmissions.single.id, saved.id);
+    await c.run('grade', () => c.gradeSubmission(saved.id));
+    expect(c.error, isNull);
+    expect(c.current!.id, saved.id);
+    expect(c.current!.exam, 'Day 1');
+    expect(c.current!.correctCount, 1);
+    expect(c.isGraded(c.submissions.single), isTrue);
+    expect(c.readySubmissions, isEmpty);
+    final second = await c.saveSubmission('Day 1', 'Student', [jpeg(10)]);
+    expect(second.attempt, 2);
   });
+  test(
+    'failed send keeps the submission and its error across restart',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final adapter = Adapter()..status = 429;
+      final dio = Dio()..httpClientAdapter = adapter;
+      final store = LocalStore(dir),
+          c = AppController(LocalStore(dir), provider: VlmProvider(dio));
+      c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+      await c.addKey('Exam', {1: 'apple', 2: 'book'});
+      final saved = await c.saveSubmission('Exam', 'Student', [
+        jpeg(10),
+        jpeg(12),
+      ], keyId: c.keys.single.id);
+      final graded = await c.run('all', c.gradeAllReady);
+      expect(graded, isNull);
+      expect(c.current, isNull);
+      expect(c.error, contains('1건 중 1건'));
+      expect(c.submissions.single.error, contains('한도'));
+      final state = await store.load();
+      expect(jsonEncode(state), isNot(contains('secret')));
+      final restarted = AppController(store, provider: VlmProvider(dio));
+      await restarted.initialize();
+      restarted.config = c.config;
+      expect(restarted.submissions.single.error, contains('한도'));
+      adapter.status = 200;
+      expect(await restarted.run('all', restarted.gradeAllReady), 1);
+      expect(restarted.current!.id, saved.id);
+      expect(restarted.current!.items.last.correct, false);
+      expect(restarted.submissions.single.error, isNull);
+      final retried = jsonEncode(adapter.request!.data);
+      expect(retried, contains('2 images are consecutive pages'));
+      final restored = await store.load();
+      expect((restored['results'] as List).length, 1);
+      expect((restored['submissions'] as List).length, 1);
+    },
+  );
+  test('only ungraded submissions can be deleted, with their photos', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final c = AppController(LocalStore(dir));
+    final saved = await c.saveSubmission('Exam', 'Student', [jpeg(10)]);
+    await c.deleteSubmission(saved.id);
+    expect(c.submissions, isEmpty);
+    expect(File(saved.imagePaths.single).existsSync(), isFalse);
+    expect(
+      Directory('${dir.path}/answers/Exam/Student/1').existsSync(),
+      isFalse,
+    );
+  });
+  test(
+    'pending job from the previous version becomes a linked submission',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = LocalStore(dir);
+      await store.save({
+        'keys': [],
+        'results': [],
+        'pending': {
+          'id': 'old',
+          'key': const AnswerKey('k', 'Exam', {1: 'apple'}).toJson(),
+          'student': 'Student',
+          'imagePath': '/old.image',
+        },
+      });
+      final c = AppController(store);
+      await c.initialize();
+      final s = c.submissions.single;
+      expect(s.imagePaths, ['/old.image']);
+      expect(c.keyFor(s)!.answers, {1: 'apple'});
+      expect(s.error, isNotNull);
+    },
+  );
   test('single-photo results and pending jobs saved earlier still load', () {
     final legacy = GradeResult.fromJson({
       'id': 'r',
@@ -147,17 +212,21 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('wordmark-folders');
     addTearDown(() => dir.delete(recursive: true));
     final store = LocalStore(dir), page = Uint8List.fromList([0xff, 0xd8]);
-    expect(await store.saveAttemptPages('Day 1', '김민수', [page]), [
+    Future<List<String>> save(String exam, String student, int pages) async =>
+        (await store.saveAttemptPages(exam, student, [
+          for (var i = 0; i < pages; i++) page,
+        ])).paths;
+    expect(await save('Day 1', '김민수', 1), [
       '${dir.path}/answers/Day 1/김민수/1/p1.jpg',
     ]);
-    expect(await store.saveAttemptPages('Day 1', '김민수', [page, page]), [
+    expect(await save('Day 1', '김민수', 2), [
       '${dir.path}/answers/Day 1/김민수/2/p1.jpg',
       '${dir.path}/answers/Day 1/김민수/2/p2.jpg',
     ]);
-    expect(await store.saveAttemptPages('Day 2', '김민수', [page]), [
+    expect(await save('Day 2', '김민수', 1), [
       '${dir.path}/answers/Day 2/김민수/1/p1.jpg',
     ]);
-    expect(await store.saveAttemptPages('Day 1', '', [page]), [
+    expect(await save('Day 1', '', 1), [
       '${dir.path}/answers/Day 1/이름 없음/1/p1.jpg',
     ]);
   });

@@ -1,9 +1,11 @@
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
 
@@ -103,6 +105,61 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.keys.single.answers.length, 2);
       expect(find.text('Day 01'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'saved answers list shows unlinked, ready and graded states on mobile',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wordmark-saved');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(MemoryStore(dir));
+      c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+      await tester.runAsync(() async {
+        await c.saveSubmission('Day 1', '민수', [
+          Uint8List.fromList([1]),
+        ]);
+        await c.addKey('Day 1 key', {1: 'apple'});
+        final linked = await c.saveSubmission('Day 1', '지수', [
+          Uint8List.fromList([1]),
+        ], keyId: c.keys.single.id);
+        c.results = [
+          GradeResult(
+            id: linked.id,
+            exam: 'Day 1',
+            student: '지수',
+            imagePaths: linked.imagePaths,
+            date: DateTime(2026),
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'apple',
+                read: 'apple',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+        ];
+        await c.saveSubmission('Day 1', '서연', [
+          Uint8List.fromList([1]),
+        ], keyId: c.keys.single.id);
+      });
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('답안 저장'));
+      await tester.pumpAndSettle();
+      expect(find.text('저장된 답안 3건'), findsOneWidget);
+      expect(find.text('답안지 미연결'), findsOneWidget);
+      expect(find.text('채점 대기'), findsOneWidget);
+      expect(find.text('채점 완료 · 100점'), findsOneWidget);
+      expect(find.text('연결된 답안 모두 채점 전송 (1건)'), findsOneWidget);
+      expect(find.text('Day 1 / 민수 / 1회차'), findsOneWidget);
+      expect(find.text('결과 보기'), findsOneWidget);
+      expect(find.text('다시 채점'), findsOneWidget);
+      expect(find.text('삭제'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     },
   );

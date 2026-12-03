@@ -53,10 +53,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final c = widget.controller, r = c.current;
     if (r == null) {
       return const Panel(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('채점 결과가 없습니다. 학생 답안지를 채점하거나 이력에서 결과를 선택하세요.'),
-        ),
+        child: Padding(padding: EdgeInsets.all(24), child: Text('채점 결과 없음')),
       );
     }
     if (activeId != r.id) {
@@ -70,12 +67,10 @@ class _ResultScreenState extends State<ResultScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PageHeading(
-          'GRADING / RESULT',
-          '틀린 문제만, 한눈에.',
-          '${r.exam} / ${r.student}',
+          '${r.exam} · ${r.student}',
           action: FilledButton(
             onPressed: widget.onNext,
-            child: const Text('다음 학생 채점'),
+            child: const Text('채점 목록'),
           ),
         ),
         LayoutBuilder(
@@ -123,7 +118,6 @@ class _ResultScreenState extends State<ResultScreen> {
                     '틀린 문항 ${wrong.length}개',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const Chip(label: Text('애매한 답도 X로 집계')),
                 ],
               ),
               const SizedBox(height: 24),
@@ -192,29 +186,13 @@ class _ResultScreenState extends State<ResultScreen> {
                       )
                       .toList(),
                 ),
-              const SizedBox(height: 24),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xfff6f3e9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  '판독이 애매하거나 누락된 답은 일단 오답으로 처리했습니다. 별도 검수 없이 저장할 수 있습니다.',
-                ),
-              ),
               const SizedBox(height: 16),
               Wrap(
                 spacing: 12,
                 runSpacing: 12,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
-                    selected.isEmpty
-                        ? '번호를 선택하면 정답으로 수정할 수 있습니다.'
-                        : '${selected.length}개 선택됨',
-                  ),
+                  if (selected.isNotEmpty) Text('${selected.length}개 선택됨'),
                   OutlinedButton(
                     onPressed: previous == null ? null : undo,
                     child: const Text('수정 취소'),
@@ -234,7 +212,6 @@ class _ResultScreenState extends State<ResultScreen> {
             runSpacing: 16,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text('문항을 자르지 않고 답안지 전체를 확인합니다.'),
               OutlinedButton(
                 onPressed: () => showDialog<void>(
                   context: context,
@@ -242,8 +219,8 @@ class _ResultScreenState extends State<ResultScreen> {
                 ),
                 child: Text(
                   r.imagePaths.length > 1
-                      ? '전체 원본 보기 (${r.imagePaths.length}장)'
-                      : '전체 원본 보기',
+                      ? '원본 보기 (${r.imagePaths.length}장)'
+                      : '원본 보기',
                 ),
               ),
             ],
@@ -264,9 +241,8 @@ class _ResultScreenState extends State<ResultScreen> {
                   return true;
                 });
                 if (ok == true && context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('결과를 저장했습니다.')));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('저장됨')));
                 }
               },
               child: const Text('결과 저장'),

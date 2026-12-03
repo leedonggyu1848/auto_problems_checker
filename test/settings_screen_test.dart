@@ -75,7 +75,7 @@ void main() {
       await tester.tap(find.text('모델 목록 불러오기'));
       await tester.pumpAndSettle();
       expect(provider.calls, ['gemini:first-key']);
-      expect(find.text('2개 모델을 불러왔습니다.'), findsOneWidget);
+      expect(find.text('조회된 모델 없음'), findsNothing);
       expect(settings.saved, isNull);
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();

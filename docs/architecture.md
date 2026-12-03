@@ -11,7 +11,7 @@ Two structures were considered: screens calling HTTP and files directly, or scre
 - `data/vlm_provider.dart`: provider-specific requests. Student requests receive image bytes and expected indices, never the answer key or student name.
 - `data/local_store.dart`: atomic local JSON snapshots and original image files under `answers/<exam>/<student>/<attempt>/`.
 - `data/api_settings.dart`: Keychain/Keystore credentials, runtime injection, and imported settings.
-- `app_controller.dart`: loading, mutations, failure recovery, and persistence. Student photos are saved as submissions without any API call; an answer key is linked to a submission at save time or later, and grading is sent on demand. A result reuses its submission id.
+- `app_controller.dart`: loading, mutations, failure recovery, and persistence. Student photos are saved as submissions without any API call; answer keys are linked per exam name (`examKeys`; an exam without a link uses the key with the same name), and grading is sent on demand. A result reuses its submission id.
 - `ui/`: adaptive navigation and feature screens. Widgets own only temporary input and selection state.
 
 Free-layout photos keep whole-page context. This version resizes and JPEG-encodes images locally without OCR, automatic question crops, perspective correction, or sprite packing. Whole-page previews are explicit before upload. Token savings are not guaranteed. Original files remain available for result inspection and retry. There is no automatic second inference or automatic request retry.

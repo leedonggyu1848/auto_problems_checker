@@ -34,23 +34,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
         .toList();
     return Column(
       children: [
-        const PageHeading('HISTORY', '채점 기록', '시험지와 학생별 결과를 모아 확인하세요.'),
+        const PageHeading('채점 이력'),
         Panel(
           child: Column(
             children: [
               TextField(
                 decoration: const InputDecoration(
-                  labelText: '시험지 또는 학생 검색',
+                  labelText: '검색',
                   prefixIcon: Icon(Icons.search),
                 ),
                 onChanged: (s) => setState(() => query = s),
               ),
               const SizedBox(height: 20),
               if (records.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text('저장된 결과가 없습니다.'),
-                )
+                const Padding(padding: EdgeInsets.all(32), child: Text('결과 없음'))
               else
                 ...records.map(
                   (r) => ListTile(
@@ -86,7 +83,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               ),
                             );
                           }),
-                    child: const Text('검색 결과 CSV 저장'),
+                    child: const Text('CSV 저장'),
                   ),
                   OutlinedButton(
                     onPressed: records.isEmpty
@@ -97,7 +94,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             );
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('CSV를 복사했습니다.')),
+                                const SnackBar(content: Text('복사됨')),
                               );
                             }
                           },

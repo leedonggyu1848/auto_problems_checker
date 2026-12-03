@@ -81,13 +81,10 @@ class _KeyScreenState extends State<KeyScreen> {
       confirmed = false;
       needsExtraction = true;
     });
-    final draft = await widget.controller.run(
-      '사진 ${photos.length}장에서 정답 추출 중',
-      () async {
-        final text = await widget.controller.extractKey(List.of(photos));
-        return parseKeyPhotos(text, photos.length);
-      },
-    );
+    final draft = await widget.controller.run('정답 추출 중', () async {
+      final text = await widget.controller.extractKey(List.of(photos));
+      return parseKeyPhotos(text, photos.length);
+    });
     if (draft != null && mounted) {
       setState(() {
         answers.text = draft.csv;
@@ -124,11 +121,7 @@ class _KeyScreenState extends State<KeyScreen> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const PageHeading(
-        'ANSWER LIBRARY',
-        '정답을 한 번만 등록하세요',
-        '한 시험의 여러 페이지를 모아 보내고, 정답 텍스트를 확인한 뒤 저장합니다.',
-      ),
+      const PageHeading('답안지'),
       TwoColumns(
         Panel(
           child: Column(
@@ -136,24 +129,24 @@ class _KeyScreenState extends State<KeyScreen> {
             children: [
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: '시험지 이름'),
+                decoration: const InputDecoration(labelText: '답안지 이름'),
               ),
               const SizedBox(height: 18),
               OutlinedButton.icon(
                 onPressed: pick,
                 icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('정답지 사진 여러 장 추가'),
+                label: const Text('사진 추가'),
               ),
               if (Platform.isAndroid)
                 OutlinedButton.icon(
                   onPressed: () => pick(true),
                   icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('한 장 촬영 · 추가'),
+                  label: const Text('촬영'),
                 ),
               if (photos.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(
-                  '정답지 사진 ${photos.length}장 · 한 시험으로 합쳐 저장',
+                  '사진 ${photos.length}장',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 12),
@@ -203,21 +196,13 @@ class _KeyScreenState extends State<KeyScreen> {
                     ),
                   ],
                 ),
-                const Text(
-                  '문항 번호를 유지한 채 모든 사진을 한 요청에 보냅니다. 최대 20장, 전송용 사진 합계 12MB까지 추가할 수 있습니다.',
-                ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: extract,
-                  child: Text('사진 ${photos.length}장 한 번에 전송 · 정답 추출'),
-                ),
+                FilledButton(onPressed: extract, child: const Text('정답 추출')),
               ],
               if (needsExtraction)
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
-                  child: Text(
-                    '사진이 변경되었거나 추출이 완료되지 않았습니다. 다시 추출하거나 정답 텍스트를 수정·확인하세요.',
-                  ),
+                  child: Text('사진이 바뀌었습니다. 다시 추출하세요.'),
                 ),
               if (warnings.isNotEmpty)
                 Padding(
@@ -226,7 +211,7 @@ class _KeyScreenState extends State<KeyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        '원본과 비교해 확인하세요',
+                        '확인 필요',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       for (final warning in warnings)
@@ -245,7 +230,6 @@ class _KeyScreenState extends State<KeyScreen> {
                 decoration: const InputDecoration(
                   labelText: '문항 번호,정답',
                   hintText: '1,apple\n2,necessary\n3,environment',
-                  helperText: '직접 입력 가능 · ?는 원본을 보고 수정하세요.',
                 ),
                 onChanged: (_) => setState(() {
                   confirmed = false;
@@ -259,11 +243,11 @@ class _KeyScreenState extends State<KeyScreen> {
                 onChanged: needsExtraction
                     ? null
                     : (v) => setState(() => confirmed = v!),
-                title: const Text('사진의 문항 번호와 정답 텍스트를 모두 확인했습니다.'),
+                title: const Text('정답 확인 완료'),
               ),
               FilledButton(
                 onPressed: confirmed && !needsExtraction ? save : null,
-                child: const Text('확인한 정답지 저장'),
+                child: const Text('저장'),
               ),
             ],
           ),
@@ -277,13 +261,19 @@ class _KeyScreenState extends State<KeyScreen> {
               if (widget.controller.keys.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Text('아직 등록한 답안지가 없습니다. 사진이나 텍스트로 등록하세요.'),
+                  child: Text('등록한 답안지 없음'),
                 ),
               for (final k in widget.controller.keys)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(k.name),
-                  subtitle: Text('${k.answers.length}문항 · 확인 완료'),
+                  subtitle: Text(
+                    [
+                      '${k.answers.length}문항',
+                      if (widget.controller.examsFor(k).isNotEmpty)
+                        '연결: ${widget.controller.examsFor(k).join(', ')}',
+                    ].join(' · '),
+                  ),
                   trailing: OutlinedButton(
                     onPressed: () {
                       widget.controller.selectedKeyId = k.id;
@@ -292,10 +282,6 @@ class _KeyScreenState extends State<KeyScreen> {
                     child: const Text('채점'),
                   ),
                 ),
-              const Divider(),
-              const Text(
-                '복잡한 사진은 번호 연결과 누락을 꼭 확인하세요. 정답이 보이지 않는 문항은 추측하지 않고 ?로 남깁니다.',
-              ),
             ],
           ),
         ),

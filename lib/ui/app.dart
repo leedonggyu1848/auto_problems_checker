@@ -47,7 +47,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int page = 0;
-  static const labels = ['답안지', '답안 저장', '채점 결과', '채점 이력', '설정'];
+  static const labels = ['답안지', '채점하기', '채점 결과', '채점 이력', '설정'];
   static const icons = [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,
@@ -62,13 +62,25 @@ class _AppShellState extends State<AppShell> {
     builder: (context, _) {
       final c = widget.controller;
       final screens = [
-        KeyScreen(controller: c, onGrade: () => go(1)),
+        KeyScreen(
+          controller: c,
+          onGrade: () {
+            c.gradingView = false;
+            go(1);
+          },
+        ),
         CaptureScreen(
           controller: c,
           onResult: () => go(2),
           onSettings: () => go(4),
         ),
-        ResultScreen(controller: c, onNext: () => go(1)),
+        ResultScreen(
+          controller: c,
+          onNext: () {
+            c.gradingView = true;
+            go(1);
+          },
+        ),
         HistoryScreen(controller: c, onOpen: () => go(2)),
         SettingsScreen(controller: c),
       ];

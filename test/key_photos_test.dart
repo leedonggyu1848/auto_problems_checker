@@ -148,12 +148,12 @@ void main() {
         ),
       );
       await tester.enterText(find.byType(TextField).first, 'Day 10');
-      await tester.tap(find.text('정답지 사진 여러 장 추가'));
+      await tester.tap(find.text('사진 추가'));
       await tester.pumpAndSettle();
-      expect(find.text('정답지 사진 2장 · 한 시험으로 합쳐 저장'), findsOneWidget);
+      expect(find.text('사진 2장'), findsOneWidget);
       await tester.tap(find.byTooltip('다음 순서로 이동'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('사진 2장 한 번에 전송 · 정답 추출'));
+      await tester.tap(find.text('정답 추출'));
       await tester.pumpAndSettle();
       expect(provider.calls, hasLength(1));
       expect(provider.calls.single.first, same(second));
@@ -165,7 +165,7 @@ void main() {
       expect(find.textContaining('2번 정답이 사진마다 다릅니다'), findsOneWidget);
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
-      await tester.tap(find.text('확인한 정답지 저장'));
+      await tester.tap(find.widgetWithText(FilledButton, '저장'));
       await tester.pumpAndSettle();
       expect(c.keys, isEmpty);
       expect(c.error, isNotNull);
@@ -176,7 +176,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
-      await tester.tap(find.text('확인한 정답지 저장'));
+      await tester.tap(find.widgetWithText(FilledButton, '저장'));
       await tester.pumpAndSettle();
       expect(c.keys.single.answers.length, 3);
       expect(find.byType(ChoiceChip), findsNothing);
@@ -212,9 +212,9 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('정답지 사진 여러 장 추가'));
+      await tester.tap(find.text('사진 추가'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('사진 2장 한 번에 전송 · 정답 추출'));
+      await tester.tap(find.text('정답 추출'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('1페이지 삭제'));
       await tester.pumpAndSettle();
@@ -225,7 +225,7 @@ void main() {
         isNull,
       );
       provider.fail = true;
-      await tester.tap(find.text('사진 1장 한 번에 전송 · 정답 추출'));
+      await tester.tap(find.text('정답 추출'));
       await tester.pumpAndSettle();
       expect(find.byType(ChoiceChip), findsOneWidget);
       expect(c.error, '사진 전송 실패');

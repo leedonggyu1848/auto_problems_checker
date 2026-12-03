@@ -119,7 +119,8 @@ List<String> readImagePaths(Map<String, dynamic> j) {
   return legacy is String ? [legacy] : const [];
 }
 
-/// One student's saved answer photos, graded later against a linked key.
+/// One student's saved answer photos. The answer key comes from the
+/// exam name's link, so every submission of an exam shares one key.
 ///
 /// Grading stores its [GradeResult] under the same [id], so a submission is
 /// graded when a result with its id exists.
@@ -130,7 +131,6 @@ class Submission {
   final int attempt;
   final List<String> imagePaths;
   final DateTime savedAt;
-  final String? keyId;
   final String? error;
   const Submission({
     required this.id,
@@ -139,20 +139,17 @@ class Submission {
     required this.attempt,
     required this.imagePaths,
     required this.savedAt,
-    this.keyId,
     this.error,
   });
-  Submission copyWith({String? Function()? keyId, String? Function()? error}) =>
-      Submission(
-        id: id,
-        exam: exam,
-        student: student,
-        attempt: attempt,
-        imagePaths: imagePaths,
-        savedAt: savedAt,
-        keyId: keyId == null ? this.keyId : keyId(),
-        error: error == null ? this.error : error(),
-      );
+  Submission withError(String? value) => Submission(
+    id: id,
+    exam: exam,
+    student: student,
+    attempt: attempt,
+    imagePaths: imagePaths,
+    savedAt: savedAt,
+    error: value,
+  );
   Map<String, dynamic> toJson() => {
     'id': id,
     'exam': exam,
@@ -160,7 +157,6 @@ class Submission {
     'attempt': attempt,
     'imagePaths': imagePaths,
     'savedAt': savedAt.toIso8601String(),
-    'keyId': keyId,
     'error': error,
   };
   factory Submission.fromJson(Map<String, dynamic> j) => Submission(
@@ -170,7 +166,6 @@ class Submission {
     attempt: j['attempt'] as int? ?? 1,
     imagePaths: readImagePaths(j),
     savedAt: DateTime.parse(j['savedAt'] as String),
-    keyId: j['keyId'] as String?,
     error: j['error'] as String?,
   );
 }

@@ -20,6 +20,13 @@ class AppController extends ChangeNotifier {
 
   /// Saved answer photos, newest first, graded later against a linked key.
   List<Submission> submissions = [];
+
+  /// Exam name -> answer key id. An empty id means explicitly unlinked;
+  /// an exam without an entry uses the key with the same name.
+  Map<String, String> examKeys = {};
+
+  /// Whether the grading tab shows the grading list instead of the save form.
+  bool gradingView = false;
   bool busy = false;
   String phase = '';
   String? error;
@@ -35,9 +42,19 @@ class AppController extends ChangeNotifier {
     results = (state['results'] as List? ?? [])
         .map((j) => GradeResult.fromJson(Map<String, dynamic>.from(j as Map)))
         .toList();
-    submissions = (state['submissions'] as List? ?? [])
-        .map((j) => Submission.fromJson(Map<String, dynamic>.from(j as Map)))
-        .toList();
+    final rawSubmissions = [
+      for (final j in state['submissions'] as List? ?? [])
+        Map<String, dynamic>.from(j as Map),
+    ];
+    submissions = rawSubmissions.map(Submission.fromJson).toList();
+    examKeys = Map<String, String>.from(state['examKeys'] as Map? ?? {});
+    // Earlier versions linked keys per submission; keep the newest per exam.
+    for (final j in rawSubmissions) {
+      final keyId = j['keyId'];
+      if (keyId is String) {
+        examKeys.putIfAbsent(j['exam'] as String, () => keyId);
+      }
+    }
     final legacy = state['pending'];
     if (legacy is Map) {
       final job = Map<String, dynamic>.from(legacy);
@@ -45,6 +62,7 @@ class AppController extends ChangeNotifier {
         Map<String, dynamic>.from(job['key'] as Map),
       );
       if (!keys.any((k) => k.id == key.id)) keys = [...keys, key];
+      examKeys.putIfAbsent(key.name, () => key.id);
       submissions = [
         Submission(
           id: job['id'] as String,
@@ -53,8 +71,7 @@ class AppController extends ChangeNotifier {
           attempt: 1,
           imagePaths: readImagePaths(job),
           savedAt: DateTime.now(),
-          keyId: key.id,
-          error: '이전 버전에서 완료하지 못한 채점입니다. 다시 전송하세요.',
+          error: '이전 버전에서 완료하지 못한 채점입니다.',
         ),
         ...submissions.where((s) => s.id != job['id']),
       ];
@@ -71,6 +88,7 @@ class AppController extends ChangeNotifier {
     'keys': keys.map((k) => k.toJson()).toList(),
     'results': results.map((r) => r.toJson()).toList(),
     'submissions': submissions.map((s) => s.toJson()).toList(),
+    'examKeys': examKeys,
   });
   ApiConfig get _config {
     if (config == null) throw const ApiFailure('설정에서 API를 먼저 연결하세요.');
@@ -138,16 +156,40 @@ class AppController extends ChangeNotifier {
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);
-  AnswerKey? keyFor(Submission s) =>
-      keys.where((k) => k.id == s.keyId).firstOrNull;
+  AnswerKey? keyFor(Submission s) => keyForExam(s.exam);
+
+  AnswerKey? keyForExam(String exam) {
+    final id = examKeys[exam];
+    if (id != null) return keys.where((k) => k.id == id).firstOrNull;
+    return keys.where((k) => k.name == exam).lastOrNull;
+  }
+
+  /// Exam names whose submissions grade against [key].
+  List<String> examsFor(AnswerKey key) => [
+    for (final exam in examNames)
+      if (keyForExam(exam)?.id == key.id) exam,
+  ];
+
+  /// Links an exam name to an answer key for all of its submissions; null
+  /// unlinks it, even when a key has the same name.
+  Future<void> linkExamKey(String exam, String? keyId) async {
+    final previous = Map.of(examKeys);
+    examKeys = {...examKeys, exam: keyId ?? ''};
+    try {
+      await _save();
+    } catch (_) {
+      examKeys = previous;
+      rethrow;
+    }
+    notifyListeners();
+  }
 
   /// Saves one student's page photos locally without calling any API.
   Future<Submission> saveSubmission(
     String exam,
     String student,
-    List<Uint8List> pages, {
-    String? keyId,
-  }) async {
+    List<Uint8List> pages,
+  ) async {
     if (pages.isEmpty) throw const FormatException('답안 사진을 한 장 이상 선택하세요.');
     final saved = await store.saveAttemptPages(exam, student, pages);
     final submission = Submission(
@@ -157,15 +199,10 @@ class AppController extends ChangeNotifier {
       attempt: saved.attempt,
       imagePaths: saved.paths,
       savedAt: DateTime.now(),
-      keyId: keyId,
     );
     await _replaceSubmissions([submission, ...submissions]);
     return submission;
   }
-
-  /// Links, changes or (with null) clears the answer key used for grading.
-  Future<void> linkKey(String submissionId, String? keyId) =>
-      _update(submissionId, (s) => s.copyWith(keyId: () => keyId));
 
   /// Sends the saved photos once and stores the result under the
   /// submission id. A failed call keeps the submission with its error.
@@ -174,7 +211,7 @@ class AppController extends ChangeNotifier {
     final s = submissions.firstWhere((s) => s.id == submissionId);
     final key = keyFor(s);
     if (key == null) {
-      throw const FormatException('채점하기 전에 답안지를 연결하세요.');
+      throw const FormatException('답안지를 연결하세요.');
     }
     final String csv;
     try {
@@ -186,10 +223,7 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       await _update(
         s.id,
-        (s) => s.copyWith(
-          error: () =>
-              e is ApiFailure ? e.message : '저장된 사진을 읽지 못했습니다. 다시 저장하세요.',
-        ),
+        (s) => s.withError(e is ApiFailure ? e.message : '저장된 사진을 읽지 못했습니다.'),
       );
       rethrow;
     }
@@ -203,7 +237,7 @@ class AppController extends ChangeNotifier {
         items: grade(key, csv),
       ),
     );
-    await _update(s.id, (s) => s.copyWith(error: () => null));
+    await _update(s.id, (s) => s.withError(null));
   }
 
   List<Submission> get readySubmissions =>
@@ -211,15 +245,17 @@ class AppController extends ChangeNotifier {
 
   /// Grades every ungraded submission that has a key, one request each, and
   /// returns how many were graded. Failures stay listed with their error.
-  Future<int> gradeAllReady() async {
+  Future<int> gradeAllReady({String? exam}) async {
     _config;
-    final ready = readySubmissions;
+    final ready = readySubmissions
+        .where((s) => exam == null || s.exam == exam)
+        .toList();
     if (ready.isEmpty) {
-      throw const FormatException('답안지가 연결된 미채점 답안이 없습니다.');
+      throw const FormatException('채점할 답안이 없습니다.');
     }
     var failed = 0;
     for (var i = 0; i < ready.length; i++) {
-      phase = '채점 전송 중 ${i + 1}/${ready.length} · 정답은 전송하지 않습니다';
+      phase = '채점 전송 중 ${i + 1}/${ready.length}';
       notifyListeners();
       try {
         await gradeSubmission(ready[i].id);
@@ -228,9 +264,7 @@ class AppController extends ChangeNotifier {
       }
     }
     if (failed > 0) {
-      throw ApiFailure(
-        '${ready.length}건 중 $failed건을 채점하지 못했습니다. 목록에서 사유를 확인하세요.',
-      );
+      throw ApiFailure('${ready.length}건 중 $failed건 전송 실패');
     }
     return ready.length;
   }
@@ -239,7 +273,7 @@ class AppController extends ChangeNotifier {
   Future<void> deleteSubmission(String submissionId) async {
     final s = submissions.firstWhere((s) => s.id == submissionId);
     if (isGraded(s)) {
-      throw const FormatException('채점된 답안은 결과 원본으로 쓰이므로 삭제할 수 없습니다.');
+      throw const FormatException('채점된 답안은 삭제할 수 없습니다.');
     }
     await _replaceSubmissions(submissions.where((x) => x.id != s.id).toList());
     await store.deletePages(s.imagePaths);

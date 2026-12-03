@@ -108,7 +108,8 @@ void main() {
     expect(c.error, contains('답안지를 연결'));
     expect(adapter.request, isNull);
     await c.addKey('Key', {1: 'apple', 2: 'book'});
-    await c.linkKey(saved.id, c.keys.single.id);
+    expect(c.readySubmissions, isEmpty);
+    await c.linkExamKey('Day 1', c.keys.single.id);
     expect(c.readySubmissions.single.id, saved.id);
     await c.run('grade', () => c.gradeSubmission(saved.id));
     expect(c.error, isNull);
@@ -119,7 +120,55 @@ void main() {
     expect(c.readySubmissions, isEmpty);
     final second = await c.saveSubmission('Day 1', 'Student', [jpeg(10)]);
     expect(second.attempt, 2);
+    expect(c.keyFor(second)!.name, 'Key');
   });
+  test('an exam uses the same-named key until linked or unlinked', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), c = AppController(store);
+    await c.addKey('Day 1', {1: 'apple'});
+    await c.addKey('Other', {1: 'book'});
+    final a = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
+    final b = await c.saveSubmission('Day 1', 'B', [jpeg(10)]);
+    expect(c.keyFor(a)!.name, 'Day 1');
+    await c.linkExamKey('Day 1', c.keys.last.id);
+    expect(c.keyFor(a)!.name, 'Other');
+    expect(c.keyFor(b)!.name, 'Other');
+    await c.linkExamKey('Day 1', null);
+    expect(c.keyFor(a), isNull);
+    final restarted = AppController(store);
+    await restarted.initialize();
+    expect(restarted.keyForExam('Day 1'), isNull);
+  });
+  test(
+    'keys linked per submission by the previous version move to the exam',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = LocalStore(dir);
+      Map<String, dynamic> row(String id, String exam, String? keyId) => {
+        'id': id,
+        'exam': exam,
+        'student': 'S',
+        'attempt': 1,
+        'imagePaths': ['/$id.jpg'],
+        'savedAt': '2026-01-01T00:00:00.000',
+        'keyId': keyId,
+      };
+      await store.save({
+        'keys': [
+          const AnswerKey('k1', 'Key 1', {1: 'a'}).toJson(),
+          const AnswerKey('k2', 'Key 2', {1: 'b'}).toJson(),
+        ],
+        'results': [],
+        'submissions': [row('new', 'Day 1', 'k2'), row('old', 'Day 1', 'k1')],
+      });
+      final c = AppController(store);
+      await c.initialize();
+      expect(c.keyForExam('Day 1')!.id, 'k2');
+      expect(c.submissions.length, 2);
+    },
+  );
   test(
     'failed send keeps the submission and its error across restart',
     () async {
@@ -134,7 +183,7 @@ void main() {
       final saved = await c.saveSubmission('Exam', 'Student', [
         jpeg(10),
         jpeg(12),
-      ], keyId: c.keys.single.id);
+      ]);
       final graded = await c.run('all', c.gradeAllReady);
       expect(graded, isNull);
       expect(c.current, isNull);

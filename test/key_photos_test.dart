@@ -28,7 +28,7 @@ class CountingAdapter extends Adapter {
 }
 
 class MemoryStore extends LocalStore {
-  MemoryStore() : super(Directory.systemTemp);
+  MemoryStore() : super(Directory.systemTemp.createTempSync('wordmark-keys'));
   @override
   Future<void> save(Map<String, dynamic> state) async {}
 }
@@ -177,8 +177,18 @@ void main() {
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, '저장'));
+      for (var i = 0; i < 40 && c.keys.isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
+      expect(c.error, isNull);
       expect(c.keys.single.answers.length, 3);
+      expect(c.keys.single.imagePaths.length, 2);
+      expect(find.byTooltip('사진 2장 보기'), findsOneWidget);
+      c.store.root.deleteSync(recursive: true);
       expect(find.byType(ChoiceChip), findsNothing);
       expect(tester.takeException(), isNull);
     },

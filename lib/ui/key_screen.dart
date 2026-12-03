@@ -115,7 +115,11 @@ class _KeyScreenState extends State<KeyScreen> {
         throw const FormatException('문제 이름을 입력하세요.');
       }
       final parsed = parseAnswerKey(answers.text);
-      await widget.controller.addKey(name.text.trim(), parsed);
+      await widget.controller.addKey(
+        name.text.trim(),
+        parsed,
+        photos: List.of(photos),
+      );
       return true;
     });
     if (ok == true && mounted) {
@@ -289,12 +293,26 @@ class _KeyScreenState extends State<KeyScreen> {
                         '연결: ${widget.controller.examsFor(k).join(', ')}',
                     ].join(' · '),
                   ),
-                  trailing: OutlinedButton(
-                    onPressed: () {
-                      widget.controller.selectedKeyId = k.id;
-                      widget.onGrade();
-                    },
-                    child: const Text('채점'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (k.imagePaths.isNotEmpty)
+                        IconButton(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => OriginalViewer(k.imagePaths),
+                          ),
+                          icon: const Icon(Icons.photo_library_outlined),
+                          tooltip: '사진 ${k.imagePaths.length}장 보기',
+                        ),
+                      OutlinedButton(
+                        onPressed: () {
+                          widget.controller.selectedKeyId = k.id;
+                          widget.onGrade();
+                        },
+                        child: const Text('채점'),
+                      ),
+                    ],
                   ),
                 ),
             ],

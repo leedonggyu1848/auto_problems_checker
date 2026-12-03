@@ -9,7 +9,7 @@ Two structures were considered: screens calling HTTP and files directly, or scre
 - `data/key_photo_picker.dart`: multi-file selection and repeat camera capture with local JPEG preparation.
 - `domain/grading_engine.dart`: strict CSV parsing, normalization, edit distance, conservative O/X grading.
 - `data/vlm_provider.dart`: provider-specific requests. Student requests receive image bytes and expected indices, never the answer key or student name.
-- `data/local_store.dart`: atomic local JSON snapshots and original image files under `answers/<exam>/<student>/<attempt>/`.
+- `data/local_store.dart`: atomic local JSON snapshots and original image files under `answers/<exam>/<student>/<attempt>/` and answer-key photos under `keys/<exam>/<version>/`.
 - `data/api_settings.dart`: Keychain/Keystore credentials, runtime injection, and imported settings.
 - `app_controller.dart`: loading, mutations, failure recovery, and persistence. Student photos are saved as submissions without any API call; answer keys are linked per exam name (`examKeys`; an exam without a link uses the key with the same name), and grading is sent on demand. A result reuses its submission id.
 - `ui/`: adaptive navigation and feature screens. Widgets own only temporary input and selection state.

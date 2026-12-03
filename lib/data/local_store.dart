@@ -51,11 +51,26 @@ class LocalStore {
     String exam,
     String student,
     List<Uint8List> pages,
-  ) async {
-    final parent = Directory(
+  ) => _saveNumbered(
+    Directory(
       '${root.path}/answers/${safeFolder(exam, '이름 없는 문제')}/'
       '${safeFolder(student, '이름 없음')}',
-    );
+    ),
+    pages,
+  );
+
+  /// Saves an answer key's photos as `keys/<exam>/<version>/p<n>`, where
+  /// version counts up from 1 per exam.
+  Future<List<String>> saveKeyPages(String exam, List<Uint8List> pages) async =>
+      (await _saveNumbered(
+        Directory('${root.path}/keys/${safeFolder(exam, '이름 없는 문제')}'),
+        pages,
+      )).paths;
+
+  Future<({int attempt, List<String> paths})> _saveNumbered(
+    Directory parent,
+    List<Uint8List> pages,
+  ) async {
     await parent.create(recursive: true);
     var last = 0;
     await for (final entry in parent.list()) {
@@ -73,7 +88,7 @@ class LocalStore {
     return (attempt: last + 1, paths: paths);
   }
 
-  /// Deletes a submission's pages and its attempt folder once empty.
+  /// Deletes saved pages and their numbered folder once empty.
   Future<void> deletePages(List<String> paths) async {
     for (final path in paths) {
       final file = File(path);
@@ -81,7 +96,8 @@ class LocalStore {
     }
     if (paths.isEmpty) return;
     final dir = File(paths.first).parent;
-    if (dir.path.startsWith('${root.path}/answers/') &&
+    if (dir.path.startsWith('${root.path}/') &&
+        dir.path != root.path &&
         await dir.exists() &&
         await dir.list().isEmpty) {
       await dir.delete();

@@ -2,11 +2,20 @@ class AnswerKey {
   final String id;
   final String name;
   final Map<int, String> answers;
-  const AnswerKey(this.id, this.name, this.answers);
+
+  /// Saved answer-key photos in page order; empty for typed keys.
+  final List<String> imagePaths;
+  const AnswerKey(
+    this.id,
+    this.name,
+    this.answers, {
+    this.imagePaths = const [],
+  });
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'answers': answers.map((k, v) => MapEntry('$k', v)),
+    if (imagePaths.isNotEmpty) 'imagePaths': imagePaths,
   };
   factory AnswerKey.fromJson(Map<String, dynamic> j) => AnswerKey(
     j['id'] as String,
@@ -14,6 +23,7 @@ class AnswerKey {
     (j['answers'] as Map<String, dynamic>).map(
       (k, v) => MapEntry(int.parse(k), v as String),
     ),
+    imagePaths: readImagePaths(j),
   );
 }
 

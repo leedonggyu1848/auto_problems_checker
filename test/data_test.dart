@@ -227,6 +227,28 @@ void main() {
       expect(restarted.keyForExam('Day 1')!.answers, {1: 'apple'});
     },
   );
+  test('answer-key photos are saved per exam and version and reload', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), c = AppController(store);
+    await c.addKey('Day 1', {1: 'apple'}, photos: [jpeg(10), jpeg(12)]);
+    expect(c.keys.single.imagePaths, [
+      '${dir.path}/keys/Day 1/1/p1.jpg',
+      '${dir.path}/keys/Day 1/1/p2.jpg',
+    ]);
+    expect(File(c.keys.single.imagePaths.last).existsSync(), isTrue);
+    await c.addKey('Day 1', {1: 'apple'}, photos: [jpeg(10)]);
+    expect(c.keys.last.imagePaths, ['${dir.path}/keys/Day 1/2/p1.jpg']);
+    await c.addKey('Typed', {1: 'x'});
+    expect(c.keys.last.imagePaths, isEmpty);
+    expect(c.keys.last.toJson().containsKey('imagePaths'), isFalse);
+    final restarted = AppController(store);
+    await restarted.initialize();
+    expect(restarted.keys.first.imagePaths.length, 2);
+    expect(restarted.keyForExam('Day 1')!.imagePaths, [
+      '${dir.path}/keys/Day 1/2/p1.jpg',
+    ]);
+  });
   test('only ungraded submissions can be deleted, with their photos', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));

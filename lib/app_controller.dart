@@ -129,13 +129,21 @@ class AppController extends ChangeNotifier {
     config = c;
   }
 
-  /// Saves an answer key named after its exam and links that exam to it,
-  /// creating the exam name when it is new.
-  Future<void> addKey(String name, Map<int, String> answers) async {
+  /// Saves an answer key named after its exam, with its photos if any, and
+  /// links that exam to it, creating the exam name when it is new.
+  Future<void> addKey(
+    String name,
+    Map<int, String> answers, {
+    List<Uint8List> photos = const [],
+  }) async {
+    final paths = photos.isEmpty
+        ? const <String>[]
+        : await store.saveKeyPages(name, photos);
     final key = AnswerKey(
       DateTime.now().microsecondsSinceEpoch.toString(),
       name,
       Map.of(answers),
+      imagePaths: paths,
     );
     final previousKeys = keys, previousLinks = examKeys;
     keys = [...keys, key];
@@ -145,6 +153,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       keys = previousKeys;
       examKeys = previousLinks;
+      await store.deletePages(paths);
       rethrow;
     }
     notifyListeners();

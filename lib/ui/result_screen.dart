@@ -113,10 +113,11 @@ class _ResultScreenState extends State<ResultScreen> {
                   const SizedBox(height: 8),
                   Text.rich(TextSpan(style: body, children: questionSpans(i))),
                   const SizedBox(height: 8),
-                  Text(
-                    '정답 ${i.expected}',
-                    style: const TextStyle(color: green, fontSize: 13),
-                  ),
+                  if (i.expected != i.question)
+                    Text(
+                      '정답 ${i.expected}',
+                      style: const TextStyle(color: green, fontSize: 13),
+                    ),
                   if (note != null)
                     Text(
                       note,

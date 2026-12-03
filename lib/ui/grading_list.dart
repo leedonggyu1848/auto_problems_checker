@@ -262,7 +262,7 @@ class _ExamGroup extends StatelessWidget {
                       DropdownMenuItem(
                         value: k.id,
                         child: Text(
-                          '${k.name} · ${k.answers.length}문항',
+                          '${k.name} · ${k.items.length}문항',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

@@ -3,55 +3,48 @@
 class KeyItem {
   final int index;
 
-  /// What the student has to write, exactly as printed on the key; the
-  /// parts of a question with several blanks are joined in order by " / ".
-  final String answer;
-
-  /// The complete question with the answer filled in (no blanks), plus
-  /// anything else a grader needs such as the translation or choices.
+  /// The complete question with the printed answer filled in (no blanks),
+  /// plus anything else a grader needs such as the translation or choices.
   final String context;
 
-  /// Why the extractor could not settle this item (several candidates,
-  /// missing or unreadable answer). Kept only while reviewing.
+  /// What a person must check because the extractor could not understand
+  /// this question's context; null once confirmed.
   final String? review;
 
-  /// Placeholder answer for an item a person still has to fill in.
-  static const unresolved = '_';
-
-  /// Whether a person still has to fill in the answer.
-  bool get needsReview => answer.trim().isEmpty || answer.trim() == unresolved;
-  const KeyItem({
-    required this.index,
-    required this.answer,
-    this.context = '',
-    this.review,
-  });
-  KeyItem copyWith({
-    String? answer,
-    String? context,
-    String? Function()? review,
-  }) => KeyItem(
+  /// Whether a person still has to check this question.
+  bool get needsReview => review != null || context.trim().isEmpty;
+  const KeyItem({required this.index, required this.context, this.review});
+  KeyItem copyWith({String? context, String? Function()? review}) => KeyItem(
     index: index,
-    answer: answer ?? this.answer,
     context: context ?? this.context,
     review: review == null ? this.review : review(),
   );
   Map<String, dynamic> toJson() => {
     'index': index,
-    'answer': answer,
-    if (context.isNotEmpty) 'context': context,
+    'context': context,
     if (review != null) 'review': review,
   };
-  factory KeyItem.fromJson(Map<String, dynamic> j) => KeyItem(
-    index: j['index'] as int,
-    answer: j['answer'] as String,
-    context: j['context'] as String? ?? '',
-    review: j['review'] as String?,
-  );
+
+  /// Reads an item; earlier versions kept the answer apart from the
+  /// context, so a separate answer is folded into the context.
+  factory KeyItem.fromJson(Map<String, dynamic> j) {
+    final context = (j['context'] as String? ?? '').trim();
+    final answer = (j['answer'] as String? ?? '').trim();
+    return KeyItem(
+      index: j['index'] as int,
+      context: answer.isEmpty || answer == '_' || context.contains(answer)
+          ? context
+          : context.isEmpty
+          ? answer
+          : '$context (정답: $answer)',
+      review: j['review'] as String?,
+    );
+  }
 }
 
+/// Items from typed `index -> answer` pairs, the answer being the context.
 List<KeyItem> keyItems(Map<int, String> answers) =>
-    [for (final e in answers.entries) KeyItem(index: e.key, answer: e.value)]
+    [for (final e in answers.entries) KeyItem(index: e.key, context: e.value)]
       ..sort((a, b) => a.index.compareTo(b.index));
 
 /// A saved answer key: the per-question grading reference.
@@ -65,7 +58,9 @@ class AnswerKey {
   const AnswerKey(this.id, this.name, this.items, {this.imagePaths = const []});
   AnswerKey.plain(String id, String name, Map<int, String> answers)
     : this(id, name, keyItems(answers));
-  Map<int, String> get answers => {for (final i in items) i.index: i.answer};
+
+  /// Each question's context by index.
+  Map<int, String> get contexts => {for (final i in items) i.index: i.context};
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
@@ -91,12 +86,7 @@ class AnswerKey {
   /// The reference sent to the grader, without review notes.
   Map<String, dynamic> gradingReference() => {
     'items': [
-      for (final i in items)
-        {
-          'index': i.index,
-          'answer': i.answer,
-          if (i.context.isNotEmpty) 'context': i.context,
-        },
+      for (final i in items) {'index': i.index, 'context': i.context},
     ],
   };
 }
@@ -268,6 +258,64 @@ class Submission {
     attempt: j['attempt'] as int? ?? 1,
     imagePaths: readImagePaths(j),
     savedAt: DateTime.parse(j['savedAt'] as String),
+    error: j['error'] as String?,
+  );
+}
+
+/// Answer-key photos saved first and sent for extraction later, like a
+/// student [Submission]. It becomes an [AnswerKey] once a person confirms
+/// the extracted reference.
+class KeySheet {
+  final String id;
+  final String exam;
+  final List<String> imagePaths;
+  final DateTime savedAt;
+
+  /// Extracted reference under review (may still hold `_` answers); null
+  /// until extraction succeeds.
+  final List<KeyItem>? items;
+
+  /// Why the last extraction failed.
+  final String? error;
+  const KeySheet({
+    required this.id,
+    required this.exam,
+    required this.imagePaths,
+    required this.savedAt,
+    this.items,
+    this.error,
+  });
+  KeySheet copyWith({
+    List<KeyItem>? Function()? items,
+    String? Function()? error,
+  }) => KeySheet(
+    id: id,
+    exam: exam,
+    imagePaths: imagePaths,
+    savedAt: savedAt,
+    items: items == null ? this.items : items(),
+    error: error == null ? this.error : error(),
+  );
+  int get pendingReview => items?.where((i) => i.needsReview).length ?? 0;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'exam': exam,
+    'imagePaths': imagePaths,
+    'savedAt': savedAt.toIso8601String(),
+    if (items != null) 'items': [for (final i in items!) i.toJson()],
+    if (error != null) 'error': error,
+  };
+  factory KeySheet.fromJson(Map<String, dynamic> j) => KeySheet(
+    id: j['id'] as String,
+    exam: j['exam'] as String,
+    imagePaths: readImagePaths(j),
+    savedAt: DateTime.parse(j['savedAt'] as String),
+    items: j['items'] is List
+        ? [
+            for (final i in j['items'] as List)
+              KeyItem.fromJson(Map<String, dynamic>.from(i as Map)),
+          ]
+        : null,
     error: j['error'] as String?,
   );
 }

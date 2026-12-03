@@ -64,11 +64,7 @@ void main() {
   });
   test('reference keeps context, drops review, and old keys load', () {
     const full = AnswerKey('k', 'Day 1', [
-      KeyItem(
-        index: 1,
-        answer: 'went',
-        context: 'Yesterday I went to school. (어제 나는 학교에 갔다.)',
-      ),
+      KeyItem(index: 1, context: 'Yesterday I went to school. (어제 나는 학교에 갔다.)'),
     ]);
     final copy = AnswerKey.fromJson(full.toJson());
     expect(copy.toJson()['items'].single.containsKey('accepted'), isFalse);
@@ -88,6 +84,21 @@ void main() {
       ],
     });
     expect(withAccepted.toJson().toString(), isNot(contains('had gone')));
+    expect(withAccepted.items.single.context, 'went');
+    final withAnswer = AnswerKey.fromJson({
+      'id': 'b',
+      'name': 'Old',
+      'items': [
+        {'index': 1, 'answer': 'went', 'context': 'Yesterday I ___ to school.'},
+        {'index': 2, 'answer': 'book', 'context': 'I read a book.'},
+      ],
+    });
+    expect(
+      withAnswer.items[0].context,
+      'Yesterday I ___ to school. (정답: went)',
+    );
+    expect(withAnswer.items[1].context, 'I read a book.');
+    expect(withAnswer.toJson().toString(), isNot(contains('answer')));
     expect((ref['items'] as List).single.containsKey('review'), isFalse);
     final legacy = AnswerKey.fromJson({
       'id': 'o',
@@ -95,7 +106,7 @@ void main() {
       'answers': {'2': 'book', '1': 'apple'},
     });
     expect(legacy.items.map((i) => i.index), [1, 2]);
-    expect(legacy.answers, {1: 'apple', 2: 'book'});
+    expect(legacy.contexts, {1: 'apple', 2: 'book'});
   });
   test('CSV export includes the grader reason', () {
     final items = parseGrading(
@@ -117,7 +128,7 @@ void main() {
   });
   test('wrong parts must come from the read text and the question is kept', () {
     final withContext = AnswerKey('k', 'Day', const [
-      KeyItem(index: 1, answer: 'went', context: 'Yesterday I ___ to school.'),
+      KeyItem(index: 1, context: 'Yesterday I ___ to school.'),
     ]);
     final item = parseGrading(
       withContext,
@@ -172,15 +183,15 @@ void main() {
   });
   group('punctuation is not part of correctness', () {
     final key = AnswerKey('k', 'Day', const [
-      KeyItem(index: 1, answer: 'used black in some of his paintings.'),
-      KeyItem(index: 2, answer: 'The great / artists, / were close friends.'),
-      KeyItem(index: 3, answer: "Why doesn't she have eyebrows?"),
+      KeyItem(index: 1, context: 'used black in some of his paintings.'),
+      KeyItem(index: 2, context: 'The great artists were close friends.'),
+      KeyItem(index: 3, context: "Why doesn't she have eyebrows?"),
     ]);
     test('an X that differs only by punctuation becomes O', () {
       final items = parseGrading(key, """
 {"items":[
  {"index":1,"read":"used black in some of his paintings","verdict":"X","reason":"마침표 누락","wrong":["paintings"]},
- {"index":2,"read":"The great artists were close friends","verdict":"X"},
+ {"index":2,"read":"The great artists, were close friends","verdict":"X"},
  {"index":3,"read":"Why doesnt she have eyebrows","verdict":"X","wrong":["doesnt"]}
 ]}""");
       expect(items[0].correct, isTrue);
@@ -196,7 +207,7 @@ void main() {
         final items = parseGrading(key, """
 {"items":[
  {"index":1,"read":"used black in some of her paintings.","verdict":"X","wrong":["her","."]},
- {"index":2,"read":"the great / artists / were close friends","verdict":"X","wrong":["the"]},
+ {"index":2,"read":"the great artists were close friends","verdict":"X","wrong":["the"]},
  {"index":3,"read":"[blank]","verdict":"X"}
 ]}""");
         expect(items[0].correct, isFalse);

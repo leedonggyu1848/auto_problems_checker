@@ -7,7 +7,7 @@ const _key = Color(0xff1f5f8b),
     _number = Color(0xffa35a00),
     _literal = Color(0xff7b3fa0),
     _punct = Color(0xff7a857e),
-    _unresolvedBg = Color(0xffffe08a);
+    _reviewBg = Color(0xffffe08a);
 
 const jsonTextStyle = TextStyle(
   fontFamily: 'Menlo',
@@ -22,7 +22,7 @@ final _token = RegExp(
 );
 
 /// Colors JSON text: keys, strings, numbers, literals and punctuation, with
-/// the `"_"` placeholder highlighted. Invalid JSON is still colored token by
+/// the `"review"` key of questions awaiting a check highlighted. Invalid JSON is still colored token by
 /// token so it can be edited.
 List<TextSpan> jsonSpans(String text) {
   final spans = <TextSpan>[];
@@ -37,14 +37,14 @@ List<TextSpan> jsonSpans(String text) {
       spans.add(
         TextSpan(
           text: value,
-          style: isKey
-              ? const TextStyle(color: _key, fontWeight: FontWeight.w600)
-              : value == '"_"'
+          style: isKey && value == '"review"'
               ? const TextStyle(
                   color: Color(0xff7a4a00),
-                  backgroundColor: _unresolvedBg,
+                  backgroundColor: _reviewBg,
                   fontWeight: FontWeight.bold,
                 )
+              : isKey
+              ? const TextStyle(color: _key, fontWeight: FontWeight.w600)
               : const TextStyle(color: _string),
         ),
       );

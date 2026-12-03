@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'data/api_settings.dart';
 import 'data/local_store.dart';
 import 'data/vlm_provider.dart';
+import 'domain/answer_key_draft.dart';
 import 'domain/models.dart';
 import 'domain/grading_engine.dart';
 
@@ -20,6 +21,9 @@ class AppController extends ChangeNotifier {
 
   /// Saved answer photos, newest first, graded later against a linked key.
   List<Submission> submissions = [];
+
+  /// Answer-key photos saved for extraction, newest first.
+  List<KeySheet> keySheets = [];
 
   /// Exam name -> answer key id. An empty id means explicitly unlinked;
   /// an exam without an entry uses the key with the same name.
@@ -51,6 +55,10 @@ class AppController extends ChangeNotifier {
     ];
     submissions = rawSubmissions.map(Submission.fromJson).toList();
     examKeys = Map<String, String>.from(state['examKeys'] as Map? ?? {});
+    keySheets = [
+      for (final j in state['keySheets'] as List? ?? [])
+        KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
+    ];
     // Earlier versions linked keys per submission; keep the newest per exam.
     for (final j in rawSubmissions) {
       final keyId = j['keyId'];
@@ -92,6 +100,7 @@ class AppController extends ChangeNotifier {
     'results': results.map((r) => r.toJson()).toList(),
     'submissions': submissions.map((s) => s.toJson()).toList(),
     'examKeys': examKeys,
+    'keySheets': keySheets.map((k) => k.toJson()).toList(),
   });
   ApiConfig get _config {
     if (config == null) throw const ApiFailure('설정에서 API를 먼저 연결하세요.');
@@ -135,6 +144,7 @@ class AppController extends ChangeNotifier {
     String name,
     List<KeyItem> items, {
     List<Uint8List> photos = const [],
+    List<String> imagePaths = const [],
   }) async {
     if (items.isEmpty) throw const FormatException('문항이 없습니다.');
     if (items.any((i) => i.needsReview)) {
@@ -142,7 +152,7 @@ class AppController extends ChangeNotifier {
     }
     items = [for (final i in items) i.copyWith(review: () => null)];
     final paths = photos.isEmpty
-        ? const <String>[]
+        ? imagePaths
         : await store.saveKeyPages(name, photos);
     final key = AnswerKey(
       DateTime.now().microsecondsSinceEpoch.toString(),
@@ -158,7 +168,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       keys = previousKeys;
       examKeys = previousLinks;
-      await store.deletePages(paths);
+      if (photos.isNotEmpty) await store.deletePages(paths);
       rethrow;
     }
     notifyListeners();
@@ -166,6 +176,115 @@ class AppController extends ChangeNotifier {
 
   Future<String> extractKey(List<Uint8List> images) =>
       provider.readKey(_config, images);
+
+  /// Saves answer-key photos for [exam] without calling any API.
+  Future<KeySheet> saveKeySheet(String exam, List<Uint8List> photos) async {
+    if (exam.trim().isEmpty) throw const FormatException('문제 이름을 입력하세요.');
+    if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
+    final paths = await store.saveKeyPages(exam.trim(), photos);
+    final sheet = KeySheet(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      exam: exam.trim(),
+      imagePaths: paths,
+      savedAt: DateTime.now(),
+    );
+    try {
+      await _replaceSheets([sheet, ...keySheets]);
+    } catch (_) {
+      await store.deletePages(paths);
+      rethrow;
+    }
+    return sheet;
+  }
+
+  /// Sends a saved sheet's photos once and keeps the extracted reference
+  /// on it for review; a failure stays on the sheet with its reason.
+  Future<void> extractSheet(String id) async {
+    final c = _config;
+    final sheet = keySheets.firstWhere((k) => k.id == id);
+    final List<KeyItem> items;
+    try {
+      final photos = [
+        for (final path in sheet.imagePaths) await File(path).readAsBytes(),
+      ];
+      items = parseKeyReference(await provider.readKey(c, photos)).items;
+    } catch (e) {
+      await _updateSheet(
+        id,
+        (k) => k.copyWith(
+          error: () => e is ApiFailure
+              ? e.message
+              : e is FormatException
+              ? e.message
+              : '저장된 사진을 읽지 못했습니다.',
+        ),
+      );
+      rethrow;
+    }
+    await _updateSheet(
+      id,
+      (k) => k.copyWith(items: () => items, error: () => null),
+    );
+  }
+
+  List<KeySheet> get sheetsToExtract =>
+      keySheets.where((k) => k.items == null).toList();
+
+  /// Extracts every sheet without a reference, one request each, and
+  /// returns how many succeeded. Failures stay listed with their reason.
+  Future<int> extractAllSheets() async {
+    _config;
+    final waiting = sheetsToExtract;
+    if (waiting.isEmpty) throw const FormatException('추출할 답안지가 없습니다.');
+    var failed = 0;
+    for (var i = 0; i < waiting.length; i++) {
+      phase = '정답 추출 중 ${i + 1}/${waiting.length}';
+      notifyListeners();
+      try {
+        await extractSheet(waiting[i].id);
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (failed > 0) {
+      throw ApiFailure('${waiting.length}건 중 $failed건 추출 실패');
+    }
+    return waiting.length;
+  }
+
+  /// Keeps review edits on a sheet without registering it yet.
+  Future<void> updateSheetItems(String id, List<KeyItem> items) =>
+      _updateSheet(id, (k) => k.copyWith(items: () => items));
+
+  /// Registers a reviewed sheet as the answer key of its exam, reusing its
+  /// saved photos, and removes it from the sheets.
+  Future<void> confirmSheet(String id, List<KeyItem> items) async {
+    final sheet = keySheets.firstWhere((k) => k.id == id);
+    await addKey(sheet.exam, items, imagePaths: sheet.imagePaths);
+    await _replaceSheets(keySheets.where((k) => k.id != id).toList());
+  }
+
+  /// Deletes a sheet and its photos.
+  Future<void> deleteSheet(String id) async {
+    final sheet = keySheets.firstWhere((k) => k.id == id);
+    await _replaceSheets(keySheets.where((k) => k.id != id).toList());
+    await store.deletePages(sheet.imagePaths);
+  }
+
+  Future<void> _updateSheet(String id, KeySheet Function(KeySheet) change) =>
+      _replaceSheets([for (final k in keySheets) k.id == id ? change(k) : k]);
+
+  Future<void> _replaceSheets(List<KeySheet> value) async {
+    final previous = keySheets;
+    keySheets = value;
+    try {
+      await _save();
+    } catch (_) {
+      keySheets = previous;
+      rethrow;
+    }
+    notifyListeners();
+  }
 
   /// Exam names typed so far, most recently used first, without duplicates.
   List<String> get examNames => {
@@ -176,6 +295,7 @@ class AppController extends ChangeNotifier {
     for (final r in [...results]..sort((a, b) => b.date.compareTo(a.date)))
       r.exam,
     ...examKeys.keys,
+    for (final k in keySheets) k.exam,
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);

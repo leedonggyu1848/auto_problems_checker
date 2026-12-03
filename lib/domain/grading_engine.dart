@@ -67,7 +67,7 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
         final verdict =
             v?['verdict'] == 'X' &&
                 read.trim() != '[blank]' &&
-                withoutPunctuation(read) == withoutPunctuation(item.answer)
+                withoutPunctuation(read) == withoutPunctuation(item.context)
             ? 'O'
             : v?['verdict'];
         final String? uncertainty = v == null
@@ -79,7 +79,7 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
             : (note?.isNotEmpty == true ? note : '판독 불확실');
         return GradeItem(
           index: item.index,
-          expected: item.answer,
+          expected: item.context,
           read: read,
           automaticCorrect: uncertainty == null && verdict == 'O',
           uncertainty: uncertainty,

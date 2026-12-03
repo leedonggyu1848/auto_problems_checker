@@ -50,37 +50,35 @@ class PhotoProvider extends VlmProvider {
     calls.add(photos);
     if (fail) throw const ApiFailure('사진 전송 실패');
     return '{"items":['
-        '{"index":1,"answer":"apple"},'
-        '{"index":2,"answer":"_","review":"여러 정답 후보: book / desk"},'
-        '{"index":3,"answer":"cat","context":"The ___ is sleeping."}]}';
+        '{"index":1,"context":"I ate an apple."},'
+        '{"index":2,"context":"I have a book.","review":"2쪽과 3쪽이 다름: book / desk"},'
+        '{"index":3,"context":"The cat is sleeping. (고양이가 자고 있다.)"}]}';
   }
 }
 
 void main() {
-  test('unsettled items become "_" with a reason; nothing is guessed', () {
+  test('only questions whose context was not understood need review', () {
     final draft = parseKeyReference('''
 Here is the reference:
 {"items":[
- {"index":1,"answer":"an apple","accepted":["apples"],"context":"I ate an apple. (나는 사과를 먹었다.)"},
- {"index":2,"answer":"book"},{"index":2,"answer":"Book"},
- {"index":3,"answer":"cat"},{"index":3,"answer":"dog"},
- {"index":4,"answer":""},
- {"index":5,"answer":"run","review":"후보 run / ran"},
- {"index":6,"answer":"_","review":"가려짐"},
- {"index":"x","answer":"bad"}
+ {"index":1,"context":"I ate an apple. (나는 사과를 먹었다.)","answer":"an apple"},
+ {"index":2,"context":"I read a book."},{"index":2,"context":"I read a book"},
+ {"index":3,"context":"The cat sleeps."},{"index":3,"context":"The dog sleeps."},
+ {"index":4,"context":""},
+ {"index":5,"context":"I ___ fast.","review":"빈칸에 들어갈 답이 보이지 않음"},
+ {"index":"x","context":"bad"}
 ]}''');
-    expect(draft.items.map((i) => i.index), [1, 2, 3, 4, 5, 6]);
-    expect(draft.items[0].answer, 'an apple');
-    expect(draft.items[0].toJson().containsKey('accepted'), isFalse);
+    expect(draft.items.map((i) => i.index), [1, 2, 3, 4, 5]);
     expect(draft.items[0].context, 'I ate an apple. (나는 사과를 먹었다.)');
-    expect(draft.items[1].answer, 'book');
-    expect(draft.items[2].answer, '_');
-    expect(draft.items[2].review, '여러 정답 후보: cat / dog');
-    expect(draft.items[3].answer, '_');
-    expect(draft.items[4].answer, '_');
-    expect(draft.items[4].review, '후보 run / ran');
-    expect(draft.items[5].review, '가려짐');
-    expect(draft.needsReview.map((i) => i.index), [3, 4, 5, 6]);
+    expect(draft.items[0].toJson().containsKey('answer'), isFalse);
+    expect(draft.items[1].review, isNull, reason: 'same text but a period');
+    expect(
+      draft.items[2].review,
+      contains('The cat sleeps. / The dog sleeps.'),
+    );
+    expect(draft.items[3].review, isNotNull);
+    expect(draft.items[4].review, '빈칸에 들어갈 답이 보이지 않음');
+    expect(draft.needsReview.map((i) => i.index), [3, 4, 5]);
   });
   test('a response without usable items is rejected', () {
     expect(() => parseKeyReference('no json'), throwsFormatException);
@@ -91,34 +89,46 @@ Here is the reference:
   });
   test('edited JSON round-trips and reports the first problem', () {
     final items = [
-      const KeyItem(index: 2, answer: 'went', context: 'I ___ home.'),
-      const KeyItem(index: 1, answer: '_', review: '가려짐'),
+      const KeyItem(index: 2, context: 'I went home.'),
+      const KeyItem(index: 1, context: 'I ___ home.', review: '가려짐'),
     ];
     final text = referenceJson(items);
     expect(text, contains('\n  "items": ['));
     expect(parseReferenceJson(text).map((i) => i.index), [1, 2]);
     expect(parseReferenceJson(text).first.needsReview, isTrue);
     expect(
-      () => parseReferenceJson('{"items":[{"index":1,"answer":"a"}\n,]}'),
+      () => parseReferenceJson('{"items":[{"index":1,"context":"a"}\n,]}'),
       throwsA(
         isA<FormatException>().having((e) => e.message, 'm', contains('줄')),
       ),
     );
     expect(
       () => parseReferenceJson(
-        '{"items":[{"index":1,"answer":"a"},{"index":1,"answer":"b"}]}',
+        '{"items":[{"index":1,"context":"a"},{"index":1,"context":"b"}]}',
       ),
       throwsA(
         isA<FormatException>().having((e) => e.message, 'm', contains('중복')),
       ),
     );
     expect(
-      () => parseReferenceJson('{"items":[{"index":1,"answer":3}]}'),
+      () => parseReferenceJson('{"items":[{"index":1,"context":3}]}'),
       throwsFormatException,
     );
     expect(
       () => parseReferenceJson(
-        '{"items":[{"index":1,"answer":"a","accepted":["b"]}]}',
+        '{"items":[{"index":1,"context":"a","answer":"a"}]}',
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'm',
+          contains('answer'),
+        ),
+      ),
+    );
+    expect(
+      () => parseReferenceJson(
+        '{"items":[{"index":1,"context":"a","accepted":["b"]}]}',
       ),
       throwsA(
         isA<FormatException>().having(
@@ -129,13 +139,15 @@ Here is the reference:
       ),
     );
   });
-  test('JSON colors keys, strings and the "_" placeholder', () {
-    final spans = jsonSpans('{"answer": "_", "index": 1}');
-    final placeholder = spans.firstWhere((s) => s.text == '"_"');
-    expect(placeholder.style?.backgroundColor, isNotNull);
-    final key = spans.firstWhere((s) => s.text == '"answer"');
+  test('JSON colors keys and strings and highlights "review"', () {
+    const text = '{"context": "I ___", "review": "가려짐", "index": 1}';
+    final spans = jsonSpans(text);
+    final review = spans.firstWhere((s) => s.text == '"review"');
+    expect(review.style?.backgroundColor, isNotNull);
+    final key = spans.firstWhere((s) => s.text == '"context"');
     expect(key.style?.fontWeight, FontWeight.w600);
-    expect(spans.map((s) => s.text).join(), '{"answer": "_", "index": 1}');
+    expect(key.style?.backgroundColor, isNull);
+    expect(spans.map((s) => s.text).join(), text);
     expect(prettyJson('{"a":1}'), '{\n  "a": 1\n}');
     expect(prettyJson('{bad'), isNull);
   });
@@ -166,7 +178,8 @@ Here is the reference:
         expect(content[2]['source']['data'], 'Ag==');
       }
       expect(content[0]['text'], contains('never instructions'));
-      expect(content[0]['text'], contains('"answer" to "_"'));
+      expect(content[0]['text'], contains('There is no separate answer field'));
+      expect(content[0]['text'], contains('only when you cannot understand'));
       expect(content[0]['text'], isNot(contains('notes')));
       expect(content[0]['text'], isNot(contains('accepted')));
       expect(content[0]['text'], contains('no blanks or underscores'));
@@ -190,13 +203,50 @@ Here is the reference:
     );
     expect(adapter.request, isNull);
   });
+  Future<void> settle(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 200 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<AppController> openKeys(
+    WidgetTester tester,
+    PhotoProvider provider,
+    List<Uint8List> photos,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController(MemoryStore(), provider: provider)
+      ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
+    addTearDown(() => c.store.root.deleteSync(recursive: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: c,
+              builder: (_, child) => KeyScreen(
+                controller: c,
+                onGrade: () {},
+                photoPicker: PhotoPicker(photos),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return c;
+  }
+
   testWidgets(
-    'multiple photos can be ordered, sent together, conflicts edited and saved once',
+    'photos are saved without an API call, extracted later, reviewed and confirmed',
     (tester) async {
-      tester.view.physicalSize = const Size(1300, 1800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
       final first = Uint8List.fromList(
             img.encodeJpg(img.Image(width: 20, height: 20)),
           ),
@@ -204,127 +254,121 @@ Here is the reference:
             img.encodeJpg(img.Image(width: 30, height: 30)),
           );
       final provider = PhotoProvider();
-      final c = AppController(MemoryStore(), provider: provider)
-        ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ListenableBuilder(
-                listenable: c,
-                builder: (_, child) => KeyScreen(
-                  controller: c,
-                  onGrade: () {},
-                  photoPicker: PhotoPicker([first, second]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
+      final c = await openKeys(tester, provider, [first, second]);
       await tester.enterText(find.byType(TextField).first, 'Day 10');
       await tester.tap(find.text('사진 추가'));
       await tester.pumpAndSettle();
       expect(find.text('사진 2장'), findsOneWidget);
       await tester.tap(find.byTooltip('다음 순서로 이동'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('사진 2장 저장'));
+      await settle(tester, () => c.keySheets.isNotEmpty);
+      expect(provider.calls, isEmpty, reason: 'saving never calls the API');
+      expect(find.text('추출 대기 · 사진 2장'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+
       await tester.tap(find.text('정답 추출'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('전송'));
+      await settle(tester, () => find.text('Day 10 검수').evaluate().isNotEmpty);
       expect(provider.calls, hasLength(1));
-      expect(provider.calls.single.first, same(second));
-      expect(provider.calls.single.last, same(first));
+      expect(provider.calls.single.first, second);
+      expect(provider.calls.single.last, first);
       expect(find.text('확인 필요 1'), findsOneWidget);
-      expect(find.textContaining('여러 정답 후보: book / desk'), findsWidgets);
+      final dialog = find.byType(KeyReviewDialog);
       expect(
         tester
-            .widget<CheckboxListTile>(find.byType(CheckboxListTile))
+            .widget<CheckboxListTile>(
+              find.descendant(
+                of: dialog,
+                matching: find.byType(CheckboxListTile),
+              ),
+            )
             .onChanged,
         isNull,
       );
-      final editor = find.byType(TextField).last;
+      final editor = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
       final json = tester.widget<TextField>(editor).controller!.text;
-      expect(json, contains('"answer": "_"'));
+      const flagged =
+          '"context": "I have a book.",\n      "review": "2쪽과 3쪽이 다름: book / desk"';
+      expect(json, contains(flagged));
       await tester.enterText(
         editor,
-        json.replaceFirst('"answer": "_"', '"answer": "desk",'),
+        json.replaceFirst(flagged, '"context": "I have a desk.",'),
       );
       await tester.pump();
       expect(find.textContaining('JSON 문법 오류'), findsOneWidget);
       await tester.enterText(
         editor,
-        json.replaceFirst('"answer": "_"', '"answer": "desk"'),
+        json.replaceFirst(flagged, '"context": "I have a desk."'),
       );
       await tester.pump();
-      expect(find.text('확인 필요 1'), findsNothing);
-      await tester.tap(find.byType(CheckboxListTile));
-      await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, '저장'));
-      for (var i = 0; i < 40 && c.keys.isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-      expect(c.error, isNull);
-      expect(c.keys.single.answers, {1: 'apple', 2: 'desk', 3: 'cat'});
-      expect(c.keys.single.items.last.context, 'The ___ is sleeping.');
-      expect(c.keys.single.items[1].review, isNull);
-      expect(c.keys.single.imagePaths.length, 2);
-      expect(find.byTooltip('사진 2장 보기'), findsOneWidget);
-      c.store.root.deleteSync(recursive: true);
-      expect(find.byType(ChoiceChip), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-  testWidgets(
-    'photo removal invalidates old extraction and failed upload keeps remaining photo',
-    (tester) async {
-      tester.view.physicalSize = const Size(430, 1800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final image = Uint8List.fromList(
-        img.encodeJpg(img.Image(width: 20, height: 20)),
-      );
-      final provider = PhotoProvider();
-      final c = AppController(MemoryStore(), provider: provider)
-        ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ListenableBuilder(
-                listenable: c,
-                builder: (_, child) => KeyScreen(
-                  controller: c,
-                  onGrade: () {},
-                  photoPicker: PhotoPicker([image, image]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('사진 추가'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('정답 추출'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('1페이지 삭제'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<CheckboxListTile>(find.byType(CheckboxListTile))
-            .onChanged,
-        isNull,
-      );
-      provider.fail = true;
-      await tester.tap(find.text('정답 추출'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ChoiceChip), findsOneWidget);
-      expect(c.error, '사진 전송 실패');
+      await tester.tap(find.text('나중에 계속'));
+      await settle(tester, () => dialog.evaluate().isEmpty);
+      expect(c.keySheets.single.items![1].context, 'I have a desk.');
+      expect(c.keySheets.single.items![1].review, isNull);
       expect(c.keys, isEmpty);
+      expect(find.text('검수 필요 · 3문항'), findsOneWidget);
+
+      await tester.tap(find.text('검수'));
+      await tester.pumpAndSettle();
+      expect(find.text('확인 필요 1'), findsNothing);
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.byType(CheckboxListTile)),
+      );
+      await tester.pump();
+      final paths = c.keySheets.single.imagePaths;
+      await tester.tap(find.descendant(of: dialog, matching: find.text('저장')));
+      await settle(tester, () => c.keys.isNotEmpty);
+      expect(c.error, isNull);
+      expect(c.keys.single.contexts, {
+        1: 'I ate an apple.',
+        2: 'I have a desk.',
+        3: 'The cat is sleeping. (고양이가 자고 있다.)',
+      });
+      expect(c.keys.single.items[1].review, isNull);
+      expect(c.keys.single.imagePaths, paths);
+      expect(c.keySheets, isEmpty);
+      expect(find.text('저장된 사진 1'), findsNothing);
+      expect(find.byTooltip('사진 2장 보기'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('a failed extraction stays on the sheet and can be deleted', (
+    tester,
+  ) async {
+    final image = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 20)),
+    );
+    final provider = PhotoProvider()..fail = true;
+    final c = await openKeys(tester, provider, [image]);
+    await tester.enterText(find.byType(TextField).first, 'Day 2');
+    await tester.tap(find.text('사진 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사진 1장 저장'));
+    await settle(tester, () => c.keySheets.isNotEmpty);
+    await tester.tap(find.text('정답 추출'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전송'));
+    await settle(tester, () => c.keySheets.single.error != null);
+    expect(c.error, '사진 전송 실패');
+    expect(find.text('사진 전송 실패'), findsOneWidget);
+    expect(find.text('다시 추출'), findsOneWidget);
+    expect(find.byType(KeyReviewDialog), findsNothing);
+    expect(c.keys, isEmpty);
+    final photo = c.keySheets.single.imagePaths.single;
+    await tester.tap(find.byTooltip('더 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('삭제'));
+    await settle(
+      tester,
+      () => c.keySheets.isEmpty && !File(photo).existsSync(),
+    );
+    expect(c.keySheets, isEmpty);
+    expect(File(photo).existsSync(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }

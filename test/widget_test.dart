@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'dart:io';
+import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +20,103 @@ class MemoryStore extends LocalStore {
   Future<void> save(Map<String, dynamic> state) async {}
 }
 
+class HeldGrader extends VlmProvider {
+  final response = Completer<String>();
+  bool started = false;
+  @override
+  Future<String> readStudent(
+    ApiConfig config,
+    List<Uint8List> pages,
+    Map<String, dynamic> reference,
+  ) {
+    started = true;
+    return response.future;
+  }
+}
+
 void main() {
+  testWidgets('grading runs in history while other work remains available', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('background-grade');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1300, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final provider = HeldGrader();
+    final c = AppController(MemoryStore(dir), provider: provider)
+      ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 30)),
+    );
+    late Submission submission;
+    await tester.runAsync(() async {
+      await c.addKey('Exam', keyItems({1: 'apple'}));
+      submission = await c.saveSubmission('Exam', 'Student', [photo]);
+    });
+    c.gradingView = true;
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '채점'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전송'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('채점 중 ·'), findsOneWidget);
+    expect(c.busy, isFalse);
+    expect(c.isGrading(submission.id), isTrue);
+    for (var i = 0; i < 100 && !provider.started; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(provider.started, isTrue);
+    await tester.runAsync(() async {
+      await expectLater(
+        c.gradeSubmission(submission.id),
+        throwsFormatException,
+      );
+      await expectLater(
+        c.deleteSubmission(submission.id),
+        throwsFormatException,
+      );
+      await expectLater(
+        c.replaceSubmissionPhotos(submission.id, [photo]),
+        throwsFormatException,
+      );
+      final added = await c.run(
+        '답안 사진 저장 중',
+        () => c.saveSubmission('Exam', 'Next student', [photo]),
+      );
+      expect(added, isNotNull);
+    });
+    await tester.tap(find.text('답안지').last);
+    await tester.pumpAndSettle();
+    expect(find.text('새 답안지'), findsOneWidget);
+    provider.response.complete('{"ok":[1],"wrong":[]}');
+    for (var i = 0; i < 100 && c.isGrading(submission.id); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(c.isGrading(submission.id), isFalse);
+    expect(c.results.single.id, submission.id);
+    expect(
+      find.text('새 답안지'),
+      findsOneWidget,
+      reason: 'completion keeps the current screen',
+    );
+    await tester.tap(find.text('채점 이력').last);
+    await tester.pumpAndSettle();
+    expect(find.text('결과 보기'), findsOneWidget);
+    expect(find.textContaining('채점 중 ·'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'mobile result shows wrong numbers, uncertain counts wrong and correction can undo',
     (tester) async {
@@ -164,25 +261,123 @@ void main() {
       expect(find.text('전체 3'), findsOneWidget);
       expect(find.text('미연결 1'), findsOneWidget);
       expect(find.text('전체 채점 1'), findsOneWidget);
-      expect(find.text('서연 · 1회차'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
+        findsOneWidget,
+      );
       expect(find.text('결과'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, '채점'), findsOneWidget);
       await tester.tap(find.text('Day 2'));
       await tester.pumpAndSettle();
-      expect(find.text('민수 · 1회차'), findsNothing);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
+        findsNothing,
+      );
       expect(find.text('1명'), findsOneWidget);
-      expect(find.text('서연 · 1회차'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Day 2'));
       await tester.pumpAndSettle();
-      expect(find.text('민수 · 1회차'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
+        findsOneWidget,
+      );
       expect(find.text('1명'), findsNothing);
       await tester.tap(find.text('미연결 1'));
       await tester.pumpAndSettle();
-      expect(find.text('민수 · 1회차'), findsOneWidget);
-      expect(find.text('서연 · 1회차'), findsNothing);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'student attempts are grouped and collapse independently by exam',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('student-attempts');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(MemoryStore(dir));
+      await tester.runAsync(() async {
+        await c.saveSubmission('Day 1', '민수', [
+          Uint8List.fromList([1]),
+        ]);
+        await c.saveSubmission('Day 1', '민수', [
+          Uint8List.fromList([2]),
+        ]);
+        await c.saveSubmission('Day 1', '서연', [
+          Uint8List.fromList([3]),
+        ]);
+        await c.saveSubmission('Day 2', '민수', [
+          Uint8List.fromList([4]),
+        ]);
+      });
+      c.gradingView = true;
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('민수'),
+        findsNWidgets(2),
+        reason: 'one student header per exam',
+      );
+      expect(find.text('1회차 · 2회차'), findsOneWidget);
+      final first = find.byKey(
+        const ValueKey(('submission', 'Day 1', '민수', 1)),
+      );
+      final second = find.byKey(
+        const ValueKey(('submission', 'Day 1', '민수', 2)),
+      );
+      expect(first, findsOneWidget);
+      expect(second, findsOneWidget);
+      await tester.tap(find.byTooltip('민수 회차 접기').last);
+      await tester.pumpAndSettle();
+      expect(first, findsNothing);
+      expect(second, findsNothing);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Day 1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('2명'),
+        findsOneWidget,
+        reason: 'counts students rather than attempts',
+      );
+      await tester.tap(find.text('Day 1'));
+      await tester.pumpAndSettle();
+      expect(
+        first,
+        findsNothing,
+        reason: 'student stays collapsed after exam is reopened',
+      );
+      await tester.tap(find.byTooltip('민수 회차 펼치기'));
+      await tester.pumpAndSettle();
+      expect(first, findsOneWidget);
+      expect(second, findsOneWidget);
+      expect(
+        tester.getTopLeft(first).dy,
+        lessThan(tester.getTopLeft(second).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'exam name starts with the most recent one and offers earlier names',
     (tester) async {
@@ -299,7 +494,9 @@ void main() {
     await tester.pumpWidget(WordmarkApp(controller: c));
     await tester.tap(find.text('채점하기').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('민수 · 1회차'));
+    await tester.tap(
+      find.byKey(const ValueKey(('submission', 'Day 1', '민수', 1))),
+    );
     for (var i = 0; i < 200 && find.text('변경 저장').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -330,7 +527,10 @@ void main() {
     expect(c.error, isNull);
     expect(c.submissions.single.imagePaths, hasLength(1));
     expect(c.gradingView, isTrue);
-    expect(find.text('민수 · 1회차'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey(('submission', 'Day 1', '민수', 1))),
+      findsOneWidget,
+    );
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
@@ -385,7 +585,11 @@ void main() {
     expect(box('Day 1 전체 선택').value, isNull, reason: 'partly chosen');
 
     Future<void> waitIdle() async {
-      for (var i = 0; i < 300 && c.busy; i++) {
+      for (
+        var i = 0;
+        i < 300 && (c.busy || c.submissions.any((s) => c.isGrading(s.id)));
+        i++
+      ) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
@@ -402,7 +606,11 @@ void main() {
     await waitIdle();
     expect(c.error, isNull);
     expect({for (final r in c.results) r.student}, {'가', '다'});
-    expect(find.text('선택 채점 0'), findsOneWidget, reason: '라 stays checked');
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('라 선택'));
+    await tester.pumpAndSettle();
+    expect(find.text('선택 채점 0'), findsOneWidget);
     expect(find.text('선택 삭제 1'), findsOneWidget);
 
     await tester.tap(find.text('선택 삭제 1'));

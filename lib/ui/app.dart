@@ -74,6 +74,7 @@ class _AppShellState extends State<AppShell> {
         CaptureScreen(
           controller: c,
           onResult: () => go(2),
+          onRequested: () => go(3),
           onSettings: () => go(5),
         ),
         ResultScreen(

@@ -245,6 +245,62 @@ Here is the reference:
   }
 
   testWidgets(
+    'registered JSON can be edited repeatedly without replacing the key',
+    (tester) async {
+      final c = await openKeys(tester, PhotoProvider(), []);
+      await c.addKey('Editable', [const KeyItem(index: 1, context: 'Before')]);
+      await tester.pumpAndSettle();
+      final id = c.keys.single.id;
+      c.selectedKeyId = id;
+      for (final context in ['After', 'Edited again']) {
+        await tester.tap(find.byTooltip('JSON 수정'));
+        await tester.pumpAndSettle();
+        final editor = find.descendant(
+          of: find.byType(KeyReviewDialog),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(editor, '{bad');
+        await tester.pump();
+        expect(find.textContaining('JSON 문법 오류'), findsOneWidget);
+        await tester.enterText(
+          editor,
+          referenceJson([KeyItem(index: 1, context: context)]),
+        );
+        await tester.pump();
+        await tester.tap(find.text('정답 확인 완료'));
+        await tester.pump();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(KeyReviewDialog),
+            matching: find.text('저장'),
+          ),
+        );
+        await settle(
+          tester,
+          () => find.byType(KeyReviewDialog).evaluate().isEmpty,
+        );
+        expect(c.keys.single.id, id);
+        expect(c.keys.single.contexts, {1: context});
+        expect(c.examKeys['Editable'], id);
+        expect(c.selectedKeyId, id);
+      }
+      await tester.tap(find.byTooltip('JSON 수정'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(KeyReviewDialog),
+          matching: find.byType(TextField),
+        ),
+        referenceJson([const KeyItem(index: 1, context: 'Discarded')]),
+      );
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      expect(c.keys.single.contexts, {1: 'Edited again'});
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'photos are saved without an API call, extracted later, reviewed and confirmed',
     (tester) async {
       final first = Uint8List.fromList(

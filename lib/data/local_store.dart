@@ -5,6 +5,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:image/image.dart' as img;
 import 'package:flutter/foundation.dart';
 
+/// Upright, at most 2048px on the long side, grayscale JPEG: the form every
+/// photo takes before it is shown for review and sent to an API.
 Uint8List _prepare(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
   if (decoded == null) {
@@ -16,7 +18,12 @@ Uint8List _prepare(Uint8List bytes) {
         ? img.copyResize(image, width: 2048)
         : img.copyResize(image, height: 2048);
   }
-  return Uint8List.fromList(img.encodeJpg(image, quality: 90));
+  // Handwriting reads the same in grayscale; with no color the chroma
+  // channels are constant and the JPEG is much smaller to upload.
+  image = img.grayscale(image);
+  return Uint8List.fromList(
+    img.encodeJpg(image, quality: 90, chroma: img.JpegChroma.yuv420),
+  );
 }
 
 Future<Uint8List> prepareImage(Uint8List bytes) => compute(_prepare, bytes);

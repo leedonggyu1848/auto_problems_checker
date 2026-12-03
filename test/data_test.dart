@@ -367,12 +367,32 @@ void main() {
       );
     },
   );
-  test('image prep preserves color and limits longest edge', () async {
-    final photo = img.Image(width: 2200, height: 40);
-    img.fill(photo, color: img.ColorRgb8(180, 100, 80));
-    final bytes = await prepareImage(Uint8List.fromList(img.encodePng(photo)));
-    final decoded = img.decodeJpg(bytes)!;
-    expect(decoded.width, 2048);
-    expect(decoded.getPixel(0, 0).r, greaterThan(decoded.getPixel(0, 0).g));
-  });
+  test(
+    'image prep is grayscale, smaller, and limits the longest edge',
+    () async {
+      final photo = img.Image(width: 2200, height: 40);
+      img.fill(photo, color: img.ColorRgb8(180, 100, 80));
+      final bytes = await prepareImage(
+        Uint8List.fromList(img.encodePng(photo)),
+      );
+      final decoded = img.decodeJpg(bytes)!;
+      expect(decoded.width, 2048);
+      final p = decoded.getPixel(10, 10);
+      expect((p.r - p.g).abs(), lessThanOrEqualTo(2));
+      expect((p.g - p.b).abs(), lessThanOrEqualTo(2));
+      expect(p.luminance, closeTo(img.ColorRgb8(180, 100, 80).luminance, 4));
+
+      final colorful = img.Image(width: 1200, height: 900);
+      for (final px in colorful) {
+        px
+          ..r = (px.x * 7 + px.y) % 256
+          ..g = (px.y * 5) % 256
+          ..b = (px.x + px.y * 3) % 256;
+      }
+      final source = Uint8List.fromList(img.encodePng(colorful));
+      final gray = await prepareImage(source);
+      final color = img.encodeJpg(colorful, quality: 90);
+      expect(gray.length, lessThan(color.length));
+    },
+  );
 }

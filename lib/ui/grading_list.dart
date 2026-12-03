@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
+import 'grading_progress.dart';
+import '../domain/grading_status.dart';
 
 enum _Filter { all, ready, grading, unlinked, failed, graded }
 
@@ -59,7 +61,11 @@ class _GradingListState extends State<GradingList> {
 
   _Filter statusOf(Submission s) {
     final c = widget.controller;
-    if (c.isGrading(s.id)) return _Filter.grading;
+    if (c.isGrading(s.id)) {
+      return c.gradingStatus(s.id) == GradingStatus.waiting
+          ? _Filter.ready
+          : _Filter.grading;
+    }
     if (s.error != null) return _Filter.failed;
     if (c.isGraded(s)) return _Filter.graded;
     if (c.keyFor(s) == null) return _Filter.unlinked;
@@ -198,7 +204,7 @@ class _GradingListState extends State<GradingList> {
     const labels = {
       _Filter.all: '전체',
       _Filter.ready: '대기',
-      _Filter.grading: '채점 중',
+      _Filter.grading: '전송 중',
       _Filter.unlinked: '미연결',
       _Filter.failed: '실패',
       _Filter.graded: '완료',
@@ -206,6 +212,7 @@ class _GradingListState extends State<GradingList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        GradingProgressView(controller: c),
         if (c.config == null)
           Panel(
             child: Row(
@@ -513,7 +520,13 @@ class _SubmissionTile extends StatelessWidget {
     final grading = c.isGrading(s.id);
     final failed = !grading && s.error != null;
     final (icon, color, status) = grading
-        ? (Icons.hourglass_top, _amber, '채점 중')
+        ? (
+            c.gradingStatus(s.id) == GradingStatus.waiting
+                ? Icons.schedule
+                : Icons.hourglass_top,
+            _amber,
+            c.gradingStatus(s.id).label,
+          )
         : failed
         ? (Icons.error_outline, _red, '실패')
         : result != null

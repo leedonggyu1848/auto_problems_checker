@@ -11,6 +11,7 @@ import '../domain/document_crop.dart';
 import '../domain/grading_engine.dart';
 import '../data/local_store.dart';
 import '../domain/models.dart';
+import '../domain/editor_draft.dart';
 import 'crop_dialog.dart';
 import 'camera_capture.dart';
 import 'json_view.dart';
@@ -48,8 +49,53 @@ class _KeyScreenState extends State<KeyScreen> {
   @override
   void initState() {
     super.initState();
-    name.addListener(() => setState(() {}));
+    final draft = widget.controller.drafts['key'];
+    if (draft != null) {
+      name.text = draft.name;
+      answers.text = draft.answers;
+      photos.addAll(draft.photos.map((p) => p.prepared));
+      for (final p in draft.photos) {
+        if (p.uncropped != null) uncropped[p.prepared] = p.uncropped;
+        cropFailed[p.prepared] = p.cropFailed;
+      }
+      activePhoto = photos.isEmpty
+          ? 0
+          : draft.selected.clamp(0, photos.length - 1);
+      if (draft.sheetId != null &&
+          widget.controller.keySheets.any((s) => s.id == draft.sheetId)) {
+        editing = (sheetId: draft.sheetId, keyName: null);
+      } else if (draft.keyName != null) {
+        editing = (sheetId: null, keyName: draft.keyName);
+      }
+    }
+    answers.addListener(stashDraft);
+    name.addListener(() => change(() {}));
   }
+
+  void change(VoidCallback action) {
+    setState(action);
+    stashDraft();
+  }
+
+  void stashDraft() => widget.controller.updateDraft(
+    'key',
+    EditorDraft(
+      name: name.text,
+      answers: answers.text,
+      selected: activePhoto,
+      sheetId: editing?.sheetId,
+      keyName: editing?.keyName,
+      photos: [
+        for (final p in photos)
+          DraftPhoto(
+            original: p,
+            prepared: p,
+            uncropped: uncropped[p],
+            cropFailed: cropFailed[p] == true,
+          ),
+      ],
+    ),
+  );
 
   @override
   void dispose() {
@@ -67,7 +113,7 @@ class _KeyScreenState extends State<KeyScreen> {
       return incoming;
     });
     if (added != null && added.isNotEmpty && mounted) {
-      setState(() {
+      change(() {
         photos.addAll(added);
         activePhoto = photos.length - added.length;
       });
@@ -101,12 +147,12 @@ class _KeyScreenState extends State<KeyScreen> {
     if (prepared == null || !mounted || photos[index] != photo) return;
     cropFailed[photo] = false;
     uncropped[prepared] = uncropped[photo] ?? photo;
-    setState(() => photos[index] = prepared);
+    change(() => photos[index] = prepared);
   }
 
   void undoCrop(int index) {
     final uncut = uncropped[photos[index]];
-    if (uncut != null) setState(() => photos[index] = uncut);
+    if (uncut != null) change(() => photos[index] = uncut);
   }
 
   /// Automatically crops every uncropped key photo, keeping each original in
@@ -138,7 +184,7 @@ class _KeyScreenState extends State<KeyScreen> {
       return (cropped: cropped, failed: failed);
     });
     if (result == null || !mounted) return;
-    setState(() {
+    change(() {
       for (final i in targets) {
         cropFailed[snapshot[i]] = result.failed.contains(i);
       }
@@ -161,7 +207,7 @@ class _KeyScreenState extends State<KeyScreen> {
   }
 
   void undoAllCrops() {
-    setState(() {
+    change(() {
       for (var i = 0; i < photos.length; i++) {
         final uncut = uncropped[photos[i]];
         if (uncut != null) photos[i] = uncut;
@@ -204,14 +250,14 @@ class _KeyScreenState extends State<KeyScreen> {
     }
   }
 
-  void removePhoto(int index) => setState(() {
+  void removePhoto(int index) => change(() {
     photos.removeAt(index);
     activePhoto = photos.isEmpty
         ? 0
         : (activePhoto >= photos.length ? photos.length - 1 : activePhoto);
   });
 
-  void movePhoto(int index, int direction) => setState(() {
+  void movePhoto(int index, int direction) => change(() {
     final next = index + direction;
     final photo = photos.removeAt(index);
     photos.insert(next, photo);
@@ -229,11 +275,18 @@ class _KeyScreenState extends State<KeyScreen> {
   /// Loads saved photos into the editor so they can be cropped, reordered,
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
+    if ((photos.isNotEmpty ||
+            name.text.isNotEmpty ||
+            answers.text.isNotEmpty) &&
+        !await confirmReplaceDraft(context)) {
+      return;
+    }
+    if (!mounted) return;
     final loaded = await widget.controller.run('사진 불러오는 중', () async {
       return [for (final p in paths) await File(p).readAsBytes()];
     });
     if (loaded == null || !mounted) return;
-    setState(() {
+    change(() {
       editing = (sheetId: sheetId, keyName: sheetId == null ? exam : null);
       name.text = exam;
       photos
@@ -250,7 +303,7 @@ class _KeyScreenState extends State<KeyScreen> {
     }
   }
 
-  void cancelEdit() => setState(() {
+  void cancelEdit() => change(() {
     editing = null;
     name.clear();
     photos.clear();
@@ -300,7 +353,7 @@ class _KeyScreenState extends State<KeyScreen> {
       () => widget.controller.saveKeySheet(name.text, List.of(photos)),
     );
     if (saved == null || !mounted) return;
-    setState(() {
+    change(() {
       name.clear();
       photos.clear();
       activePhoto = 0;
@@ -325,7 +378,7 @@ class _KeyScreenState extends State<KeyScreen> {
       return true;
     });
     if (ok == true && mounted) {
-      setState(() {
+      change(() {
         name.clear();
         answers.clear();
         typedConfirmed = false;
@@ -341,6 +394,13 @@ class _KeyScreenState extends State<KeyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeading('답안지'),
+        if (name.text.isNotEmpty ||
+            answers.text.isNotEmpty ||
+            photos.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text('작성 중인 작업은 자동으로 임시 저장됩니다.'),
+          ),
         TwoColumns(
           Panel(
             key: editorKey,
@@ -405,7 +465,7 @@ class _KeyScreenState extends State<KeyScreen> {
                               : null,
                           label: Text('${i + 1}페이지'),
                           selected: activePhoto == i,
-                          onSelected: (_) => setState(() => activePhoto = i),
+                          onSelected: (_) => change(() => activePhoto = i),
                         ),
                     ],
                   ),
@@ -444,7 +504,7 @@ class _KeyScreenState extends State<KeyScreen> {
                                     ),
                                     label: Text('${i + 1}페이지 확인'),
                                     onPressed: () =>
-                                        setState(() => activePhoto = i),
+                                        change(() => activePhoto = i),
                                   ),
                             ],
                           ),
@@ -534,6 +594,7 @@ class _KeyScreenState extends State<KeyScreen> {
                 const SizedBox(height: 8),
                 if (editing == null)
                   ExpansionTile(
+                    initiallyExpanded: answers.text.isNotEmpty,
                     tilePadding: EdgeInsets.zero,
                     title: const Text('텍스트로 직접 입력'),
                     childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -546,13 +607,12 @@ class _KeyScreenState extends State<KeyScreen> {
                           labelText: '문항 번호,정답',
                           hintText: '1,apple\n2,necessary\n3,environment',
                         ),
-                        onChanged: (_) =>
-                            setState(() => typedConfirmed = false),
+                        onChanged: (_) => change(() => typedConfirmed = false),
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         value: typedConfirmed,
-                        onChanged: (v) => setState(() => typedConfirmed = v!),
+                        onChanged: (v) => change(() => typedConfirmed = v!),
                         title: const Text('정답 확인 완료'),
                       ),
                       Align(

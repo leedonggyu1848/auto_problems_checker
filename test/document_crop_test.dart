@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'memory_draft_store.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
@@ -10,6 +12,8 @@ import 'package:wordmark/data/key_photo_picker.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/ui/crop_dialog.dart';
 import 'package:wordmark/ui/key_screen.dart';
+import 'package:wordmark/ui/capture_screen.dart';
+import 'package:wordmark/domain/editor_draft.dart';
 import 'package:image/image.dart' as img;
 import 'package:wordmark/domain/document_crop.dart';
 
@@ -271,7 +275,7 @@ void main() {
         photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
       ),
     );
-    final c = AppController(LocalStore(dir));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -314,6 +318,79 @@ void main() {
   });
 
   testWidgets(
+    'student batch crop identifies failed pages through reordering and deletion',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('student-crop');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final sheet = Uint8List.fromList(
+        img.encodeJpg(
+          photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
+        ),
+      );
+      final blankImage = img.Image(width: 600, height: 400);
+      img.fill(blankImage, color: img.ColorRgb8(90, 90, 90));
+      final blank = Uint8List.fromList(img.encodeJpg(blankImage));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      c.drafts['submission'] = EditorDraft(
+        name: 'Exam',
+        student: 'Student',
+        photos: [
+          DraftPhoto(original: sheet, prepared: sheet),
+          DraftPhoto(original: blank, prepared: blank),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, _) => CaptureScreen(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('전체 자동 자르기'));
+      for (
+        var i = 0;
+        i < 300 && find.text('자동 자르기 실패').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('1장 완료 · 1장 자동 인식 실패'), findsOneWidget);
+      expect(find.text('2페이지 확인'), findsOneWidget);
+      expect(c.drafts['submission']!.photos.last.cropFailed, isTrue);
+      await tester.tap(find.text('2페이지 확인'));
+      await tester.pumpAndSettle();
+      final preview =
+          tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
+      expect(identical(preview.bytes, blank), isTrue);
+      await tester.tap(find.byTooltip('앞 페이지로 이동'));
+      await tester.pumpAndSettle();
+      expect(find.text('1페이지 확인'), findsOneWidget);
+      await tester.tap(find.byTooltip('이 페이지 삭제'));
+      await tester.pumpAndSettle();
+      expect(find.text('자동 자르기 실패'), findsNothing);
+      expect(c.drafts['submission']!.photos.single.cropFailed, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'batch auto-crop cuts all detectable pages and can be undone before saving',
     (tester) async {
       tester.view.physicalSize = const Size(1300, 1800);
@@ -337,7 +414,7 @@ void main() {
       img.fill(blankImg, color: img.ColorRgb8(90, 90, 90));
       final uncroppable = Uint8List.fromList(img.encodeJpg(blankImg));
 
-      final c = AppController(LocalStore(dir));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

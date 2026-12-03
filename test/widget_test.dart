@@ -2,6 +2,8 @@ import 'dart:typed_data';
 import 'dart:io';
 import 'dart:async';
 
+import 'memory_draft_store.dart';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -45,8 +47,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final provider = HeldGrader();
-    final c = AppController(MemoryStore(dir), provider: provider)
-      ..config = const ApiConfig(Vendor.openai, 'vision', 'test');
+    final c = AppController(
+      MemoryStore(dir),
+      draftStore: MemoryDraftStore(),
+      provider: provider,
+    )..config = const ApiConfig(Vendor.openai, 'vision', 'test');
     final photo = Uint8List.fromList(
       img.encodeJpg(img.Image(width: 20, height: 30)),
     );
@@ -63,7 +68,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('전송'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('채점 중 ·'), findsOneWidget);
+    expect(find.textContaining('채점 진행 0/1'), findsOneWidget);
     expect(c.busy, isFalse);
     expect(c.isGrading(submission.id), isTrue);
     for (var i = 0; i < 100 && !provider.started; i++) {
@@ -113,7 +118,7 @@ void main() {
     await tester.tap(find.text('채점 이력').last);
     await tester.pumpAndSettle();
     expect(find.text('결과 보기'), findsOneWidget);
-    expect(find.textContaining('채점 중 ·'), findsNothing);
+    expect(find.textContaining('전송 중 ·'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -126,7 +131,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir));
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
       c.current = GradeResult(
         id: 'r',
         exam: 'Exam',
@@ -186,7 +191,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir));
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
       await tester.pumpWidget(WordmarkApp(controller: c));
       await tester.enterText(find.byType(TextField).at(0), 'Day 01');
       await tester.tap(find.text('텍스트로 직접 입력'));
@@ -221,7 +226,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir));
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await tester.runAsync(() async {
         await c.addKey('Day 1', keyItems({1: 'apple'}));
@@ -307,7 +312,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir));
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
       await tester.runAsync(() async {
         await c.saveSubmission('Day 1', '민수', [
           Uint8List.fromList([1]),
@@ -387,7 +392,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir));
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
       await tester.runAsync(() async {
         for (final exam in ['Day 1', 'Day 2', 'Day 1', '', 'Day 3']) {
           await c.saveSubmission(exam, '민수', [
@@ -430,7 +435,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final c = AppController(MemoryStore(dir));
+    final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
     await tester.runAsync(
       () => c.saveSubmission('Day 3', '민수', [
         Uint8List.fromList([1]),
@@ -481,7 +486,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final c = AppController(LocalStore(dir));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
     final page = Uint8List.fromList(
       img.encodeJpg(img.Image(width: 20, height: 30)),
     );
@@ -549,6 +554,7 @@ void main() {
     final adapter = Adapter();
     final c = AppController(
       LocalStore(dir),
+      draftStore: MemoryDraftStore(),
       provider: VlmProvider(Dio()..httpClientAdapter = adapter),
     )..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
     final page = Uint8List.fromList(
@@ -648,7 +654,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(LocalStore(dir));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
       final page = Uint8List.fromList(
         img.encodeJpg(img.Image(width: 20, height: 30)),
       );

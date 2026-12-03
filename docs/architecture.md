@@ -5,6 +5,8 @@ The Flutter app uses the v3 UI: wrong numbers only, uncertain answers count as w
 Two structures were considered: screens calling HTTP and files directly, or screens using a single application controller with separate domain and infrastructure modules. The second keeps grading independent of widgets and gives persistent state one owner.
 
 - `domain/models.dart`: immutable answer keys, parsed readings, grade items, and saved results.
+- `domain/answer_key_draft.dart`: merges source-page answer rows, retaining conflicts as unresolved values and warning about missing pages.
+- `data/key_photo_picker.dart`: multi-file selection and repeat camera capture with local JPEG preparation.
 - `domain/grading_engine.dart`: strict CSV parsing, normalization, edit distance, conservative O/X grading.
 - `data/vlm_provider.dart`: provider-specific requests. Student requests receive image bytes and expected indices, never the answer key or student name.
 - `data/local_store.dart`: atomic local JSON snapshots and original image files.
@@ -23,3 +25,7 @@ Each completed unit is committed: UI specification, Flutter/domain foundation, p
 Local analysis and 11 domain, data, and widget tests pass. The first GitHub Actions attempt was refused because of the account payment/spending restriction. After the user made the repository public, CI started and the macOS build passed on a clean runner. Local Xcode has a framework symbol mismatch.
 
 Android setup explicitly installs supported SDK packages because the setup action defaults to the removed `tools` package. The build uses JDK 21 because the current Android lint implementation calls `List.removeLast()`, which is unavailable on JDK 17. Application Java bytecode targets remain at Java 17. Android APK verification runs after these fixes.
+
+## Multi-page answer keys
+
+The user confirmed that multiple photos belong to one exam. The registration widget owns the temporary ordered photo list and editable merged text. The VLM accepts multiple image blocks in one request; student grading still sends one photo. The key response includes source-page indices. Local merging never renumbers questions, preserves conflicting values as `?`, and reports identical overlap, missing pages, and malformed rows. Existing key validation blocks saving unresolved words. Photo-list edits invalidate prior confirmation. The app limits one answer-key request to 20 images and 12MB of prepared image bytes.

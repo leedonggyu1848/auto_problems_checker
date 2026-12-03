@@ -219,6 +219,41 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Deletes a registered answer key, clears any exam links pointing to it,
+  /// and removes its unreferenced photos. Existing grading results stay intact.
+  Future<void> deleteKey(String id) async {
+    final key = keys.firstWhere((k) => k.id == id);
+    final previousKeys = keys;
+    final previousLinks = examKeys;
+    final previousSelected = selectedKeyId;
+    keys = [
+      for (final k in keys)
+        if (k.id != id) k,
+    ];
+    examKeys = {
+      for (final e in examKeys.entries)
+        if (e.value != id) e.key: e.value,
+    };
+    if (selectedKeyId == id) selectedKeyId = null;
+    try {
+      await _save();
+    } catch (_) {
+      keys = previousKeys;
+      examKeys = previousLinks;
+      selectedKeyId = previousSelected;
+      rethrow;
+    }
+    notifyListeners();
+    final inUse = _referencedImagePaths();
+    final orphanPaths = {
+      for (final p in key.imagePaths)
+        if (!inUse.contains(p)) p,
+    }.toList();
+    if (orphanPaths.isNotEmpty) {
+      await store.deletePages(orphanPaths);
+    }
+  }
+
   Future<String> extractKey(List<Uint8List> images) =>
       provider.readKey(_config, images);
 

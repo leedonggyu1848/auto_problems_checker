@@ -45,6 +45,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   void initState() {
     super.initState();
     final c = widget.controller;
+    exam.text = c.examNames.firstOrNull ?? '';
     final preset = c.keys.where((k) => k.id == c.selectedKeyId).firstOrNull;
     if (preset != null) {
       keyId = preset.id;
@@ -248,9 +249,21 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 const SizedBox(height: 18),
                 TextField(
                   controller: exam,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '문제 이름',
                     helperText: '저장 폴더: 문제 / 학생 / 회차',
+                    suffixIcon: c.examNames.isEmpty
+                        ? null
+                        : PopupMenuButton<String>(
+                            icon: const Icon(Icons.arrow_drop_down),
+                            tooltip: '이전 문제 이름 선택',
+                            onSelected: (name) =>
+                                setState(() => exam.text = name),
+                            itemBuilder: (_) => [
+                              for (final name in c.examNames)
+                                PopupMenuItem(value: name, child: Text(name)),
+                            ],
+                          ),
                   ),
                 ),
                 const SizedBox(height: 18),

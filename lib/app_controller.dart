@@ -27,6 +27,9 @@ class AppController extends ChangeNotifier {
 
   /// Whether the grading tab shows the grading list instead of the save form.
   bool gradingView = false;
+
+  /// Exams whose student rows are hidden in the grading list.
+  final collapsedExams = <String>{};
   bool busy = false;
   String phase = '';
   String? error;

@@ -158,6 +158,15 @@ void main() {
       expect(find.text('서연 · 1회차'), findsOneWidget);
       expect(find.text('결과'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, '채점'), findsOneWidget);
+      await tester.tap(find.text('Day 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('민수 · 1회차'), findsNothing);
+      expect(find.text('1명'), findsOneWidget);
+      expect(find.text('서연 · 1회차'), findsOneWidget);
+      await tester.tap(find.text('Day 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('민수 · 1회차'), findsOneWidget);
+      expect(find.text('1명'), findsNothing);
       await tester.tap(find.text('미연결 1'));
       await tester.pumpAndSettle();
       expect(find.text('민수 · 1회차'), findsOneWidget);

@@ -20,6 +20,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? selected;
   List<ModelChoice> models = [];
   bool visible = false, loaded = false;
+
+  /// Reasoning levels the selected model accepted when probed.
+  List<ReasoningOption> reasoningOptions = [ReasoningOption.auto];
+  ReasoningOption reasoning = ReasoningOption.auto;
+  bool reasoningChecked = false;
   String get effectiveKey {
     if (keyInput.text.trim().isNotEmpty) return keyInput.text.trim();
     final saved = widget.controller.config;
@@ -34,7 +39,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
       vendor = c.vendor;
       selected = c.model;
       models = [ModelChoice(c.model, c.model)];
+      if (c.reasoning != null) {
+        reasoning = c.reasoning!;
+        reasoningOptions = [ReasoningOption.auto, reasoning];
+      }
     }
+  }
+
+  void resetReasoning() {
+    reasoningOptions = [ReasoningOption.auto];
+    reasoning = ReasoningOption.auto;
+    reasoningChecked = false;
+  }
+
+  Future<void> checkReasoning() async {
+    if (selected == null || effectiveKey.isEmpty) return;
+    final options = await widget.controller.run(
+      '추론 수준 확인 중',
+      () => widget.controller.provider.probeReasoning(
+        ApiConfig(vendor, selected!, effectiveKey),
+      ),
+    );
+    if (!mounted || options == null) return;
+    setState(() {
+      reasoningOptions = options;
+      reasoning = options.contains(reasoning)
+          ? reasoning
+          : ReasoningOption.auto;
+      reasoningChecked = true;
+    });
   }
 
   @override
@@ -47,6 +80,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     selected = null;
     models = [];
     loaded = false;
+    resetReasoning();
   }
 
   Future<void> loadModels() async {
@@ -73,7 +107,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!loaded || selected == null || effectiveKey.isEmpty) return;
     final ok = await widget.controller.run('API 연결 확인 중', () async {
       await widget.controller.connect(
-        ApiConfig(vendor, selected!, effectiveKey),
+        ApiConfig(
+          vendor,
+          selected!,
+          effectiveKey,
+          reasoning: reasoning == ReasoningOption.auto ? null : reasoning,
+        ),
       );
       return true;
     });
@@ -102,6 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         keyInput.text = config.key;
         models = [];
         loaded = false;
+        resetReasoning();
       });
       await loadModels();
     }
@@ -187,11 +227,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       .toList(),
                   onChanged: locked || !loaded || models.isEmpty
                       ? null
-                      : (v) => setState(() => selected = v),
+                      : (v) => setState(() {
+                          if (v != selected) resetReasoning();
+                          selected = v;
+                        }),
                 ),
                 if (loaded && models.isEmpty) ...[
                   const SizedBox(height: 12),
                   const Text('조회된 모델 없음'),
+                ],
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 220,
+                      child: DropdownButtonFormField<ReasoningOption>(
+                        key: ValueKey(
+                          'reasoning:${reasoning.id}:${reasoningOptions.map((o) => o.id).join(',')}',
+                        ),
+                        initialValue: reasoning,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: '추론 수준'),
+                        items: [
+                          for (final o in reasoningOptions)
+                            DropdownMenuItem(value: o, child: Text(o.label)),
+                        ],
+                        onChanged: locked || reasoningOptions.length < 2
+                            ? null
+                            : (v) => setState(() => reasoning = v!),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          locked || selected == null || effectiveKey.isEmpty
+                          ? null
+                          : checkReasoning,
+                      icon: const Icon(Icons.tune),
+                      label: const Text('추론 수준 확인'),
+                    ),
+                  ],
+                ),
+                if (reasoningChecked && reasoningOptions.length == 1) ...[
+                  const SizedBox(height: 8),
+                  const Text('이 모델은 추론 수준 설정을 받지 않습니다.'),
                 ],
                 const SizedBox(height: 20),
                 Wrap(
@@ -224,7 +305,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (c.config != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text('현재 모델: ${c.config!.model}'),
+                    child: Text(
+                      '현재 모델: ${c.config!.model}\n'
+                      '추론 수준: ${c.config!.reasoning?.label ?? ReasoningOption.auto.label}',
+                    ),
                   ),
                 if (locked) ...[
                   const SizedBox(height: 16),

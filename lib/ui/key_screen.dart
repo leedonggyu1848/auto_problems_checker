@@ -7,7 +7,9 @@ import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/grading_engine.dart';
+import '../data/local_store.dart';
 import '../domain/models.dart';
+import 'crop_dialog.dart';
 import 'json_view.dart';
 import 'widgets.dart';
 
@@ -28,6 +30,9 @@ class KeyScreen extends StatefulWidget {
 class _KeyScreenState extends State<KeyScreen> {
   final name = TextEditingController(), answers = TextEditingController();
   final photos = <Uint8List>[];
+
+  /// The uncut photo behind each cropped one, for undo.
+  final uncropped = Expando<Uint8List>();
 
   /// Extracted reference as editable JSON; null while typing answers
   /// directly as `index,answer` lines.
@@ -69,6 +74,37 @@ class _KeyScreenState extends State<KeyScreen> {
         photosChanged();
       });
     }
+  }
+
+  Future<void> crop(int index, {required bool manual}) async {
+    final photo = photos[index];
+    final cut = await cropToPaper(
+      context,
+      widget.controller,
+      source: photo,
+      preview: photo,
+      manual: manual,
+    );
+    if (cut == null || !mounted) return;
+    final prepared = await widget.controller.run(
+      '사진 준비 중',
+      () => prepareImage(cut),
+    );
+    if (prepared == null || !mounted || photos[index] != photo) return;
+    uncropped[prepared] = uncropped[photo] ?? photo;
+    setState(() {
+      photos[index] = prepared;
+      photosChanged();
+    });
+  }
+
+  void undoCrop(int index) {
+    final uncut = uncropped[photos[index]];
+    if (uncut == null) return;
+    setState(() {
+      photos[index] = uncut;
+      photosChanged();
+    });
   }
 
   void removePhoto(int index) => setState(() {
@@ -237,6 +273,12 @@ class _KeyScreenState extends State<KeyScreen> {
                       label: Text('${activePhoto + 1}페이지 삭제'),
                     ),
                   ],
+                ),
+                PaperCropBar(
+                  cropped: uncropped[photos[activePhoto]] != null,
+                  onAuto: () => crop(activePhoto, manual: false),
+                  onManual: () => crop(activePhoto, manual: true),
+                  onUndo: () => undoCrop(activePhoto),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(onPressed: extract, child: const Text('정답 추출')),

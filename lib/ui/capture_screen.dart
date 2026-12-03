@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../app_controller.dart';
 import '../data/local_store.dart';
+import 'crop_dialog.dart';
 import 'grading_list.dart';
 import 'widgets.dart';
 
@@ -35,7 +36,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   /// Pages in send order: original bytes are stored, prepared bytes preview
   /// exactly what is uploaded later.
-  final pages = <({Uint8List original, Uint8List prepared})>[];
+  final pages =
+      <({Uint8List original, Uint8List prepared, Uint8List? uncropped})>[];
   var shown = 0;
 
   @override
@@ -75,7 +77,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
       }
       return [
         for (final original in originals)
-          (original: original, prepared: await prepareImage(original)),
+          (
+            original: original,
+            prepared: await prepareImage(original),
+            uncropped: null,
+          ),
       ];
     });
     if (added != null && added.isNotEmpty && mounted) {
@@ -84,6 +90,45 @@ class _CaptureScreenState extends State<CaptureScreen> {
         pages.addAll(added);
       });
     }
+  }
+
+  /// Cuts the paper out of page [index], keeping the uncut photo for undo.
+  Future<void> crop(int index, {required bool manual}) async {
+    final page = pages[index];
+    final cut = await cropToPaper(
+      context,
+      widget.controller,
+      source: page.original,
+      preview: page.prepared,
+      manual: manual,
+    );
+    if (cut == null || !mounted) return;
+    final prepared = await widget.controller.run(
+      '사진 준비 중',
+      () => prepareImage(cut),
+    );
+    if (prepared == null || !mounted || pages[index] != page) return;
+    setState(
+      () => pages[index] = (
+        original: cut,
+        prepared: prepared,
+        uncropped: page.uncropped ?? page.original,
+      ),
+    );
+  }
+
+  Future<void> undoCrop(int index) async {
+    final page = pages[index], uncut = page.uncropped;
+    if (uncut == null) return;
+    final prepared = await widget.controller.run(
+      '사진 준비 중',
+      () => prepareImage(uncut),
+    );
+    if (prepared == null || !mounted || pages[index] != page) return;
+    setState(
+      () =>
+          pages[index] = (original: uncut, prepared: prepared, uncropped: null),
+    );
   }
 
   void removePage(int index) => setState(() {
@@ -251,6 +296,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
                     tooltip: '이 페이지 삭제',
                   ),
                 ],
+              ),
+              PaperCropBar(
+                cropped: pages[shown].uncropped != null,
+                onAuto: () => crop(shown, manual: false),
+                onManual: () => crop(shown, manual: true),
+                onUndo: () => undoCrop(shown),
               ),
               if (pages.length > 1)
                 SizedBox(

@@ -41,6 +41,7 @@ class AppController extends ChangeNotifier {
   AppController(this.store, {ApiSettings? settings, VlmProvider? provider})
     : settings = settings ?? ApiSettings(),
       provider = provider ?? VlmProvider();
+
   Future<void> initialize() async {
     final state = await store.load();
     keys = (state['keys'] as List? ?? [])
@@ -264,6 +265,32 @@ class AppController extends ChangeNotifier {
     await _replaceSheets(keySheets.where((k) => k.id != id).toList());
   }
 
+  /// Replaces a sheet's photos with edited ones (cropped, reordered,
+  /// added or removed). The old extraction no longer matches the photos, so
+  /// the sheet goes back to waiting for extraction.
+  Future<void> replaceSheetPhotos(String id, List<Uint8List> photos) async {
+    if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
+    final sheet = keySheets.firstWhere((k) => k.id == id);
+    final paths = await store.saveKeyPages(sheet.exam, photos);
+    try {
+      await _replaceSheets([
+        for (final k in keySheets)
+          k.id == id
+              ? KeySheet(
+                  id: k.id,
+                  exam: k.exam,
+                  imagePaths: paths,
+                  savedAt: k.savedAt,
+                )
+              : k,
+      ]);
+    } catch (_) {
+      await store.deletePages(paths);
+      rethrow;
+    }
+    await store.deletePages(sheet.imagePaths);
+  }
+
   /// Deletes a sheet and its photos.
   Future<void> deleteSheet(String id) async {
     final sheet = keySheets.firstWhere((k) => k.id == id);
@@ -388,28 +415,88 @@ class AppController extends ChangeNotifier {
 
   /// Grades every ungraded submission that has a key, one request each, and
   /// returns how many were graded. Failures stay listed with their error.
-  Future<int> gradeAllReady({String? exam}) async {
+  Future<int> gradeAllReady({String? exam}) => gradeSubmissions([
+    for (final s in readySubmissions)
+      if (exam == null || s.exam == exam) s.id,
+  ]);
+
+  /// Grades the given submissions one request each, in list order, graded
+  /// ones again too, and returns how many were graded. Submissions without
+  /// a linked key are refused before anything is sent.
+  Future<int> gradeSubmissions(List<String> ids) async {
     _config;
-    final ready = readySubmissions
-        .where((s) => exam == null || s.exam == exam)
-        .toList();
-    if (ready.isEmpty) {
-      throw const FormatException('채점할 답안이 없습니다.');
+    if (ids.isEmpty) throw const FormatException('채점할 답안이 없습니다.');
+    final targets = [
+      for (final id in ids) submissions.firstWhere((s) => s.id == id),
+    ];
+    if (targets.any((s) => keyFor(s) == null)) {
+      throw const FormatException('답안지가 연결되지 않은 답안이 있습니다.');
     }
     var failed = 0;
-    for (var i = 0; i < ready.length; i++) {
-      phase = '채점 전송 중 ${i + 1}/${ready.length}';
+    for (var i = 0; i < targets.length; i++) {
+      phase = '채점 전송 중 ${i + 1}/${targets.length}';
       notifyListeners();
       try {
-        await gradeSubmission(ready[i].id);
+        await gradeSubmission(targets[i].id);
       } catch (_) {
         failed++;
       }
     }
     if (failed > 0) {
-      throw ApiFailure('${ready.length}건 중 $failed건 전송 실패');
+      throw ApiFailure('${targets.length}건 중 $failed건 전송 실패');
     }
-    return ready.length;
+    return targets.length;
+  }
+
+  /// Replaces a submission's photos with edited ones (cropped, reordered,
+  /// added or removed) in the same attempt folder. A graded submission keeps
+  /// its old files because its result still shows them; it needs grading
+  /// again to match the new photos.
+  Future<void> replaceSubmissionPhotos(
+    String submissionId,
+    List<Uint8List> pages,
+  ) async {
+    if (pages.isEmpty) throw const FormatException('답안 사진을 한 장 이상 선택하세요.');
+    final s = submissions.firstWhere((s) => s.id == submissionId);
+    final paths = await store.savePagesBeside(s.imagePaths, pages);
+    try {
+      await _update(
+        s.id,
+        (s) => Submission(
+          id: s.id,
+          exam: s.exam,
+          student: s.student,
+          attempt: s.attempt,
+          imagePaths: paths,
+          savedAt: s.savedAt,
+        ),
+      );
+    } catch (_) {
+      await store.deletePages(paths);
+      rethrow;
+    }
+    if (!isGraded(s)) await store.deletePages(s.imagePaths);
+  }
+
+  /// Deletes the ungraded submissions among [ids] with their photos and
+  /// returns how many were deleted; graded ones stay because their results
+  /// show those photos.
+  Future<int> deleteSubmissions(Iterable<String> ids) async {
+    final chosen = ids.toSet();
+    final doomed = [
+      for (final s in submissions)
+        if (chosen.contains(s.id) && !isGraded(s)) s,
+    ];
+    if (doomed.isEmpty) throw const FormatException('삭제할 수 있는 답안이 없습니다.');
+    final gone = {for (final s in doomed) s.id};
+    await _replaceSubmissions([
+      for (final s in submissions)
+        if (!gone.contains(s.id)) s,
+    ]);
+    for (final s in doomed) {
+      await store.deletePages(s.imagePaths);
+    }
+    return doomed.length;
   }
 
   /// Deletes an ungraded submission and its photos.

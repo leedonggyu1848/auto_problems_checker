@@ -13,10 +13,14 @@ const _red = Color(0xffad5547), _amber = Color(0xff976422);
 class GradingList extends StatefulWidget {
   final AppController controller;
   final VoidCallback onResult, onSettings;
+
+  /// Opens a submission's photos for cropping and other edits.
+  final void Function(Submission) onEdit;
   const GradingList({
     required this.controller,
     required this.onResult,
     required this.onSettings,
+    required this.onEdit,
     super.key,
   });
   @override
@@ -25,6 +29,34 @@ class GradingList extends StatefulWidget {
 
 class _GradingListState extends State<GradingList> {
   var filter = _Filter.all;
+
+  /// Checked submissions, for grading (those with a linked key) or
+  /// deleting (those not graded yet).
+  final selected = <String>{};
+
+  List<Submission> get chosen => [
+    for (final s in widget.controller.submissions)
+      if (selected.contains(s.id)) s,
+  ];
+
+  void select(Iterable<String> ids, bool value) =>
+      setState(() => value ? selected.addAll(ids) : selected.removeAll(ids));
+
+  Future<void> gradeSelected() async {
+    final c = widget.controller;
+    final targets = chosen.where((s) => c.keyFor(s) != null).toList();
+    final photos = targets.fold<int>(0, (n, s) => n + s.imagePaths.length);
+    if (!await confirmSend(photos)) return;
+    final graded = await c.run(
+      '채점 전송 중',
+      () => c.gradeSubmissions([for (final s in targets) s.id]),
+    );
+    if (graded != null && mounted) {
+      setState(() => selected.removeAll(targets.map((s) => s.id)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$graded건 채점 완료')));
+    }
+  }
 
   _Filter statusOf(Submission s) {
     final c = widget.controller;
@@ -72,6 +104,42 @@ class _GradingListState extends State<GradingList> {
     }
   }
 
+  Future<void> deleteSelected() async {
+    final c = widget.controller;
+    final doomed = chosen.where((s) => !c.isGraded(s)).toList();
+    final kept = chosen.length - doomed.length;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('답안 ${doomed.length}건 삭제'),
+        content: Text(
+          '사진 ${doomed.fold<int>(0, (n, s) => n + s.imagePaths.length)}장도 함께 삭제합니다.'
+          '${kept > 0 ? '\n채점된 $kept건은 삭제하지 않습니다.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final deleted = await c.run(
+      '삭제 중',
+      () => c.deleteSubmissions(doomed.map((s) => s.id)),
+    );
+    if (deleted != null && mounted) {
+      setState(() => selected.removeAll(doomed.map((s) => s.id)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$deleted건 삭제됨')));
+    }
+  }
+
   Future<void> delete(Submission s) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -97,6 +165,9 @@ class _GradingListState extends State<GradingList> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    selected.retainWhere((id) => c.submissions.any((s) => s.id == id));
+    final gradable = chosen.where((s) => c.keyFor(s) != null).length;
+    final deletable = chosen.where((s) => !c.isGraded(s)).length;
     final counts = {for (final f in _Filter.values) f: 0};
     for (final s in c.submissions) {
       counts[statusOf(s)] = counts[statusOf(s)]! + 1;
@@ -145,13 +216,32 @@ class _GradingListState extends State<GradingList> {
                   selected: filter == f,
                   onSelected: (_) => setState(() => filter = f),
                 ),
-              FilledButton.icon(
-                onPressed: ready.isNotEmpty && c.config != null
-                    ? () => gradeMany(ready)
-                    : null,
-                icon: const Icon(Icons.send),
-                label: Text('전체 채점 ${ready.length}'),
-              ),
+              if (selected.isEmpty)
+                FilledButton.icon(
+                  onPressed: ready.isNotEmpty && c.config != null
+                      ? () => gradeMany(ready)
+                      : null,
+                  icon: const Icon(Icons.send),
+                  label: Text('전체 채점 ${ready.length}'),
+                )
+              else ...[
+                FilledButton.icon(
+                  onPressed: c.config != null && gradable > 0
+                      ? gradeSelected
+                      : null,
+                  icon: const Icon(Icons.send),
+                  label: Text('선택 채점 $gradable'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: deletable > 0 ? deleteSelected : null,
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text('선택 삭제 $deletable'),
+                ),
+                TextButton(
+                  onPressed: () => setState(selected.clear),
+                  child: const Text('선택 해제'),
+                ),
+              ],
             ],
           ),
         ),
@@ -171,6 +261,9 @@ class _GradingListState extends State<GradingList> {
               onGradeExam: (ready) => gradeMany(ready, exam: exam),
               onGrade: gradeOne,
               onDelete: delete,
+              onEdit: widget.onEdit,
+              selected: selected,
+              onSelect: select,
               onResult: widget.onResult,
               onToggle: () => setState(() {}),
             ),
@@ -184,15 +277,20 @@ class _ExamGroup extends StatelessWidget {
   final String exam;
   final List<Submission> items;
   final void Function(List<Submission>) onGradeExam;
-  final void Function(Submission) onGrade, onDelete;
+  final void Function(Submission) onGrade, onDelete, onEdit;
   final VoidCallback onResult, onToggle;
+  final Set<String> selected;
+  final void Function(Iterable<String> ids, bool value) onSelect;
   const _ExamGroup({
+    required this.selected,
+    required this.onSelect,
     required this.controller,
     required this.exam,
     required this.items,
     required this.onGradeExam,
     required this.onGrade,
     required this.onDelete,
+    required this.onEdit,
     required this.onResult,
     required this.onToggle,
   });
@@ -202,6 +300,8 @@ class _ExamGroup extends StatelessWidget {
     final c = controller, key = c.keyForExam(exam);
     final ready = c.readySubmissions.where((s) => s.exam == exam).toList();
     final collapsed = c.collapsedExams.contains(exam);
+    final selectable = [for (final s in items) s.id];
+    final chosen = selectable.where(selected.contains).length;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -211,6 +311,18 @@ class _ExamGroup extends StatelessWidget {
             runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              Checkbox(
+                tristate: true,
+                value: chosen == 0
+                    ? false
+                    : chosen == selectable.length
+                    ? true
+                    : null,
+                onChanged: selectable.isEmpty
+                    ? null
+                    : (_) => onSelect(selectable, chosen < selectable.length),
+                semanticLabel: '$exam 전체 선택',
+              ),
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () {
@@ -288,7 +400,10 @@ class _ExamGroup extends StatelessWidget {
                 submission: s,
                 onGrade: () => onGrade(s),
                 onDelete: () => onDelete(s),
+                onEdit: () => onEdit(s),
                 onResult: onResult,
+                checked: selected.contains(s.id),
+                onCheck: (v) => onSelect([s.id], v),
               ),
         ],
       ),
@@ -299,12 +414,18 @@ class _ExamGroup extends StatelessWidget {
 class _SubmissionTile extends StatelessWidget {
   final AppController controller;
   final Submission submission;
-  final VoidCallback onGrade, onDelete, onResult;
+  final VoidCallback onGrade, onDelete, onEdit, onResult;
+  final bool checked;
+
+  final ValueChanged<bool> onCheck;
   const _SubmissionTile({
+    required this.checked,
+    required this.onCheck,
     required this.controller,
     required this.submission,
     required this.onGrade,
     required this.onDelete,
+    required this.onEdit,
     required this.onResult,
   });
 
@@ -328,10 +449,21 @@ class _SubmissionTile extends StatelessWidget {
     }
 
     return ListTile(
+      onTap: onEdit,
       contentPadding: EdgeInsets.zero,
-      leading: Tooltip(
-        message: status,
-        child: Icon(icon, color: color),
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Checkbox(
+            value: checked,
+            onChanged: (v) => onCheck(v!),
+            semanticLabel: '${s.student} 선택',
+          ),
+          Tooltip(
+            message: status,
+            child: Icon(icon, color: color),
+          ),
+        ],
       ),
       title: Text('${s.student} · ${s.attempt}회차'),
       subtitle: Text(
@@ -357,12 +489,14 @@ class _SubmissionTile extends StatelessWidget {
                 context: context,
                 builder: (_) => OriginalViewer(s.imagePaths),
               ),
+              'edit' => onEdit(),
               'regrade' => onGrade(),
               'delete' => onDelete(),
               _ => null,
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+              const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
               if (result != null && linked)
                 const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
               if (result == null)

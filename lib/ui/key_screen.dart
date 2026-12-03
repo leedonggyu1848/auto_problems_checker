@@ -35,6 +35,12 @@ class _KeyScreenState extends State<KeyScreen> {
   final uncropped = Expando<Uint8List>();
   int activePhoto = 0;
   bool typedConfirmed = false;
+
+  /// What the photo editor is changing: null for a new answer key, a sheet
+  /// id to replace that sheet's photos, or an answer key whose photos are
+  /// saved as a new sheet of the same exam.
+  ({String? sheetId, String? keyName})? editing;
+  final editorKey = GlobalKey();
   @override
   void initState() {
     super.initState();
@@ -110,6 +116,73 @@ class _KeyScreenState extends State<KeyScreen> {
     return linked == null ? null : '기존 답안지 교체';
   }
 
+  /// Loads saved photos into the editor so they can be cropped, reordered,
+  /// added to or removed like new ones.
+  Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
+    final loaded = await widget.controller.run('사진 불러오는 중', () async {
+      return [for (final p in paths) await File(p).readAsBytes()];
+    });
+    if (loaded == null || !mounted) return;
+    setState(() {
+      editing = (sheetId: sheetId, keyName: sheetId == null ? exam : null);
+      name.text = exam;
+      photos
+        ..clear()
+        ..addAll(loaded);
+      activePhoto = 0;
+    });
+    final target = editorKey.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 250),
+      );
+    }
+  }
+
+  void cancelEdit() => setState(() {
+    editing = null;
+    name.clear();
+    photos.clear();
+    activePhoto = 0;
+  });
+
+  /// Saves the edited photos: over the sheet being edited, or as a new
+  /// sheet when the photos came from a registered answer key.
+  Future<void> saveEdit() async {
+    final c = widget.controller, target = editing!;
+    final sheet = c.keySheets.where((k) => k.id == target.sheetId).firstOrNull;
+    if (sheet?.items != null) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('사진을 바꿀까요?'),
+          content: const Text('추출한 내용과 검수 중인 수정이 지워지고 다시 추출해야 합니다.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('바꾸기'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    final ok = await c.run('정답지 사진 저장 중', () async {
+      if (target.sheetId != null) {
+        await c.replaceSheetPhotos(target.sheetId!, List.of(photos));
+      } else {
+        await c.saveKeySheet(target.keyName!, List.of(photos));
+      }
+      return true;
+    });
+    if (ok == true && mounted) cancelEdit();
+  }
+
   /// Saves the photos for later extraction; no API is called.
   Future<void> savePhotos() async {
     final saved = await widget.controller.run(
@@ -160,15 +233,25 @@ class _KeyScreenState extends State<KeyScreen> {
         const PageHeading('답안지'),
         TwoColumns(
           Panel(
+            key: editorKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('새 답안지', style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  editing == null ? '새 답안지' : '사진 편집 · ${name.text}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (editing?.keyName != null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('등록된 답안지는 그대로 두고, 편집한 사진을 새로 저장합니다.'),
+                  ),
                 const SizedBox(height: 16),
                 ExamNameField(
                   controller: name,
                   names: c.examNames,
-                  helper: keyNameHelper(),
+                  helper: editing == null ? keyNameHelper() : null,
+                  enabled: editing == null,
                 ),
                 const SizedBox(height: 18),
                 Wrap(
@@ -249,58 +332,82 @@ class _KeyScreenState extends State<KeyScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: ready && photos.isNotEmpty ? savePhotos : null,
-                    icon: const Icon(Icons.save_outlined),
-                    label: Text(
-                      photos.isEmpty ? '사진 저장' : '사진 ${photos.length}장 저장',
+                if (editing != null)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: photos.isNotEmpty ? saveEdit : null,
+                          icon: const Icon(Icons.save_outlined),
+                          label: const Text('변경 저장'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      OutlinedButton(
+                        onPressed: cancelEdit,
+                        child: const Text('취소'),
+                      ),
+                    ],
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: ready && photos.isNotEmpty ? savePhotos : null,
+                      icon: const Icon(Icons.save_outlined),
+                      label: Text(
+                        photos.isEmpty ? '사진 저장' : '사진 ${photos.length}장 저장',
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(height: 8),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('텍스트로 직접 입력'),
-                  childrenPadding: const EdgeInsets.only(bottom: 8),
-                  children: [
-                    TextField(
-                      controller: answers,
-                      minLines: 6,
-                      maxLines: 16,
-                      decoration: const InputDecoration(
-                        labelText: '문항 번호,정답',
-                        hintText: '1,apple\n2,necessary\n3,environment',
+                if (editing == null)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('텍스트로 직접 입력'),
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    children: [
+                      TextField(
+                        controller: answers,
+                        minLines: 6,
+                        maxLines: 16,
+                        decoration: const InputDecoration(
+                          labelText: '문항 번호,정답',
+                          hintText: '1,apple\n2,necessary\n3,environment',
+                        ),
+                        onChanged: (_) =>
+                            setState(() => typedConfirmed = false),
                       ),
-                      onChanged: (_) => setState(() => typedConfirmed = false),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: typedConfirmed,
-                      onChanged: (v) => setState(() => typedConfirmed = v!),
-                      title: const Text('정답 확인 완료'),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton(
-                        onPressed:
-                            ready &&
-                                typedConfirmed &&
-                                answers.text.trim().isNotEmpty
-                            ? saveTyped
-                            : null,
-                        child: const Text('저장'),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: typedConfirmed,
+                        onChanged: (v) => setState(() => typedConfirmed = v!),
+                        title: const Text('정답 확인 완료'),
                       ),
-                    ),
-                  ],
-                ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton(
+                          onPressed:
+                              ready &&
+                                  typedConfirmed &&
+                                  answers.text.trim().isNotEmpty
+                              ? saveTyped
+                              : null,
+                          child: const Text('저장'),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
           Column(
             children: [
-              KeySheetList(controller: c),
+              KeySheetList(
+                controller: c,
+                editing: editing?.sheetId,
+                onEdit: (k) => edit(k.exam, k.imagePaths, sheetId: k.id),
+              ),
               Panel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -329,7 +436,7 @@ class _KeyScreenState extends State<KeyScreen> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (k.imagePaths.isNotEmpty)
+                            if (k.imagePaths.isNotEmpty) ...[
                               IconButton(
                                 onPressed: () => showDialog<void>(
                                   context: context,
@@ -338,6 +445,12 @@ class _KeyScreenState extends State<KeyScreen> {
                                 icon: const Icon(Icons.photo_library_outlined),
                                 tooltip: '사진 ${k.imagePaths.length}장 보기',
                               ),
+                              IconButton(
+                                onPressed: () => edit(k.name, k.imagePaths),
+                                icon: const Icon(Icons.edit_outlined),
+                                tooltip: '사진 편집',
+                              ),
+                            ],
                             OutlinedButton(
                               onPressed: () {
                                 c.selectedKeyId = k.id;
@@ -362,7 +475,16 @@ class _KeyScreenState extends State<KeyScreen> {
 /// Saved answer-key photos waiting for extraction or review.
 class KeySheetList extends StatelessWidget {
   final AppController controller;
-  const KeySheetList({required this.controller, super.key});
+
+  /// The sheet whose photos are open in the editor, if any.
+  final String? editing;
+  final void Function(KeySheet) onEdit;
+  const KeySheetList({
+    required this.controller,
+    required this.onEdit,
+    this.editing,
+    super.key,
+  });
 
   Future<bool> confirmSend(BuildContext context, int photos) async =>
       await showDialog<bool>(
@@ -447,6 +569,8 @@ class KeySheetList extends StatelessWidget {
           for (final k in c.keySheets)
             ListTile(
               contentPadding: EdgeInsets.zero,
+              selected: k.id == editing,
+              onTap: () => onEdit(k),
               leading: Icon(
                 k.items != null
                     ? Icons.rate_review_outlined
@@ -494,6 +618,7 @@ class KeySheetList extends StatelessWidget {
                         context: context,
                         builder: (_) => OriginalViewer(k.imagePaths),
                       ),
+                      'edit' => onEdit(k),
                       'again' => extract(context, k),
                       'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
                       _ => null,
@@ -503,6 +628,7 @@ class KeySheetList extends StatelessWidget {
                         value: 'photos',
                         child: Text('사진 보기'),
                       ),
+                      const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
                       if (k.items != null && c.config != null)
                         const PopupMenuItem(
                           value: 'again',

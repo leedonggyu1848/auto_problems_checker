@@ -95,6 +95,23 @@ class LocalStore {
     return (attempt: last + 1, paths: paths);
   }
 
+  /// Writes edited [pages] into the folder of [old] (the same attempt) under
+  /// new names, so files a grading result still points at stay intact.
+  Future<List<String>> savePagesBeside(
+    List<String> old,
+    List<Uint8List> pages,
+  ) async {
+    final dir = old.isEmpty ? root : File(old.first).parent;
+    await dir.create(recursive: true);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    return [
+      for (var i = 0; i < pages.length; i++)
+        (await File(
+          '${dir.path}/p${i + 1}-$stamp.${_extension(pages[i])}',
+        ).writeAsBytes(pages[i], flush: true)).path,
+    ];
+  }
+
   /// Deletes saved pages and their numbered folder once empty.
   Future<void> deletePages(List<String> paths) async {
     for (final path in paths) {

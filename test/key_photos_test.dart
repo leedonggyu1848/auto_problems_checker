@@ -371,4 +371,102 @@ Here is the reference:
     expect(File(photo).existsSync(), isFalse);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'a saved sheet opens in the editor and its photos can be changed',
+    (tester) async {
+      final a = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 20, height: 20)),
+      );
+      final b = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 30, height: 30)),
+      );
+      final provider = PhotoProvider();
+      final c = await openKeys(tester, provider, [a, b]);
+      await tester.enterText(find.byType(TextField).first, 'Day 11');
+      await tester.tap(find.text('사진 추가'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('사진 2장 저장'));
+      await settle(tester, () => c.keySheets.isNotEmpty);
+      final before = c.keySheets.single.imagePaths;
+
+      await tester.tap(find.text('Day 11'));
+      await settle(
+        tester,
+        () => find.text('사진 편집 · Day 11').evaluate().isNotEmpty,
+      );
+      expect(find.text('사진 2장'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).enabled,
+        isFalse,
+      );
+      expect(find.text('자동 자르기'), findsOneWidget);
+      expect(find.text('텍스트로 직접 입력'), findsNothing);
+      await tester.tap(find.text('1페이지 삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('변경 저장'));
+      await settle(tester, () => find.text('새 답안지').evaluate().isNotEmpty);
+      expect(c.error, isNull);
+      expect(provider.calls, isEmpty);
+      final after = c.keySheets.single.imagePaths;
+      expect(after, hasLength(1));
+      expect(after, isNot(before));
+      expect(File(after.single).readAsBytesSync(), b);
+      await settle(tester, () => !File(before.first).existsSync());
+      expect(before.any((p) => File(p).existsSync()), isFalse);
+
+      // With an extraction result, changing photos asks first.
+      await tester.tap(find.text('정답 추출'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('전송'));
+      await settle(
+        tester,
+        () => find.byType(KeyReviewDialog).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 11'));
+      await settle(
+        tester,
+        () => find.text('사진 편집 · Day 11').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('변경 저장'));
+      await tester.pumpAndSettle();
+      expect(find.text('사진을 바꿀까요?'), findsOneWidget);
+      await tester.tap(find.text('취소').last);
+      await tester.pumpAndSettle();
+      expect(c.keySheets.single.items, isNotNull);
+      await tester.tap(find.widgetWithText(OutlinedButton, '취소'));
+      await tester.pumpAndSettle();
+      expect(find.text('새 답안지'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('editing a registered key saves the photos as a new sheet', (
+    tester,
+  ) async {
+    final a = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 20)),
+    );
+    final c = await openKeys(tester, PhotoProvider(), const []);
+    late List<String> keyPhotos;
+    await tester.runAsync(() async {
+      await c.addKey('Day 12', keyItems({1: 'apple'}), photos: [a]);
+      keyPhotos = c.keys.single.imagePaths;
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('사진 편집'));
+    await settle(
+      tester,
+      () => find.text('사진 편집 · Day 12').evaluate().isNotEmpty,
+    );
+    expect(find.text('사진 1장'), findsOneWidget);
+    await tester.tap(find.text('변경 저장'));
+    await settle(tester, () => c.keySheets.isNotEmpty);
+    expect(c.keys.single.imagePaths, keyPhotos);
+    expect(File(keyPhotos.single).existsSync(), isTrue);
+    expect(c.keySheets.single.exam, 'Day 12');
+    expect(c.keySheets.single.imagePaths.single, isNot(keyPhotos.single));
+    expect(find.text('추출 대기 · 사진 1장'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../app_controller.dart';
 import '../data/local_store.dart';
+import '../domain/models.dart';
 import 'crop_dialog.dart';
 import 'grading_list.dart';
 import 'widgets.dart';
@@ -39,6 +40,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
   final pages =
       <({Uint8List original, Uint8List prepared, Uint8List? uncropped})>[];
   var shown = 0;
+
+  /// The saved submission whose photos are open for editing, if any.
+  Submission? editing;
 
   @override
   void initState() {
@@ -142,6 +146,77 @@ class _CaptureScreenState extends State<CaptureScreen> {
     shown = index + offset;
   });
 
+  /// Loads a saved submission's photos into the form so they can be
+  /// cropped, reordered, added to or removed like new ones.
+  Future<void> edit(Submission s) async {
+    final c = widget.controller;
+    final loaded = await c.run('사진 불러오는 중', () async {
+      return [
+        for (final path in s.imagePaths)
+          await () async {
+            final original = await File(path).readAsBytes();
+            return (
+              original: original,
+              prepared: await prepareImage(original),
+              uncropped: null as Uint8List?,
+            );
+          }(),
+      ];
+    });
+    if (loaded == null || !mounted) return;
+    setState(() {
+      c.gradingView = false;
+      editing = s;
+      exam.text = s.exam;
+      student.text = s.student;
+      pages
+        ..clear()
+        ..addAll(loaded);
+      shown = 0;
+    });
+  }
+
+  void cancelEdit() => setState(() {
+    editing = null;
+    pages.clear();
+    shown = 0;
+    student.clear();
+    widget.controller.gradingView = true;
+  });
+
+  /// Saves the edited photos over the submission being edited. A graded
+  /// one keeps its result, which must be graded again to match.
+  Future<void> saveEdit() async {
+    final c = widget.controller, s = editing!;
+    if (c.isGraded(s)) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('사진을 바꿀까요?'),
+          content: const Text('기존 채점 결과는 이전 사진 기준으로 남습니다. 바꾼 뒤 다시 채점하세요.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('바꾸기'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    final ok = await c.run('답안 사진 저장 중', () async {
+      await c.replaceSubmissionPhotos(s.id, [
+        for (final page in pages) page.original,
+      ]);
+      return true;
+    });
+    if (ok == true && mounted) cancelEdit();
+  }
+
   Future<void> save() async {
     final c = widget.controller;
     final saved = await c.run(
@@ -192,7 +267,15 @@ class _CaptureScreenState extends State<CaptureScreen> {
               ),
             ],
             selected: {c.gradingView},
-            onSelectionChanged: (v) => setState(() => c.gradingView = v.first),
+            onSelectionChanged: (v) => setState(() {
+              c.gradingView = v.first;
+              if (editing != null) {
+                editing = null;
+                pages.clear();
+                shown = 0;
+                student.clear();
+              }
+            }),
           ),
         ),
         if (c.gradingView)
@@ -200,6 +283,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             controller: c,
             onResult: widget.onResult,
             onSettings: widget.onSettings,
+            onEdit: edit,
           )
         else
           saveForm(c),
@@ -214,9 +298,17 @@ class _CaptureScreenState extends State<CaptureScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (editing != null) ...[
+              Text(
+                '사진 편집 · ${editing!.student} · ${editing!.attempt}회차',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+            ],
             ExamNameField(
               controller: exam,
               names: c.examNames,
+              enabled: editing == null,
               helper: exam.text.trim().isEmpty
                   ? null
                   : key == null
@@ -226,6 +318,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             const SizedBox(height: 18),
             TextField(
               controller: student,
+              enabled: editing == null,
               decoration: const InputDecoration(labelText: '학생 이름'),
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
@@ -356,10 +449,28 @@ class _CaptureScreenState extends State<CaptureScreen> {
             const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,
-              child: FilledButton(
-                onPressed: pages.isNotEmpty ? save : null,
-                child: Text(pages.length > 1 ? '사진 ${pages.length}장 저장' : '저장'),
-              ),
+              child: editing != null
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: pages.isNotEmpty ? saveEdit : null,
+                            child: const Text('변경 저장'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        OutlinedButton(
+                          onPressed: cancelEdit,
+                          child: const Text('취소'),
+                        ),
+                      ],
+                    )
+                  : FilledButton(
+                      onPressed: pages.isNotEmpty ? save : null,
+                      child: Text(
+                        pages.length > 1 ? '사진 ${pages.length}장 저장' : '저장',
+                      ),
+                    ),
             ),
           ],
         ),

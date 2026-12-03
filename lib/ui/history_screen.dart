@@ -119,12 +119,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    selected.retainWhere((id) => c.results.any((r) => r.id == id));
+    selected.retainWhere(
+      (id) => !c.isGrading(id) && c.results.any((r) => r.id == id),
+    );
+    final pending = c.submissions
+        .where(
+          (s) =>
+              (c.isGrading(s.id) || s.error != null) &&
+              '${s.exam} ${s.student}'.toLowerCase().contains(
+                query.toLowerCase(),
+              ),
+        )
+        .toList();
     final records = c.results
         .where(
-          (r) => '${r.exam} ${r.student}'.toLowerCase().contains(
-            query.toLowerCase(),
-          ),
+          (r) =>
+              !pending.any((s) => s.id == r.id) &&
+              '${r.exam} ${r.student}'.toLowerCase().contains(
+                query.toLowerCase(),
+              ),
         )
         .toList();
     final visibleIds = [for (final r in records) r.id];
@@ -182,7 +195,30 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ],
                   ),
                 ),
-              if (records.isEmpty)
+              for (final s in pending)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    c.isGrading(s.id)
+                        ? Icons.hourglass_top
+                        : Icons.error_outline,
+                  ),
+                  title: Text('${s.student} · ${s.exam}'),
+                  subtitle: Text(
+                    c.isGrading(s.id)
+                        ? '채점 중 · ${s.attempt}회차 · 사진 ${s.imagePaths.length}장'
+                        : '채점 실패 · ${s.error}',
+                  ),
+                  trailing: c.isGrading(s.id)
+                      ? null
+                      : OutlinedButton(
+                          onPressed: c.keyFor(s) == null || c.config == null
+                              ? null
+                              : () => c.requestGrading([s.id]),
+                          child: const Text('다시 채점'),
+                        ),
+                ),
+              if (records.isEmpty && pending.isEmpty)
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),

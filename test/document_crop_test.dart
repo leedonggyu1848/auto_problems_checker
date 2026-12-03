@@ -376,6 +376,17 @@ void main() {
       )!;
       expect(croppedA.width, closeTo(693, 20));
 
+      expect(find.text('자동 자르기 실패'), findsOneWidget);
+      expect(find.text('3페이지 확인'), findsOneWidget);
+      expect(find.text('1페이지 확인'), findsNothing);
+      await tester.tap(find.text('3페이지 확인'));
+      await tester.pumpAndSettle();
+      final failedPhoto =
+          tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
+      expect(identical(failedPhoto.bytes, uncroppable), isTrue);
+      await tester.tap(find.text('1페이지'));
+      await tester.pumpAndSettle();
+
       // Undo all restores all cropped pages before saving.
       await tester.tap(find.text('전체 원래대로'));
       await tester.pumpAndSettle();
@@ -383,6 +394,15 @@ void main() {
       final restoredA =
           tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
       expect(identical(restoredA.bytes, sheetA), isTrue);
+      await tester.tap(find.text('3페이지 확인'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('이전 순서로 이동'));
+      await tester.pumpAndSettle();
+      expect(find.text('2페이지 확인'), findsOneWidget);
+      expect(find.text('3페이지 확인'), findsNothing);
+      await tester.tap(find.text('2페이지 삭제'));
+      await tester.pumpAndSettle();
+      expect(find.text('자동 자르기 실패'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

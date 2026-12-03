@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,6 +14,20 @@ import 'package:wordmark/domain/models.dart';
 
 const gradingJson =
     '{"ok":[1],"wrong":[{"index":2,"verdict":"X","read":"bok","reason":"철자 오류","wrong":["bok"]}]}';
+
+class ControlledGrader extends VlmProvider {
+  final started = Completer<void>();
+  final response = Completer<String>();
+  @override
+  Future<String> readStudent(
+    ApiConfig config,
+    List<Uint8List> pages,
+    Map<String, dynamic> reference,
+  ) {
+    started.complete();
+    return response.future;
+  }
+}
 
 class Adapter implements HttpClientAdapter {
   RequestOptions? request;
@@ -97,6 +112,47 @@ void main() {
   );
   Uint8List jpeg(int size) =>
       Uint8List.fromList(img.encodeJpg(img.Image(width: size, height: size)));
+  test(
+    'background jobs persist progress and failure without blocking new photos',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('background-grading');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = LocalStore(dir);
+      final provider = ControlledGrader();
+      final c = AppController(store, provider: provider)
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+      await c.addKey('Exam', keyItems({1: 'apple'}));
+      final submission = await c.saveSubmission('Exam', 'First', [jpeg(10)]);
+      c.requestGrading([submission.id]);
+      await provider.started.future;
+      expect(c.busy, isFalse);
+      expect((await store.load())['gradingIds'], [submission.id]);
+      final restarted = AppController(store);
+      await restarted.initialize();
+      expect(restarted.isGrading(submission.id), isFalse);
+      expect(restarted.submissions.single.error, contains('중단'));
+      final second = await c.run(
+        'save',
+        () => c.saveSubmission('Exam', 'Second', [jpeg(10)]),
+      );
+      expect(second, isNotNull);
+      expect(c.isGrading(submission.id), isTrue);
+      provider.response.completeError(const ApiFailure('채점 API 실패'));
+      for (var i = 0; i < 100 && c.isGrading(submission.id); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(c.isGrading(submission.id), isFalse);
+      final persisted = await store.load();
+      expect(persisted['gradingIds'], isEmpty);
+      expect(
+        c.submissions.firstWhere((s) => s.id == submission.id).error,
+        '채점 API 실패',
+      );
+      expect(c.readySubmissions.map((s) => s.id), contains(submission.id));
+      expect(c.submissions, hasLength(2));
+    },
+  );
+
   test('saving photos calls no API; grading waits for a linked key', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));

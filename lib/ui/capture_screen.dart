@@ -22,8 +22,10 @@ const maxPages = 10;
 class CaptureScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onResult, onSettings;
+  final VoidCallback? onRequested;
   const CaptureScreen({
     required this.controller,
+    this.onRequested,
     required this.onResult,
     required this.onSettings,
     super.key,
@@ -364,6 +366,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
           GradingList(
             controller: c,
             onResult: widget.onResult,
+            onRequested: widget.onRequested,
             onSettings: widget.onSettings,
             onEdit: edit,
           )

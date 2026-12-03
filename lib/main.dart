@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'data/document_detector.dart';
 import 'data/local_store.dart';
+import 'domain/document_crop.dart';
 import 'ui/app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  paperDetector = OnnxDocumentDetector.instance.detect;
   try {
     final controller = AppController(await LocalStore.open());
     await controller.initialize();

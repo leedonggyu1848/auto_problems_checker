@@ -105,6 +105,99 @@ void main() {
     expect(math.max(out.width, out.height), maxCropSize);
   });
 
+  test('DocAligner input tensor is 256x256 NCHW BGR normalized to 0..1', () {
+    final solid = img.Image(width: 40, height: 20);
+    // R=255, G=128, B=0 -> BGR planes should be 0.0, ~0.502, 1.0.
+    img.fill(solid, color: img.ColorRgb8(255, 128, 0));
+    final tensor = prepareDocAlignerInputImage(solid);
+    const plane = docAlignerInputSize * docAlignerInputSize;
+    expect(tensor.length, 3 * plane);
+    expect(tensor[0], closeTo(0.0, 1e-6), reason: 'B channel first');
+    expect(tensor[plane], closeTo(128 / 255, 1e-5), reason: 'G channel second');
+    expect(tensor[2 * plane], closeTo(1.0, 1e-6), reason: 'R channel third');
+  });
+
+  test(
+    'DocAligner heatmap decoder picks the largest blob centroid per corner',
+    () {
+      const h = 64, w = 64, plane = h * w;
+      final hm = List<double>.filled(4 * plane, 0.0);
+      void paintBlob(int ch, int cx, int cy, int r, double v) {
+        for (var y = cy - r; y <= cy + r; y++) {
+          for (var x = cx - r; x <= cx + r; x++) {
+            if (x >= 0 && x < w && y >= 0 && y < h) {
+              hm[ch * plane + y * w + x] = v;
+            }
+          }
+        }
+      }
+
+      // Valid sheet blobs + a smaller noise speck in channel 0 that must be ignored.
+      paintBlob(0, 12, 10, 2, 0.9);
+      paintBlob(0, 50, 50, 0, 0.95);
+      paintBlob(1, 52, 12, 2, 0.8);
+      paintBlob(2, 50, 54, 2, 0.85);
+      paintBlob(3, 10, 52, 2, 0.75);
+
+      final corners = decodeDocAlignerHeatmap(hm, h, w)!;
+      expect(corners, hasLength(4));
+      expect(corners[0].x, closeTo(12.5 / w, 1e-6));
+      expect(corners[0].y, closeTo(10.5 / h, 1e-6));
+      expect(corners[1].x, closeTo(52.5 / w, 1e-6));
+      expect(corners[2].y, closeTo(54.5 / h, 1e-6));
+      expect(corners[3].x, closeTo(10.5 / w, 1e-6));
+
+      // Missing one corner (below threshold) yields null.
+      final missing = List<double>.from(hm);
+      for (var i = 0; i < plane; i++) {
+        missing[3 * plane + i] = 0.2;
+      }
+      expect(decodeDocAlignerHeatmap(missing, h, w), isNull);
+
+      // Crossed / non-convex corners (swapping TR and BR) yield null.
+      final crossed = List<double>.from(hm);
+      for (var i = 0; i < plane; i++) {
+        final tmp = crossed[plane + i];
+        crossed[plane + i] = crossed[2 * plane + i];
+        crossed[2 * plane + i] = tmp;
+      }
+      expect(decodeDocAlignerHeatmap(crossed, h, w), isNull);
+    },
+  );
+
+  test(
+    'detectPaper uses ML detector when available and falls back otherwise',
+    () async {
+      final bytes = Uint8List.fromList(
+        img.encodeJpg(
+          photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
+        ),
+      );
+      const mlCorners = [
+        (x: 0.15, y: 0.15),
+        (x: 0.85, y: 0.15),
+        (x: 0.85, y: 0.85),
+        (x: 0.15, y: 0.85),
+      ];
+      addTearDown(() => paperDetector = null);
+
+      paperDetector = (_) async => (usedModel: true, corners: mlCorners);
+      expect(await detectPaper(bytes), mlCorners);
+
+      paperDetector = (_) async => (usedModel: true, corners: null);
+      expect(
+        await detectPaper(bytes),
+        isNull,
+        reason: 'authoritative ML null does not fall back to heuristic',
+      );
+
+      paperDetector = (_) async => (usedModel: false, corners: null);
+      final fallback = await detectPaper(bytes);
+      expect(fallback, isNotNull);
+      expect(fallback!.first.x * 1200, closeTo(260, 25));
+    },
+  );
+
   testWidgets('corners can be dragged; a crossed shape cannot be cut', (
     tester,
   ) async {

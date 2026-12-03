@@ -46,6 +46,7 @@ class ApiSettings {
       'provider': c.vendor.name,
       'model': c.model,
       'api_key': c.key,
+      if (c.reasoning != null) 'reasoning': c.reasoning!.toJson(),
     }),
   );
   ApiConfig importText(String text) {
@@ -78,6 +79,14 @@ class ApiSettings {
     if (vendors.isEmpty || model.isEmpty || key.isEmpty) {
       throw const FormatException('provider, model, api_key를 확인하세요.');
     }
-    return ApiConfig(vendors.first, model, key);
+    final reasoning = j['reasoning'];
+    return ApiConfig(
+      vendors.first,
+      model,
+      key,
+      reasoning: reasoning is Map
+          ? ReasoningOption.fromJson(Map<String, dynamic>.from(reasoning))
+          : null,
+    );
   }
 }

@@ -117,7 +117,7 @@ void main() {
           'thoughtsTokenCount': 8190,
         },
       });
-      expect(message, contains('출력 한도(8192토큰)'));
+      expect(message, contains('출력 한도(30000토큰)'));
       expect(message, contains('8190토큰을 생각'));
       expect(lines.first, contains('finish=MAX_TOKENS'));
       expect(lines.first, contains('thinking=8190'));

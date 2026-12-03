@@ -10,7 +10,33 @@ class ApiConfig {
   final Vendor vendor;
   final String model;
   final String key;
-  const ApiConfig(this.vendor, this.model, this.key);
+
+  /// Reasoning setting confirmed for this model; null uses the model default.
+  final ReasoningOption? reasoning;
+  const ApiConfig(this.vendor, this.model, this.key, {this.reasoning});
+}
+
+/// A reasoning level and the request fields that set it, as accepted by a
+/// model in a probe request.
+class ReasoningOption {
+  final String id;
+  final String label;
+
+  /// Fields merged into the request: under `generationConfig` for Gemini,
+  /// at the top level for OpenAI and Claude.
+  final Map<String, dynamic> fields;
+  const ReasoningOption(this.id, this.label, this.fields);
+  static const auto = ReasoningOption('auto', '모델 기본', {});
+  Map<String, dynamic> toJson() => {'id': id, 'label': label, 'fields': fields};
+  factory ReasoningOption.fromJson(Map<String, dynamic> j) => ReasoningOption(
+    j['id'] as String,
+    j['label'] as String,
+    Map<String, dynamic>.from(j['fields'] as Map),
+  );
+  @override
+  bool operator ==(Object other) => other is ReasoningOption && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
 }
 
 class ModelChoice {
@@ -34,7 +60,8 @@ class VlmProvider {
           Dio(
             BaseOptions(
               connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 120),
+              // Long outputs with reasoning can take minutes.
+              receiveTimeout: const Duration(minutes: 10),
               sendTimeout: const Duration(seconds: 60),
             ),
           );
@@ -92,7 +119,7 @@ ${jsonEncode(reference)}
     if (photos.fold<int>(0, (sum, p) => sum + p.length) > maxKeyPhotoBytes) {
       throw const ApiFailure('전송 사진의 합계가 12MB를 넘습니다. 사진 수를 줄이세요.');
     }
-    return _generate(config, keyPrompt, photos, maxOutputTokens: 8192);
+    return _generate(config, keyPrompt, photos);
   }
 
   /// Sends every page in one request so answers split across pages keep
@@ -103,12 +130,7 @@ ${jsonEncode(reference)}
     Map<String, dynamic> reference,
   ) {
     if (pages.isEmpty) throw const ApiFailure('답안 사진을 한 장 이상 선택하세요.');
-    return _generate(
-      config,
-      studentPrompt(reference, pages.length),
-      pages,
-      maxOutputTokens: 8192,
-    );
+    return _generate(config, studentPrompt(reference, pages.length), pages);
   }
 
   Future<List<ModelChoice>> listModels(Vendor vendor, String key) async {
@@ -216,12 +238,16 @@ ${jsonEncode(reference)}
     }
   }
 
-  Future<String> _generate(
+  /// Output token limit for every generation request.
+  static const maxOutputTokens = 30000;
+
+  /// Builds one generation request with [c]'s reasoning fields applied.
+  static (String, Map<String, String>, Map<String, dynamic>) request(
     ApiConfig c,
     String prompt,
-    List<Uint8List> photos, {
-    int maxOutputTokens = 4096,
-  }) async {
+    List<Uint8List> photos,
+  ) {
+    final reasoning = c.reasoning?.fields ?? const {};
     final encodedPhotos = photos.map(base64Encode).toList();
     late String url;
     late Map<String, String> headers;
@@ -244,7 +270,10 @@ ${jsonEncode(reference)}
               ],
             },
           ],
-          'generationConfig': {'maxOutputTokens': maxOutputTokens},
+          'generationConfig': {
+            'maxOutputTokens': maxOutputTokens,
+            ...reasoning,
+          },
         };
       case Vendor.openai:
         url = 'https://api.openai.com/v1/chat/completions';
@@ -252,6 +281,7 @@ ${jsonEncode(reference)}
         body = {
           'model': c.model,
           'max_completion_tokens': maxOutputTokens,
+          ...reasoning,
           'messages': [
             {
               'role': 'user',
@@ -272,6 +302,7 @@ ${jsonEncode(reference)}
         body = {
           'model': c.model,
           'max_tokens': maxOutputTokens,
+          ...reasoning,
           'messages': [
             {
               'role': 'user',
@@ -291,6 +322,133 @@ ${jsonEncode(reference)}
           ],
         };
     }
+    return (url, headers, body);
+  }
+
+  /// Candidate reasoning levels per vendor. Each level lists request
+  /// variants tried in order; the first one the model accepts is kept.
+  static List<(String, String, List<Map<String, dynamic>>)> reasoningCandidates(
+    Vendor vendor,
+  ) => switch (vendor) {
+    Vendor.gemini => [
+      (
+        'off',
+        '끄기',
+        [
+          {
+            'thinkingConfig': {'thinkingBudget': 0},
+          },
+        ],
+      ),
+      for (final (id, label, budget) in [
+        ('low', '낮음', 1024),
+        ('medium', '중간', 8192),
+        ('high', '높음', 24576),
+      ])
+        (
+          id,
+          label,
+          [
+            {
+              'thinkingConfig': {'thinkingLevel': id},
+            },
+            {
+              'thinkingConfig': {'thinkingBudget': budget},
+            },
+          ],
+        ),
+    ],
+    Vendor.openai => [
+      (
+        'off',
+        '끄기',
+        [
+          {'reasoning_effort': 'none'},
+          {'reasoning_effort': 'minimal'},
+        ],
+      ),
+      for (final (id, label) in [
+        ('low', '낮음'),
+        ('medium', '중간'),
+        ('high', '높음'),
+      ])
+        (
+          id,
+          label,
+          [
+            {'reasoning_effort': id},
+          ],
+        ),
+    ],
+    Vendor.claude => [
+      for (final (id, label, budget) in [
+        ('low', '낮음', 2048),
+        ('medium', '중간', 8192),
+        ('high', '높음', 16384),
+      ])
+        (
+          id,
+          label,
+          [
+            {
+              'thinking': {'type': 'enabled', 'budget_tokens': budget},
+            },
+          ],
+        ),
+    ],
+  };
+
+  /// Asks the model which reasoning levels it accepts by sending a tiny
+  /// text request per candidate, all with the full output limit. Levels
+  /// rejected with HTTP 400 are left out; the model default always stays.
+  Future<List<ReasoningOption>> probeReasoning(ApiConfig config) async {
+    Future<bool> accepts(Map<String, dynamic> fields) async {
+      final (url, headers, body) = request(
+        ApiConfig(
+          config.vendor,
+          config.model,
+          config.key,
+          reasoning: ReasoningOption('probe', '', fields),
+        ),
+        'Reply with OK.',
+        const [],
+      );
+      try {
+        await dio.post<dynamic>(
+          url,
+          data: body,
+          options: Options(headers: headers),
+        );
+        return true;
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 400) return false;
+        throw _failure(e);
+      }
+    }
+
+    if (!await accepts(const {})) {
+      throw const ApiFailure(
+        '이 모델이 출력 토큰 $maxOutputTokens 요청을 받지 않습니다. 다른 모델을 고르세요.',
+      );
+    }
+    final options = [ReasoningOption.auto];
+    for (final (id, label, variants) in reasoningCandidates(config.vendor)) {
+      for (final fields in variants) {
+        if (await accepts(fields)) {
+          options.add(ReasoningOption(id, label, fields));
+          break;
+        }
+      }
+    }
+    return options;
+  }
+
+  Future<String> _generate(
+    ApiConfig c,
+    String prompt,
+    List<Uint8List> photos,
+  ) async {
+    final (url, headers, body) = request(c, prompt, photos);
     int? responseStatus;
     try {
       final response = await dio.post<dynamic>(
@@ -391,7 +549,7 @@ ${jsonEncode(reference)}
     }
     if (finish == 'MAX_TOKENS' || finish == 'LENGTH') {
       return '모델이 출력 한도($limit토큰)에 도달해 응답이 잘렸습니다.$thinking '
-          '추론이 적은 모델을 고르거나 사진 수를 줄이세요.';
+          '설정에서 추론 수준을 낮추거나 사진 수를 줄이세요.';
     }
     if (finish == 'RECITATION') {
       return '원문 인용 제한으로 응답이 차단됐습니다 (RECITATION). 사진 속 문장을 그대로 옮기는 부분이 원인일 수 있습니다.';

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
 import '../domain/answer_key_draft.dart';
+import '../domain/document_crop.dart';
 import '../domain/grading_engine.dart';
 import '../data/local_store.dart';
 import '../domain/models.dart';
@@ -92,6 +93,61 @@ class _KeyScreenState extends State<KeyScreen> {
   void undoCrop(int index) {
     final uncut = uncropped[photos[index]];
     if (uncut != null) setState(() => photos[index] = uncut);
+  }
+
+  /// Automatically crops every uncropped key photo, keeping each original in
+  /// [uncropped] so individual or all crops can be undone before saving.
+  Future<void> cropAll() async {
+    final snapshot = List.of(photos);
+    final targets = [
+      for (var i = 0; i < snapshot.length; i++)
+        if (uncropped[snapshot[i]] == null) i,
+    ];
+    if (targets.isEmpty) return;
+    final result = await widget.controller.run('전체 자동 자르기 중', () async {
+      final cropped = <int, Uint8List>{};
+      var failed = 0;
+      for (final i in targets) {
+        final photo = snapshot[i];
+        final corners = await detectPaper(photo);
+        if (corners == null) {
+          failed++;
+          continue;
+        }
+        final cut = await cropPaper(photo, corners);
+        cropped[i] = await prepareImage(cut);
+      }
+      return (cropped: cropped, failed: failed);
+    });
+    if (result == null || !mounted) return;
+    if (result.cropped.isNotEmpty) {
+      setState(() {
+        for (final entry in result.cropped.entries) {
+          final i = entry.key;
+          if (i < photos.length && photos[i] == snapshot[i]) {
+            uncropped[entry.value] = snapshot[i];
+            photos[i] = entry.value;
+          }
+        }
+      });
+    }
+    final ok = result.cropped.length, fail = result.failed;
+    final message = ok == 0
+        ? '자동 인식 실패 · 직접 자르기를 사용하세요'
+        : fail == 0
+        ? '$ok장 자동 자르기 완료'
+        : '$ok장 완료 · $fail장 자동 인식 실패';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void undoAllCrops() {
+    setState(() {
+      for (var i = 0; i < photos.length; i++) {
+        final uncut = uncropped[photos[i]];
+        if (uncut != null) photos[i] = uncut;
+      }
+    });
   }
 
   void removePhoto(int index) => setState(() {
@@ -329,6 +385,16 @@ class _KeyScreenState extends State<KeyScreen> {
                     onAuto: () => crop(activePhoto, manual: false),
                     onManual: () => crop(activePhoto, manual: true),
                     onUndo: () => undoCrop(activePhoto),
+                    onAutoAll:
+                        photos.length > 1 &&
+                            photos.any((p) => uncropped[p] == null)
+                        ? cropAll
+                        : null,
+                    onUndoAll:
+                        photos.length > 1 &&
+                            photos.any((p) => uncropped[p] != null)
+                        ? undoAllCrops
+                        : null,
                   ),
                 ],
                 const SizedBox(height: 16),

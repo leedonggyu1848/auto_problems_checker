@@ -312,6 +312,80 @@ void main() {
     expect(find.text('원래대로'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'batch auto-crop cuts all detectable pages and can be undone before saving',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('wordmark-crop-all');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final sheetA = Uint8List.fromList(
+        img.encodeJpg(
+          photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
+        ),
+      );
+      final sheetB = Uint8List.fromList(
+        img.encodeJpg(
+          photo(const [(200, 120), (980, 140), (940, 800), (220, 780)]),
+        ),
+      );
+      final blankImg = img.Image(width: 600, height: 400);
+      img.fill(blankImg, color: img.ColorRgb8(90, 90, 90));
+      final uncroppable = Uint8List.fromList(img.encodeJpg(blankImg));
+
+      final c = AppController(LocalStore(dir));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, _) => KeyScreen(
+                  controller: c,
+                  onGrade: () {},
+                  photoPicker: _MultiPicker([sheetA, sheetB, uncroppable]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('사진 추가'));
+      await tester.pumpAndSettle();
+      expect(find.text('전체 자동 자르기'), findsOneWidget);
+      expect(find.text('전체 원래대로'), findsNothing);
+
+      await tester.tap(find.text('전체 자동 자르기'));
+      for (var i = 0; i < 300 && find.text('전체 원래대로').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('2장 완료 · 1장 자동 인식 실패'), findsOneWidget);
+      expect(find.text('전체 원래대로'), findsOneWidget);
+      final croppedA = img.decodeImage(
+        (tester.widget<Image>(find.byType(Image).first).image as MemoryImage)
+            .bytes,
+      )!;
+      expect(croppedA.width, closeTo(693, 20));
+
+      // Undo all restores all cropped pages before saving.
+      await tester.tap(find.text('전체 원래대로'));
+      await tester.pumpAndSettle();
+      expect(find.text('전체 원래대로'), findsNothing);
+      final restoredA =
+          tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
+      expect(identical(restoredA.bytes, sheetA), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _Picker extends KeyPhotoPicker {
@@ -319,4 +393,11 @@ class _Picker extends KeyPhotoPicker {
   _Picker(this.photo);
   @override
   Future<List<Uint8List>> pick({bool camera = false}) async => [photo];
+}
+
+class _MultiPicker extends KeyPhotoPicker {
+  final List<Uint8List> photos;
+  _MultiPicker(this.photos);
+  @override
+  Future<List<Uint8List>> pick({bool camera = false}) async => photos;
 }

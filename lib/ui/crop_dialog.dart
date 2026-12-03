@@ -311,11 +311,14 @@ class _OutlinePainter extends CustomPainter {
 class PaperCropBar extends StatelessWidget {
   final bool cropped;
   final VoidCallback onAuto, onManual, onUndo;
+  final VoidCallback? onAutoAll, onUndoAll;
   const PaperCropBar({
     required this.cropped,
     required this.onAuto,
     required this.onManual,
     required this.onUndo,
+    this.onAutoAll,
+    this.onUndoAll,
     super.key,
   });
   @override
@@ -338,6 +341,18 @@ class PaperCropBar extends StatelessWidget {
           onPressed: onUndo,
           icon: const Icon(Icons.undo, size: 18),
           label: const Text('원래대로'),
+        ),
+      if (onAutoAll != null)
+        TextButton.icon(
+          onPressed: onAutoAll,
+          icon: const Icon(Icons.auto_fix_high, size: 18),
+          label: const Text('전체 자동 자르기'),
+        ),
+      if (onUndoAll != null)
+        TextButton.icon(
+          onPressed: onUndoAll,
+          icon: const Icon(Icons.undo, size: 18),
+          label: const Text('전체 원래대로'),
         ),
     ],
   );

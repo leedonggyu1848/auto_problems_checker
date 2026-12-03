@@ -1,0 +1,205 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wordmark/app_controller.dart';
+import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/data/vlm_provider.dart';
+import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/usage_screen.dart';
+
+import 'model_catalog_test.dart' show CatalogAdapter;
+
+Future<List<TokenUsage>> usageOf(
+  Vendor vendor,
+  Map<String, dynamic> reply,
+) async {
+  final seen = <TokenUsage>[];
+  final provider = VlmProvider(
+    Dio()..httpClientAdapter = CatalogAdapter([reply]),
+  )..onUsage = seen.add;
+  try {
+    await provider.readKey(ApiConfig(vendor, 'm', 'k'), [Uint8List(1)]);
+  } on ApiFailure {
+    // Cut or empty replies still report what they used.
+  }
+  return seen;
+}
+
+void main() {
+  test('each provider reports input and billed output tokens', () async {
+    final gemini = await usageOf(Vendor.gemini, {
+      'candidates': [
+        {
+          'content': {
+            'parts': [
+              {'text': '{"items":[]}'},
+            ],
+          },
+          'finishReason': 'STOP',
+        },
+      ],
+      'usageMetadata': {
+        'promptTokenCount': 1200,
+        'candidatesTokenCount': 300,
+        'thoughtsTokenCount': 500,
+      },
+    });
+    expect(gemini.single.input, 1200);
+    expect(gemini.single.output, 800, reason: 'thinking is billed as output');
+    final openai = await usageOf(Vendor.openai, {
+      'choices': [
+        {
+          'message': {'content': 'x'},
+          'finish_reason': 'stop',
+        },
+      ],
+      'usage': {'prompt_tokens': 900, 'completion_tokens': 400},
+    });
+    expect((openai.single.input, openai.single.output), (900, 400));
+    final claude = await usageOf(Vendor.claude, {
+      'content': [
+        {'type': 'text', 'text': 'x'},
+      ],
+      'stop_reason': 'end_turn',
+      'usage': {'input_tokens': 700, 'output_tokens': 50},
+    });
+    expect((claude.single.input, claude.single.output), (700, 50));
+  });
+
+  test('a cut reply still counts; a reply without usage does not', () async {
+    final cut = await usageOf(Vendor.gemini, {
+      'candidates': [
+        {
+          'content': {'role': 'model'},
+          'finishReason': 'MAX_TOKENS',
+        },
+      ],
+      'usageMetadata': {'promptTokenCount': 10, 'thoughtsTokenCount': 30000},
+    });
+    expect((cut.single.input, cut.single.output), (10, 30000));
+    final none = await usageOf(Vendor.claude, {
+      'content': [
+        {'type': 'text', 'text': 'x'},
+      ],
+    });
+    expect(none, isEmpty);
+  });
+
+  test('reasoning probes count their tokens too', () async {
+    final seen = <TokenUsage>[];
+    final reply = {
+      'content': [
+        {'type': 'text', 'text': 'OK'},
+      ],
+      'usage': {'input_tokens': 5, 'output_tokens': 2},
+    };
+    final provider = VlmProvider(
+      Dio()..httpClientAdapter = CatalogAdapter(List.filled(4, reply)),
+    )..onUsage = seen.add;
+    await provider.probeReasoning(const ApiConfig(Vendor.claude, 'm', 'k'));
+    expect(seen, hasLength(4));
+  });
+
+  test('usage adds up per local day and survives a restart', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-usage');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), c = AppController(store);
+    c.recordUsage(const TokenUsage(100, 20), at: DateTime(2026, 12, 3, 23, 59));
+    c.recordUsage(const TokenUsage(50, 5), at: DateTime(2026, 12, 3, 8));
+    c.recordUsage(const TokenUsage(1, 1), at: DateTime(2026, 12, 4, 0, 1));
+    // Many saves at once must not clobber the state file.
+    await Future.wait([
+      for (var i = 0; i < 5; i++)
+        c.saveSubmission('Day', 'S$i', [Uint8List(3)]),
+    ]);
+    expect(c.usage['2026-12-03']!.toJson(), {
+      'input': 150,
+      'output': 25,
+      'requests': 2,
+    });
+    final restarted = AppController(store);
+    await restarted.initialize();
+    expect(restarted.usage['2026-12-04']!.total, 2);
+    expect(restarted.usage['2026-12-03']!.requests, 2);
+    expect(restarted.submissions, hasLength(5));
+    expect(
+      jsonDecode(File('${dir.path}/state.json').readAsStringSync()),
+      isA<Map>(),
+    );
+  });
+
+  test('ranges are zero-filled and numbers are formatted', () {
+    final range = usageRange(
+      {'2026-12-02': const DailyUsage(input: 5, output: 1, requests: 1)},
+      3,
+      today: DateTime(2026, 12, 3, 15),
+    );
+    expect(range.map((d) => dayKey(d.day)), [
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+    ]);
+    expect(range.map((d) => d.usage.total), [0, 6, 0]);
+    expect(groupDigits(1234567), '1,234,567');
+    expect(compact(950), '950');
+    expect(compact(1200), '1.2K');
+    expect(compact(34000), '34K');
+    expect(compact(1500000), '1.5M');
+  });
+
+  testWidgets('usage tab shows totals, a table and a tooltip per day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController(LocalStore(Directory.systemTemp));
+    final today = DateTime.now();
+    c.usage = {
+      dayKey(today): const DailyUsage(input: 12000, output: 3456, requests: 3),
+      dayKey(today.subtract(const Duration(days: 2))): const DailyUsage(
+        input: 1000,
+        output: 500,
+        requests: 1,
+      ),
+      dayKey(today.subtract(const Duration(days: 60))): const DailyUsage(
+        input: 9,
+        output: 1,
+        requests: 1,
+      ),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: UsageScreen(controller: c)),
+        ),
+      ),
+    );
+    expect(find.text('15,456'), findsWidgets, reason: 'today total');
+    expect(find.text('16,956'), findsNWidgets(2), reason: 'last 7 and 30 days');
+    expect(find.text('16,966'), findsOneWidget, reason: 'all time');
+    expect(find.text('요청 5회'), findsOneWidget);
+    expect(find.text(dayKey(today)), findsOneWidget);
+    expect(
+      find.text(dayKey(today.subtract(const Duration(days: 60)))),
+      findsNothing,
+      reason: 'outside the 30-day table',
+    );
+    final chart = tester.getRect(find.byType(UsageChart));
+    await tester.tapAt(Offset(chart.right - 6, chart.center.dy));
+    await tester.pump();
+    expect(find.textContaining('합계 15,456 · 요청 3회'), findsOneWidget);
+    await tester.tap(find.text('90일'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(dayKey(today.subtract(const Duration(days: 60)))),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+}

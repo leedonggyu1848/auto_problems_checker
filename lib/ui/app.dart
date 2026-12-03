@@ -7,6 +7,7 @@ import 'capture_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
 import 'history_screen.dart';
+import 'usage_screen.dart';
 
 class WordmarkApp extends StatelessWidget {
   final AppController controller;
@@ -47,12 +48,13 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int page = 0;
-  static const labels = ['답안지', '채점하기', '채점 결과', '채점 이력', '설정'];
+  static const labels = ['답안지', '채점하기', '채점 결과', '채점 이력', '사용량', '설정'];
   static const icons = [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,
     Icons.check_circle_outline,
     Icons.history,
+    Icons.bar_chart,
     Icons.settings_outlined,
   ];
   void go(int n) => setState(() => page = n);
@@ -72,7 +74,7 @@ class _AppShellState extends State<AppShell> {
         CaptureScreen(
           controller: c,
           onResult: () => go(2),
-          onSettings: () => go(4),
+          onSettings: () => go(5),
         ),
         ResultScreen(
           controller: c,
@@ -82,6 +84,7 @@ class _AppShellState extends State<AppShell> {
           },
         ),
         HistoryScreen(controller: c, onOpen: () => go(2)),
+        UsageScreen(controller: c),
         SettingsScreen(controller: c),
       ];
       return LayoutBuilder(

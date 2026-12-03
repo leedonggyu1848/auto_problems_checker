@@ -54,6 +54,18 @@ class ApiFailure implements Exception {
 
 class VlmProvider {
   final Dio dio;
+
+  /// Told the tokens of every reply that reports them, including failed or
+  /// cut replies, which still cost tokens.
+  void Function(TokenUsage usage)? onUsage;
+
+  void _report(Vendor vendor, Object? data) {
+    if (onUsage == null || data is! Map) return;
+    final reply = readReply(vendor, Map<String, dynamic>.from(data));
+    if (reply.inputTokens == null && reply.billedOutputTokens == null) return;
+    onUsage!(TokenUsage(reply.inputTokens ?? 0, reply.billedOutputTokens ?? 0));
+  }
+
   VlmProvider([Dio? client])
     : dio =
           client ??
@@ -412,11 +424,12 @@ ${jsonEncode(reference)}
         const [],
       );
       try {
-        await dio.post<dynamic>(
+        final response = await dio.post<dynamic>(
           url,
           data: body,
           options: Options(headers: headers),
         );
+        _report(config.vendor, response.data);
         return true;
       } on DioException catch (e) {
         if (e.response?.statusCode == 400) return false;
@@ -456,6 +469,7 @@ ${jsonEncode(reference)}
       );
       responseStatus = response.statusCode;
       final j = Map<String, dynamic>.from(response.data as Map);
+      _report(c.vendor, j);
       final reply = readReply(c.vendor, j);
       final problem = replyProblem(reply, maxOutputTokens);
       if (problem != null) {
@@ -503,8 +517,13 @@ ${jsonEncode(reference)}
           ].join('\n'),
           finish: first?['finishReason'] as String?,
           blocked: map(j['promptFeedback'])?['blockReason'] as String?,
+          inputTokens: number(usage?['promptTokenCount']),
           outputTokens: number(usage?['candidatesTokenCount']),
           thinkingTokens: number(usage?['thoughtsTokenCount']),
+          billedOutputTokens: usage == null
+              ? null
+              : (number(usage['candidatesTokenCount']) ?? 0) +
+                    (number(usage['thoughtsTokenCount']) ?? 0),
         );
       case Vendor.openai:
         final choices = j['choices'] as List? ?? const [];
@@ -515,7 +534,9 @@ ${jsonEncode(reference)}
           text: message?['content'] as String? ?? '',
           finish: first?['finish_reason'] as String?,
           blocked: message?['refusal'] as String?,
+          inputTokens: number(usage?['prompt_tokens']),
           outputTokens: number(usage?['completion_tokens']),
+          billedOutputTokens: number(usage?['completion_tokens']),
           thinkingTokens: number(
             map(usage?['completion_tokens_details'])?['reasoning_tokens'],
           ),
@@ -529,7 +550,9 @@ ${jsonEncode(reference)}
                 p['text'] as String,
           ].join('\n'),
           finish: j['stop_reason'] as String?,
+          inputTokens: number(usage?['input_tokens']),
           outputTokens: number(usage?['output_tokens']),
+          billedOutputTokens: number(usage?['output_tokens']),
         );
     }
   }
@@ -654,12 +677,24 @@ class ModelReply {
 
   /// Why the provider refused the input, when it says so.
   final String? blocked;
-  final int? outputTokens, thinkingTokens;
+  final int? inputTokens, outputTokens, thinkingTokens;
+
+  /// Output tokens as billed: Gemini counts thinking apart from the answer,
+  /// OpenAI and Claude already include it in their output count.
+  final int? billedOutputTokens;
   const ModelReply({
     required this.text,
     this.finish,
     this.blocked,
+    this.inputTokens,
     this.outputTokens,
     this.thinkingTokens,
+    this.billedOutputTokens,
   });
+}
+
+/// Tokens one request used.
+class TokenUsage {
+  final int input, output;
+  const TokenUsage(this.input, this.output);
 }

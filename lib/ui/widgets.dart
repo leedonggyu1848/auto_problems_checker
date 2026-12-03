@@ -40,20 +40,23 @@ class ExamNameField extends StatelessWidget {
   final List<String> names;
   final String label;
   final String? helper;
+  final bool enabled;
   const ExamNameField({
     required this.controller,
     required this.names,
     this.label = '문제 이름',
     this.helper,
+    this.enabled = true,
     super.key,
   });
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
+    enabled: enabled,
     decoration: InputDecoration(
       labelText: label,
       helperText: helper,
-      suffixIcon: names.isEmpty
+      suffixIcon: names.isEmpty || !enabled
           ? null
           : PopupMenuButton<String>(
               icon: const Icon(Icons.arrow_drop_down),

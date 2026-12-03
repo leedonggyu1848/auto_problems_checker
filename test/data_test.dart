@@ -321,6 +321,119 @@ void main() {
     expect(restarted.keySheets, isEmpty);
     expect(File(other.imagePaths.single).existsSync(), isFalse);
   });
+  test(
+    'edited sheet photos replace the old ones and reset extraction',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir), provider: _KeyProvider())
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+      final sheet = await c.saveKeySheet('Day 5', [jpeg(10), jpeg(12)]);
+      await c.extractSheet(sheet.id);
+      expect(c.keySheets.single.items, isNotNull);
+      await c.replaceSheetPhotos(sheet.id, [jpeg(14)]);
+      final edited = c.keySheets.single;
+      expect(edited.id, sheet.id);
+      expect(edited.imagePaths, ['${dir.path}/keys/Day 5/2/p1.jpg']);
+      expect(edited.items, isNull);
+      expect(edited.error, isNull);
+      expect(sheet.imagePaths.any((p) => File(p).existsSync()), isFalse);
+      expect(File(edited.imagePaths.single).existsSync(), isTrue);
+      await expectLater(
+        c.replaceSheetPhotos(sheet.id, const []),
+        throwsFormatException,
+      );
+    },
+  );
+  test('edited submission photos stay in the attempt folder', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final c = AppController(LocalStore(dir));
+    final s = await c.saveSubmission('Day 1', 'Mina', [jpeg(10), jpeg(12)]);
+    await c.replaceSubmissionPhotos(s.id, [jpeg(14)]);
+    final edited = c.submissions.single;
+    expect(edited.attempt, 1);
+    expect(
+      edited.imagePaths.single,
+      startsWith('${dir.path}/answers/Day 1/Mina/1/p1-'),
+    );
+    expect(s.imagePaths.any((p) => File(p).existsSync()), isFalse);
+
+    final graded = await c.saveSubmission('Day 1', 'Jun', [jpeg(10)]);
+    c.results = [
+      GradeResult(
+        id: graded.id,
+        exam: 'Day 1',
+        student: 'Jun',
+        imagePaths: graded.imagePaths,
+        date: DateTime(2026),
+        items: const [],
+      ),
+    ];
+    await c.replaceSubmissionPhotos(graded.id, [jpeg(12), jpeg(14)]);
+    final regraded = c.submissions.firstWhere((x) => x.id == graded.id);
+    expect(regraded.imagePaths, hasLength(2));
+    expect(
+      File(graded.imagePaths.single).existsSync(),
+      isTrue,
+      reason: 'the result still shows the old photo',
+    );
+    expect(c.results.single.imagePaths, graded.imagePaths);
+    expect(c.isGraded(regraded), isTrue);
+  });
+  test('only the chosen submissions are graded, graded ones again', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final adapter = Adapter();
+    final c = AppController(
+      LocalStore(dir),
+      provider: VlmProvider(Dio()..httpClientAdapter = adapter),
+    )..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+    await c.addKey('Day 1', keyItems({1: 'apple', 2: 'book'}));
+    final a = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
+    final b = await c.saveSubmission('Day 1', 'B', [jpeg(10)]);
+    final other = await c.saveSubmission('Day 9', 'C', [jpeg(10)]);
+    expect(await c.gradeSubmissions([a.id]), 1);
+    expect(c.results.map((r) => r.id), [a.id]);
+    expect(c.isGraded(b), isFalse);
+    expect(await c.gradeSubmissions([a.id, b.id]), 2);
+    expect(c.results.map((r) => r.id).toSet(), {a.id, b.id});
+    await expectLater(
+      c.gradeSubmissions([b.id, other.id]),
+      throwsFormatException,
+      reason: 'Day 9 has no key; nothing is sent',
+    );
+    await expectLater(c.gradeSubmissions(const []), throwsFormatException);
+  });
+  test(
+    'bulk delete removes only ungraded submissions and their photos',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir));
+      final a = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
+      final b = await c.saveSubmission('Day 1', 'B', [jpeg(10), jpeg(12)]);
+      final g = await c.saveSubmission('Day 1', 'G', [jpeg(10)]);
+      c.results = [
+        GradeResult(
+          id: g.id,
+          exam: 'Day 1',
+          student: 'G',
+          imagePaths: g.imagePaths,
+          date: DateTime(2026),
+          items: const [],
+        ),
+      ];
+      expect(await c.deleteSubmissions([a.id, b.id, g.id]), 2);
+      expect(c.submissions.map((s) => s.id), [g.id]);
+      expect(
+        [...a.imagePaths, ...b.imagePaths].any((p) => File(p).existsSync()),
+        isFalse,
+      );
+      expect(File(g.imagePaths.single).existsSync(), isTrue);
+      await expectLater(c.deleteSubmissions([g.id]), throwsFormatException);
+    },
+  );
   test('only ungraded submissions can be deleted, with their photos', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));

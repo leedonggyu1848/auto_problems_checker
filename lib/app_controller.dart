@@ -25,6 +25,9 @@ class AppController extends ChangeNotifier {
   /// Answer-key photos saved for extraction, newest first.
   List<KeySheet> keySheets = [];
 
+  /// Tokens used per local day (`yyyy-MM-dd`), across all requests.
+  Map<String, DailyUsage> usage = {};
+
   /// Exam name -> answer key id. An empty id means explicitly unlinked;
   /// an exam without an entry uses the key with the same name.
   Map<String, String> examKeys = {};
@@ -40,7 +43,22 @@ class AppController extends ChangeNotifier {
   String? startupError;
   AppController(this.store, {ApiSettings? settings, VlmProvider? provider})
     : settings = settings ?? ApiSettings(),
-      provider = provider ?? VlmProvider();
+      provider = provider ?? VlmProvider() {
+    this.provider.onUsage = recordUsage;
+  }
+
+  /// Adds one request's tokens to today and saves; a failed save only
+  /// loses the count, never the work that used the tokens.
+  void recordUsage(TokenUsage used, {DateTime? at}) {
+    final day = dayKey(at ?? DateTime.now());
+    usage = {
+      ...usage,
+      day: (usage[day] ?? const DailyUsage()).add(used.input, used.output),
+    };
+    notifyListeners();
+    _save().catchError((_) {});
+  }
+
   Future<void> initialize() async {
     final state = await store.load();
     keys = (state['keys'] as List? ?? [])
@@ -59,6 +77,12 @@ class AppController extends ChangeNotifier {
       for (final j in state['keySheets'] as List? ?? [])
         KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
     ];
+    usage = {
+      for (final e in (state['usage'] as Map? ?? {}).entries)
+        e.key as String: DailyUsage.fromJson(
+          Map<String, dynamic>.from(e.value as Map),
+        ),
+    };
     // Earlier versions linked keys per submission; keep the newest per exam.
     for (final j in rawSubmissions) {
       final keyId = j['keyId'];
@@ -95,13 +119,34 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save() => store.save({
-    'keys': keys.map((k) => k.toJson()).toList(),
-    'results': results.map((r) => r.toJson()).toList(),
-    'submissions': submissions.map((s) => s.toJson()).toList(),
-    'examKeys': examKeys,
-    'keySheets': keySheets.map((k) => k.toJson()).toList(),
-  });
+  /// The save in progress, if any; saves run one at a time so two writes
+  /// of the state file never overlap.
+  Future<void>? _saving;
+
+  /// Writes the current state once no other save is running. Each save
+  /// takes its snapshot when it starts, so it holds every earlier change.
+  Future<void> _save() async {
+    while (_saving != null) {
+      try {
+        await _saving;
+      } catch (_) {}
+    }
+    final run = store.save({
+      'keys': keys.map((k) => k.toJson()).toList(),
+      'results': results.map((r) => r.toJson()).toList(),
+      'submissions': submissions.map((s) => s.toJson()).toList(),
+      'examKeys': examKeys,
+      'keySheets': keySheets.map((k) => k.toJson()).toList(),
+      'usage': usage.map((k, v) => MapEntry(k, v.toJson())),
+    });
+    _saving = run;
+    try {
+      await run;
+    } finally {
+      if (identical(_saving, run)) _saving = null;
+    }
+  }
+
   ApiConfig get _config {
     if (config == null) throw const ApiFailure('설정에서 API를 먼저 연결하세요.');
     return config!;
@@ -264,6 +309,32 @@ class AppController extends ChangeNotifier {
     await _replaceSheets(keySheets.where((k) => k.id != id).toList());
   }
 
+  /// Replaces a sheet's photos with edited ones (cropped, reordered,
+  /// added or removed). The old extraction no longer matches the photos, so
+  /// the sheet goes back to waiting for extraction.
+  Future<void> replaceSheetPhotos(String id, List<Uint8List> photos) async {
+    if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
+    final sheet = keySheets.firstWhere((k) => k.id == id);
+    final paths = await store.saveKeyPages(sheet.exam, photos);
+    try {
+      await _replaceSheets([
+        for (final k in keySheets)
+          k.id == id
+              ? KeySheet(
+                  id: k.id,
+                  exam: k.exam,
+                  imagePaths: paths,
+                  savedAt: k.savedAt,
+                )
+              : k,
+      ]);
+    } catch (_) {
+      await store.deletePages(paths);
+      rethrow;
+    }
+    await store.deletePages(sheet.imagePaths);
+  }
+
   /// Deletes a sheet and its photos.
   Future<void> deleteSheet(String id) async {
     final sheet = keySheets.firstWhere((k) => k.id == id);
@@ -388,28 +459,88 @@ class AppController extends ChangeNotifier {
 
   /// Grades every ungraded submission that has a key, one request each, and
   /// returns how many were graded. Failures stay listed with their error.
-  Future<int> gradeAllReady({String? exam}) async {
+  Future<int> gradeAllReady({String? exam}) => gradeSubmissions([
+    for (final s in readySubmissions)
+      if (exam == null || s.exam == exam) s.id,
+  ]);
+
+  /// Grades the given submissions one request each, in list order, graded
+  /// ones again too, and returns how many were graded. Submissions without
+  /// a linked key are refused before anything is sent.
+  Future<int> gradeSubmissions(List<String> ids) async {
     _config;
-    final ready = readySubmissions
-        .where((s) => exam == null || s.exam == exam)
-        .toList();
-    if (ready.isEmpty) {
-      throw const FormatException('채점할 답안이 없습니다.');
+    if (ids.isEmpty) throw const FormatException('채점할 답안이 없습니다.');
+    final targets = [
+      for (final id in ids) submissions.firstWhere((s) => s.id == id),
+    ];
+    if (targets.any((s) => keyFor(s) == null)) {
+      throw const FormatException('답안지가 연결되지 않은 답안이 있습니다.');
     }
     var failed = 0;
-    for (var i = 0; i < ready.length; i++) {
-      phase = '채점 전송 중 ${i + 1}/${ready.length}';
+    for (var i = 0; i < targets.length; i++) {
+      phase = '채점 전송 중 ${i + 1}/${targets.length}';
       notifyListeners();
       try {
-        await gradeSubmission(ready[i].id);
+        await gradeSubmission(targets[i].id);
       } catch (_) {
         failed++;
       }
     }
     if (failed > 0) {
-      throw ApiFailure('${ready.length}건 중 $failed건 전송 실패');
+      throw ApiFailure('${targets.length}건 중 $failed건 전송 실패');
     }
-    return ready.length;
+    return targets.length;
+  }
+
+  /// Replaces a submission's photos with edited ones (cropped, reordered,
+  /// added or removed) in the same attempt folder. A graded submission keeps
+  /// its old files because its result still shows them; it needs grading
+  /// again to match the new photos.
+  Future<void> replaceSubmissionPhotos(
+    String submissionId,
+    List<Uint8List> pages,
+  ) async {
+    if (pages.isEmpty) throw const FormatException('답안 사진을 한 장 이상 선택하세요.');
+    final s = submissions.firstWhere((s) => s.id == submissionId);
+    final paths = await store.savePagesBeside(s.imagePaths, pages);
+    try {
+      await _update(
+        s.id,
+        (s) => Submission(
+          id: s.id,
+          exam: s.exam,
+          student: s.student,
+          attempt: s.attempt,
+          imagePaths: paths,
+          savedAt: s.savedAt,
+        ),
+      );
+    } catch (_) {
+      await store.deletePages(paths);
+      rethrow;
+    }
+    if (!isGraded(s)) await store.deletePages(s.imagePaths);
+  }
+
+  /// Deletes the ungraded submissions among [ids] with their photos and
+  /// returns how many were deleted; graded ones stay because their results
+  /// show those photos.
+  Future<int> deleteSubmissions(Iterable<String> ids) async {
+    final chosen = ids.toSet();
+    final doomed = [
+      for (final s in submissions)
+        if (chosen.contains(s.id) && !isGraded(s)) s,
+    ];
+    if (doomed.isEmpty) throw const FormatException('삭제할 수 있는 답안이 없습니다.');
+    final gone = {for (final s in doomed) s.id};
+    await _replaceSubmissions([
+      for (final s in submissions)
+        if (!gone.contains(s.id)) s,
+    ]);
+    for (final s in doomed) {
+      await store.deletePages(s.imagePaths);
+    }
+    return doomed.length;
   }
 
   /// Deletes an ungraded submission and its photos.

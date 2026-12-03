@@ -1,13 +1,17 @@
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+
+import 'data_test.dart' show Adapter;
 
 class MemoryStore extends LocalStore {
   MemoryStore(super.root);
@@ -260,6 +264,155 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Day 4');
     await tester.pump();
     expect(find.text('새 문제'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('a saved answer sheet opens in the form and its photos change', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('wordmark-edit');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1300, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController(LocalStore(dir));
+    final page = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 30)),
+    );
+    late List<String> before;
+    await tester.runAsync(() async {
+      final s = await c.saveSubmission('Day 1', '민수', [page, page]);
+      before = s.imagePaths;
+    });
+    c.gradingView = true;
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('민수 · 1회차'));
+    for (var i = 0; i < 200 && find.text('변경 저장').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('사진 편집 · 민수 · 1회차'), findsOneWidget);
+    expect(find.text('1 / 2페이지'), findsOneWidget);
+    expect(find.text('자동 자르기'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).enabled,
+      isFalse,
+    );
+    await tester.tap(find.byTooltip('이 페이지 삭제'));
+    await tester.pump();
+    await tester.tap(find.text('변경 저장'));
+    for (
+      var i = 0;
+      i < 200 && (c.busy || c.submissions.single.imagePaths.length != 1);
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(c.error, isNull);
+    expect(c.submissions.single.imagePaths, hasLength(1));
+    expect(c.gradingView, isTrue);
+    expect(find.text('민수 · 1회차'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    expect(before.any((p) => File(p).existsSync()), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('checked answers are the only ones sent for grading', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('wordmark-pick');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1300, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final adapter = Adapter();
+    final c = AppController(
+      LocalStore(dir),
+      provider: VlmProvider(Dio()..httpClientAdapter = adapter),
+    )..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+    final page = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 30)),
+    );
+    await tester.runAsync(() async {
+      await c.addKey('Day 1', keyItems({1: 'apple'}));
+      for (final n in ['가', '나', '다']) {
+        await c.saveSubmission('Day 1', n, [page]);
+      }
+      await c.saveSubmission('Day 2', '라', [page]);
+    });
+    c.gradingView = true;
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    Checkbox box(String label) => tester.widget<Checkbox>(
+      find.byWidgetPredicate((w) => w is Checkbox && w.semanticLabel == label),
+    );
+    Finder check(String label) => find.byWidgetPredicate(
+      (w) => w is Checkbox && w.semanticLabel == label,
+    );
+    expect(box('라 선택').onChanged, isNotNull, reason: 'any row can be checked');
+    expect(find.text('전체 채점 3'), findsOneWidget);
+
+    await tester.tap(check('Day 1 전체 선택'));
+    await tester.pump();
+    expect(find.text('선택 채점 3'), findsOneWidget);
+    await tester.tap(check('나 선택'));
+    await tester.tap(check('라 선택'));
+    await tester.pump();
+    expect(find.text('선택 채점 2'), findsOneWidget, reason: '라 has no key');
+    expect(find.text('선택 삭제 3'), findsOneWidget);
+    expect(box('Day 1 전체 선택').value, isNull, reason: 'partly chosen');
+
+    Future<void> waitIdle() async {
+      for (var i = 0; i < 300 && c.busy; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        // Dio schedules timers, which only fire when fake time moves.
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('선택 채점 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전송'));
+    await tester.pump();
+    await waitIdle();
+    expect(c.error, isNull);
+    expect({for (final r in c.results) r.student}, {'가', '다'});
+    expect(find.text('선택 채점 0'), findsOneWidget, reason: '라 stays checked');
+    expect(find.text('선택 삭제 1'), findsOneWidget);
+
+    await tester.tap(find.text('선택 삭제 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('답안 1건 삭제'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+    await tester.pump();
+    await waitIdle();
+    expect(c.submissions.map((s) => s.student), isNot(contains('라')));
+
+    await tester.tap(check('가 선택'));
+    await tester.tap(check('나 선택'));
+    await tester.pump();
+    expect(find.text('선택 삭제 1'), findsOneWidget, reason: '가 is graded');
+    await tester.tap(find.text('선택 삭제 1'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('채점된 1건은 삭제하지 않습니다'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+    await tester.pump();
+    await waitIdle();
+    expect(c.submissions.map((s) => s.student).toSet(), {'가', '다'});
     expect(tester.takeException(), isNull);
   });
 }

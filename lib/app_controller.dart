@@ -103,19 +103,25 @@ class AppController extends ChangeNotifier {
 
   Future<String> extractKey(Uint8List image) =>
       provider.readKey(_config, image);
+
+  /// Grades one student from one or more page photos, in page order.
   Future<void> startGrade(
     AnswerKey key,
     String student,
-    Uint8List image,
+    List<Uint8List> pages,
   ) async {
+    if (pages.isEmpty) throw const ApiFailure('답안 사진을 한 장 이상 선택하세요.');
     final c = _config;
     final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final path = await store.saveImage(image, id);
+    final paths = <String>[
+      for (var i = 0; i < pages.length; i++)
+        await store.saveImage(pages[i], pages.length == 1 ? id : '${id}_$i'),
+    ];
     pending = {
       'id': id,
       'key': key.toJson(),
       'student': student,
-      'imagePath': path,
+      'imagePaths': paths,
     };
     await _save();
     await _readPending(c);
@@ -127,17 +133,17 @@ class AppController extends ChangeNotifier {
     final key = AnswerKey.fromJson(
       Map<String, dynamic>.from(job['key'] as Map),
     );
-    final bytes = await File(job['imagePath'] as String).readAsBytes();
-    final csv = await provider.readStudent(
-      c,
-      await prepareImage(bytes),
-      key.answers.keys,
-    );
+    final paths = readImagePaths(job);
+    final pages = <Uint8List>[
+      for (final path in paths)
+        await prepareImage(await File(path).readAsBytes()),
+    ];
+    final csv = await provider.readStudent(c, pages, key.answers.keys);
     final result = GradeResult(
       id: job['id'] as String,
       exam: key.name,
       student: job['student'] as String,
-      imagePath: job['imagePath'] as String,
+      imagePaths: paths,
       date: DateTime.now(),
       items: grade(key, csv),
     );

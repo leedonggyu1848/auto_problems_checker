@@ -67,14 +67,19 @@ void main() {
       expect(
         await api.readStudent(
           ApiConfig(vendor, 'vision', 'secret'),
-          Uint8List.fromList([1, 2]),
+          [
+            Uint8List.fromList([1, 2]),
+            Uint8List.fromList([3, 4]),
+          ],
           [1, 2],
         ),
         '1,apple,H',
       );
       final body = jsonEncode(adapter.request!.data);
       expect(body, contains('1,2'));
-      expect(body, contains('AQI='));
+      expect(body, contains('2 images are consecutive pages'));
+      expect(body.indexOf('AQI='), greaterThan(-1));
+      expect(body.indexOf('AwQ='), greaterThan(body.indexOf('AQI=')));
       expect(body, isNot(contains('secret')));
       expect(body, isNot(contains('expected')));
     }
@@ -92,7 +97,10 @@ void main() {
       () => c.startGrade(
         const AnswerKey('a', 'Exam', {1: 'apple', 2: 'book'}),
         'Student',
-        Uint8List.fromList(img.encodeJpg(img.Image(width: 10, height: 10))),
+        [
+          Uint8List.fromList(img.encodeJpg(img.Image(width: 10, height: 10))),
+          Uint8List.fromList(img.encodeJpg(img.Image(width: 12, height: 12))),
+        ],
       ),
     );
     expect(c.current, isNull);
@@ -110,9 +118,26 @@ void main() {
     expect(restarted.current!.correctCount, 1);
     expect(restarted.current!.items.last.correct, false);
     expect(restarted.pending, isNull);
+    expect(restarted.current!.imagePaths.length, 2);
+    expect(File(restarted.current!.imagePaths.last).existsSync(), isTrue);
+    final retried = jsonEncode(adapter.request!.data);
+    expect(retried, contains('2 images are consecutive pages'));
     final restored = await store.load();
     expect((restored['results'] as List).length, 1);
     expect(restored['pending'], isNull);
+  });
+  test('single-photo results and pending jobs saved earlier still load', () {
+    final legacy = GradeResult.fromJson({
+      'id': 'r',
+      'exam': 'Exam',
+      'student': 'S',
+      'imagePath': '/old.image',
+      'date': '2026-01-01T00:00:00.000',
+      'items': [],
+    });
+    expect(legacy.imagePaths, ['/old.image']);
+    expect(legacy.toJson()['imagePaths'], ['/old.image']);
+    expect(readImagePaths({'imagePath': '/pending.image'}), ['/pending.image']);
   });
   test(
     'settings supports JSON and env without accepting incomplete config',

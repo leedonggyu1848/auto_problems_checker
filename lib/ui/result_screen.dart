@@ -238,9 +238,13 @@ class _ResultScreenState extends State<ResultScreen> {
               OutlinedButton(
                 onPressed: () => showDialog<void>(
                   context: context,
-                  builder: (_) => OriginalViewer(r.imagePath),
+                  builder: (_) => OriginalViewer(r.imagePaths),
                 ),
-                child: const Text('전체 원본 보기'),
+                child: Text(
+                  r.imagePaths.length > 1
+                      ? '전체 원본 보기 (${r.imagePaths.length}장)'
+                      : '전체 원본 보기',
+                ),
               ),
             ],
           ),

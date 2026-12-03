@@ -52,3 +52,10 @@ app.*.map.json
 .env.*
 !.env.example
 api_config.json
+
+# Release signing credentials
+android/key.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

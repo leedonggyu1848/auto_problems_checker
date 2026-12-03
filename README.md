@@ -63,6 +63,24 @@ flutter build macos --debug
 
 PR, main push 또는 수동 실행 시 [Flutter workflow](.github/workflows/flutter.yml)가 Android 검사·테스트·APK 빌드와 macOS 빌드를 수행합니다. Actions 실행의 **Artifacts → wordmark-android-apk**에서 APK를 다운로드하세요. 보관 기간은 14일입니다. APK는 테스트 설치용 debug 키로 서명한 release 빌드입니다. Play Store 배포용 서명은 포함하지 않습니다. CI 실행마다 서명 키가 달라질 수 있어 이전 APK와 서명이 다르면 삭제 후 설치해야 합니다. 삭제하면 로컬 데이터도 삭제됩니다.
 
+### 릴리즈와 서명
+
+`v*` 형식의 Git 태그를 푸시하면 [Release workflow](.github/workflows/release.yml)가 Android APK(`wordmark-<태그>-android.apk`), macOS 앱 압축(`wordmark-<태그>-macos.zip`), 체크섬(`SHA256SUMS.txt`)을 빌드해 GitHub Release를 자동 생성합니다.
+
+```sh
+# 1) pubspec.yaml의 version을 올리고 main에 커밋·푸시
+# 2) 태그 생성 및 푸시
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- **Android 고정 서명**: 저장소의 **Settings → Secrets and variables → Actions**에 아래 4개 시크릿을 등록하면 릴리즈 APK를 고정 키로 서명해 기존 앱 위로 데이터를 유지하며 업데이트할 수 있습니다. 미설정 시 임시 debug 키로 폴백합니다. 로컬 릴리즈 빌드에서는 `android/key.properties`를 사용합니다(`.gitignore`에 포함).
+  - `ANDROID_KEYSTORE_BASE64`: `upload-keystore.jks`를 Base64로 인코딩한 문자열 (`base64 -i upload-keystore.jks | pbcopy`)
+  - `ANDROID_KEYSTORE_PASSWORD`: 키스토어 비밀번호
+  - `ANDROID_KEY_ALIAS`: 키 별칭(예: `upload`)
+  - `ANDROID_KEY_PASSWORD`: 키 비밀번호
+- **macOS 실행**: Apple Developer 인증서·공증(Notarization)이 없는 ad-hoc 서명 빌드이므로, 다른 Mac에서 다운로드 후 처음 실행할 때 보안 경고가 뜨면 `xattr -cr wordmark.app` 실행 후 열어 주세요.
+
 ## 범위와 제한
 
 정답지 사진은 한 시험당 최대 20장, 전처리 후 이미지 합계 12MB까지 한 요청으로 보냅니다. 다른 시험의 정답지는 별도로 등록하세요. 문항 번호는 임의로 재번호하지 않습니다. 같은 번호·같은 정답은 하나로 합치고, 서로 다르면 확인할 때까지 `?`로 남깁니다. 사진을 추가·삭제·재배치하면 기존 확인 상태를 해제하며, 다시 추출하거나 정답 텍스트를 수정·확인한 뒤 저장하세요. 전송 실패 시 현재 화면의 사진을 유지합니다. 저장 전 사진과 텍스트는 임시 화면 상태이므로 등록 도중 앱을 종료하거나 화면을 떠나면 유지되지 않습니다.

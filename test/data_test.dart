@@ -77,6 +77,83 @@ class Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  Uint8List jpeg(int size) =>
+      Uint8List.fromList(img.encodeJpg(img.Image(width: size, height: size)));
+  test('save retains the previous snapshot as backup', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-backup');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir);
+    await store.save({'keys': []});
+    await store.save({'keys': [], 'results': []});
+    expect(jsonDecode(await File('${dir.path}/state.bak').readAsString()), {
+      'keys': [],
+    });
+    expect(await store.load(), {'keys': [], 'results': []});
+  });
+
+  for (final damaged in [
+    '{broken',
+    jsonEncode({
+      'submissions': [42],
+    }),
+  ]) {
+    test(
+      'startup recovers corrupt JSON or malformed records: $damaged',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('wordmark-recover');
+        addTearDown(() => dir.delete(recursive: true));
+        final store = LocalStore(dir);
+        final original = AppController(store);
+        await original.saveSubmission('Exam', 'Student', [jpeg(10)]);
+        final good = await File('${dir.path}/state.json').readAsString();
+        await File('${dir.path}/state.bak').writeAsString(good);
+        await File('${dir.path}/state.json').writeAsString(damaged);
+        final restored = AppController(store);
+        await restored.initialize();
+        expect(restored.submissions.single.student, 'Student');
+        expect(restored.startupError, contains('백업에서 복구'));
+        final corrupt = await dir
+            .list()
+            .where((f) => f.path.contains('state.corrupt-'))
+            .toList();
+        expect(corrupt, hasLength(1));
+        expect(await File(corrupt.single.path).readAsString(), damaged);
+        expect(await File('${dir.path}/state.json').readAsString(), good);
+        await restored.saveSubmission('New', 'Other', [jpeg(12)]);
+        expect(await File('${dir.path}/state.bak').readAsString(), good);
+      },
+    );
+  }
+
+  test('missing primary recovers from the backup', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-missing');
+    addTearDown(() => dir.delete(recursive: true));
+    await File('${dir.path}/state.bak').writeAsString('{"keys":[]}');
+    final controller = AppController(LocalStore(dir));
+    await controller.initialize();
+    expect(controller.startupError, contains('백업에서 복구'));
+    expect(await File('${dir.path}/state.json').readAsString(), '{"keys":[]}');
+  });
+
+  test('failed recovery keeps both damaged snapshots untouched', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-broken');
+    addTearDown(() => dir.delete(recursive: true));
+    final primary = File('${dir.path}/state.json');
+    final backup = File('${dir.path}/state.bak');
+    await primary.writeAsString('{primary');
+    await backup.writeAsString('{backup');
+    await expectLater(
+      AppController(LocalStore(dir)).initialize(),
+      throwsA(anything),
+    );
+    expect(await primary.readAsString(), '{primary');
+    expect(await backup.readAsString(), '{backup');
+    expect(
+      await dir.list().any((f) => f.path.contains('state.corrupt-')),
+      isTrue,
+    );
+  });
+
   test(
     'grading payloads carry the reference and images, never the API key',
     () async {
@@ -110,8 +187,7 @@ void main() {
       }
     },
   );
-  Uint8List jpeg(int size) =>
-      Uint8List.fromList(img.encodeJpg(img.Image(width: size, height: size)));
+
   test(
     'background jobs persist progress and failure without blocking new photos',
     () async {
@@ -475,6 +551,14 @@ void main() {
     );
     expect(c.results.single.imagePaths, graded.imagePaths);
     expect(c.isGraded(regraded), isTrue);
+    await c.replaceSubmissionPhotos(graded.id, [jpeg(16)]);
+    expect(regraded.imagePaths.any((p) => File(p).existsSync()), isFalse);
+    expect(File(graded.imagePaths.single).existsSync(), isTrue);
+    expect(
+      File(c.submissions.firstWhere((s) => s.id == graded.id).imagePaths.single)
+          .existsSync(),
+      isTrue,
+    );
   });
   test('only the chosen submissions are graded, graded ones again', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');

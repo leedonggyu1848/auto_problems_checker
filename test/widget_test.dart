@@ -163,4 +163,47 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'exam name starts with the most recent one and offers earlier names',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wordmark-exams');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(1300, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(MemoryStore(dir));
+      await tester.runAsync(() async {
+        for (final exam in ['Day 1', 'Day 2', 'Day 1', '', 'Day 3']) {
+          await c.saveSubmission(exam, '민수', [
+            Uint8List.fromList([1]),
+          ]);
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+      });
+      c.results = [
+        GradeResult(
+          id: 'old',
+          exam: 'Midterm',
+          student: '민수',
+          imagePaths: const [],
+          date: DateTime(2020),
+          items: const [],
+        ),
+      ];
+      expect(c.examNames, ['Day 3', 'Day 1', 'Day 2', 'Midterm']);
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('답안 저장').first);
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, '문제 이름');
+      expect(tester.widget<TextField>(field).controller!.text, 'Day 3');
+      await tester.tap(find.byTooltip('이전 문제 이름 선택'));
+      await tester.pumpAndSettle();
+      expect(find.text('Midterm'), findsOneWidget);
+      await tester.tap(find.text('Day 2').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'Day 2');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

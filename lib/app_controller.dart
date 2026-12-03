@@ -127,6 +127,16 @@ class AppController extends ChangeNotifier {
   Future<String> extractKey(List<Uint8List> images) =>
       provider.readKey(_config, images);
 
+  /// Exam names typed so far, most recently used first, without duplicates.
+  List<String> get examNames => {
+    for (final s in [
+      ...submissions,
+    ]..sort((a, b) => b.savedAt.compareTo(a.savedAt)))
+      s.exam,
+    for (final r in [...results]..sort((a, b) => b.date.compareTo(a.date)))
+      r.exam,
+  }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
+
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);
   AnswerKey? keyFor(Submission s) =>
       keys.where((k) => k.id == s.keyId).firstOrNull;

@@ -182,6 +182,98 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  group('result corrections', () {
+    Future<AppController> open(WidgetTester tester) async {
+      final dir = Directory.systemTemp.createTempSync('wordmark-corr');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(430, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
+      c.current = GradeResult(
+        id: 'r',
+        exam: 'Exam',
+        student: 'Student',
+        imagePaths: const ['missing.jpg'],
+        date: DateTime(2026),
+        items: const [
+          GradeItem(
+            index: 1,
+            expected: 'apple',
+            read: '',
+            automaticCorrect: true,
+          ),
+          GradeItem(
+            index: 2,
+            expected: 'book',
+            read: 'bok',
+            automaticCorrect: false,
+          ),
+        ],
+      );
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점 결과'));
+      await tester.pumpAndSettle();
+      return c;
+    }
+
+    Future<void> press(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'mark correct wrong, reset to automatic, undo; no save button',
+      (tester) async {
+        final c = await open(tester);
+        expect(find.text('결과 저장'), findsNothing);
+        expect(find.text('정답 1'), findsOneWidget);
+        expect(find.text('1번'), findsNothing);
+        await tester.tap(find.text('정답 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('1번'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText().contains('(정답으로 판정됨)'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('1번'));
+        await tester.pumpAndSettle();
+        await press(tester, '선택 문항을 오답으로');
+        expect(c.current!.items.first.override, false);
+        expect(c.current!.score, 0);
+        expect(find.text('수동 수정'), findsOneWidget);
+        await press(tester, '수정 취소');
+        expect(c.current!.items.first.override, isNull);
+        expect(c.current!.score, 50);
+        await tester.tap(find.text('1번'));
+        await tester.pumpAndSettle();
+        await press(tester, '선택 문항을 오답으로');
+        await tester.tap(find.text('1번'));
+        await tester.pumpAndSettle();
+        await press(tester, '자동 판정으로');
+        expect(c.current!.items.first.override, isNull);
+        expect(c.current!.score, 50);
+        expect(find.text('수동 수정'), findsNothing);
+      },
+    );
+
+    testWidgets('mark wrong item right', (tester) async {
+      final c = await open(tester);
+      await tester.tap(find.text('2번'));
+      await tester.pumpAndSettle();
+      await press(tester, '선택 문항을 정답으로');
+      expect(c.current!.items.last.override, true);
+      expect(c.current!.score, 100);
+      expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
+    });
+  });
   testWidgets(
     'desktop shell supports manual key registration with explicit confirmation',
     (tester) async {

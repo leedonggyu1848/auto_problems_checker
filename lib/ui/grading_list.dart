@@ -30,8 +30,7 @@ class GradingList extends StatefulWidget {
 class _GradingListState extends State<GradingList> {
   var filter = _Filter.all;
 
-  /// Checked submissions, for grading (those with a linked key) or
-  /// deleting (those not graded yet).
+  /// Checked submissions, for grading (those with a linked key) or deleting.
   final selected = <String>{};
 
   List<Submission> get chosen => [
@@ -106,15 +105,21 @@ class _GradingListState extends State<GradingList> {
 
   Future<void> deleteSelected() async {
     final c = widget.controller;
-    final doomed = chosen.where((s) => !c.isGraded(s)).toList();
-    final kept = chosen.length - doomed.length;
+    final doomed = chosen;
+    final ids = {for (final s in doomed) s.id};
+    final graded = doomed.where(c.isGraded).length;
+    final photos = <String>{
+      for (final s in doomed) ...s.imagePaths,
+      for (final r in c.results)
+        if (ids.contains(r.id)) ...r.imagePaths,
+    };
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('답안 ${doomed.length}건 삭제'),
         content: Text(
-          '사진 ${doomed.fold<int>(0, (n, s) => n + s.imagePaths.length)}장도 함께 삭제합니다.'
-          '${kept > 0 ? '\n채점된 $kept건은 삭제하지 않습니다.' : ''}',
+          '사진 ${photos.length}장도 함께 삭제합니다.'
+          '${graded > 0 ? '\n채점 이력 $graded건도 함께 삭제합니다.' : ''}',
         ),
         actions: [
           TextButton(
@@ -141,10 +146,21 @@ class _GradingListState extends State<GradingList> {
   }
 
   Future<void> delete(Submission s) async {
+    final c = widget.controller;
+    final result = c.results.where((r) => r.id == s.id).firstOrNull;
+    final photos = <String>{
+      ...s.imagePaths,
+      if (result != null) ...result.imagePaths,
+    };
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('${s.student} · ${s.attempt}회차 삭제'),
+        content: Text(
+          result != null
+              ? '채점 이력과 사진 ${photos.length}장도 함께 삭제합니다.'
+              : '사진 ${photos.length}장도 함께 삭제합니다.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -158,7 +174,6 @@ class _GradingListState extends State<GradingList> {
       ),
     );
     if (yes != true) return;
-    final c = widget.controller;
     await c.run('삭제 중', () => c.deleteSubmission(s.id));
   }
 
@@ -167,7 +182,7 @@ class _GradingListState extends State<GradingList> {
     final c = widget.controller;
     selected.retainWhere((id) => c.submissions.any((s) => s.id == id));
     final gradable = chosen.where((s) => c.keyFor(s) != null).length;
-    final deletable = chosen.where((s) => !c.isGraded(s)).length;
+    final deletable = chosen.length;
     final counts = {for (final f in _Filter.values) f: 0};
     for (final s in c.submissions) {
       counts[statusOf(s)] = counts[statusOf(s)]! + 1;
@@ -499,8 +514,7 @@ class _SubmissionTile extends StatelessWidget {
               const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
               if (result != null && linked)
                 const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
-              if (result == null)
-                const PopupMenuItem(value: 'delete', child: Text('삭제')),
+              const PopupMenuItem(value: 'delete', child: Text('삭제')),
             ],
           ),
         ],

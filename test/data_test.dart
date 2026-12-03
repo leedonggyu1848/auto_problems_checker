@@ -265,6 +265,44 @@ void main() {
       '${dir.path}/keys/Day 1/2/p1.jpg',
     ]);
   });
+  test('deleting a registered key clears exam links, removes photos, and keeps results', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-del-key');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalStore(dir), c = AppController(store);
+    await c.addKey(
+      'Day 1',
+      keyItems({1: 'apple'}),
+      photos: [jpeg(10), jpeg(12)],
+    );
+    final key = c.keys.single;
+    await c.linkExamKey('Day 2', key.id);
+    c.selectedKeyId = key.id;
+    await c.saveResult(
+      GradeResult(
+        id: 'res-1',
+        exam: 'Day 1',
+        student: '민수',
+        imagePaths: const [],
+        date: DateTime(2026),
+        items: const [],
+      ),
+    );
+
+    await c.deleteKey(key.id);
+    expect(c.keys, isEmpty);
+    expect(c.selectedKeyId, isNull);
+    expect(c.keyForExam('Day 1'), isNull);
+    expect(c.keyForExam('Day 2'), isNull);
+    expect(c.results.map((r) => r.id), ['res-1']);
+    expect(key.imagePaths.any((p) => File(p).existsSync()), isFalse);
+    expect(Directory('${dir.path}/keys/Day 1/1').existsSync(), isFalse);
+
+    final restarted = AppController(store);
+    await restarted.initialize();
+    expect(restarted.keys, isEmpty);
+    expect(restarted.keyForExam('Day 1'), isNull);
+    expect(restarted.results.map((r) => r.id), ['res-1']);
+  });
   test('answer-key photos are saved first and extracted on request', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));

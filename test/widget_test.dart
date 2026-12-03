@@ -264,6 +264,17 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Day 4');
     await tester.pump();
     expect(find.text('새 문제'), findsOneWidget);
+    await tester.tap(find.byTooltip('답안지 삭제'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 3 삭제'), findsOneWidget);
+    expect(find.textContaining('연결된 문제(Day 3)'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(c.keys, isEmpty);
+    expect(find.text('등록한 답안지 없음'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('a saved answer sheet opens in the form and its photos change', (

@@ -150,6 +150,41 @@ class _KeyScreenState extends State<KeyScreen> {
     });
   }
 
+  Future<void> deleteKey(AnswerKey k) async {
+    final c = widget.controller;
+    final linked = c.examsFor(k);
+    final parts = <String>[
+      if (linked.isNotEmpty) '연결된 문제(${linked.join(', ')})의 답안지 연결이 해제됩니다.',
+      if (k.imagePaths.isNotEmpty) '사진 ${k.imagePaths.length}장도 함께 삭제합니다.',
+    ];
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${k.name} 삭제'),
+        content: Text(parts.isEmpty ? '이 답안지를 삭제합니다.' : parts.join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final ok = await c.run('삭제 중', () async {
+      await c.deleteKey(k.id);
+      return true;
+    });
+    if (ok == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('삭제됨')));
+    }
+  }
+
   void removePhoto(int index) => setState(() {
     photos.removeAt(index);
     activePhoto = photos.isEmpty
@@ -523,6 +558,11 @@ class _KeyScreenState extends State<KeyScreen> {
                                 widget.onGrade();
                               },
                               child: const Text('채점'),
+                            ),
+                            IconButton(
+                              onPressed: () => deleteKey(k),
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: '답안지 삭제',
                             ),
                           ],
                         ),

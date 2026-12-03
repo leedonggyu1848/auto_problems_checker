@@ -140,7 +140,7 @@ class _ResultScreenState extends State<ResultScreen> {
     ),
   );
 
-  /// One question in full, question in full, with the student's answer in
+  /// One question in full, with the student's answer in
   /// place and the parts judged wrong in red. Tapping selects it.
   Widget tile(BuildContext context, GradeItem i) {
     final on = selected.contains(i.index);

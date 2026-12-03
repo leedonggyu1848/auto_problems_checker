@@ -47,7 +47,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int page = 0;
-  static const labels = ['답안지', '채점하기', '채점 결과', '채점 이력', '설정'];
+  static const labels = ['답안지', '답안 저장', '채점 결과', '채점 이력', '설정'];
   static const icons = [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,

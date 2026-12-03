@@ -207,6 +207,26 @@ void main() {
       expect((restored['submissions'] as List).length, 1);
     },
   );
+  test(
+    'a registered key links its exam name, creating or replacing the link',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = LocalStore(dir), c = AppController(store);
+      final saved = await c.saveSubmission('Day 1', 'A', [jpeg(10)]);
+      await c.addKey('Other', {1: 'x'});
+      await c.linkExamKey('Day 1', c.keys.single.id);
+      await c.addKey('Day 1', {1: 'apple'});
+      expect(c.keyFor(saved)!.answers, {1: 'apple'});
+      await c.addKey('Day 9', {1: 'new'});
+      expect(c.examNames, contains('Day 9'));
+      expect(c.keyForExam('Day 9')!.answers, {1: 'new'});
+      final restarted = AppController(store);
+      await restarted.initialize();
+      expect(restarted.examNames, containsAll(['Day 1', 'Other', 'Day 9']));
+      expect(restarted.keyForExam('Day 1')!.answers, {1: 'apple'});
+    },
+  );
   test('only ungraded submissions can be deleted, with their photos', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));

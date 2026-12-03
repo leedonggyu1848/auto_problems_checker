@@ -31,6 +31,12 @@ class _KeyScreenState extends State<KeyScreen> {
   bool needsExtraction = false;
   bool confirmed = false;
   @override
+  void initState() {
+    super.initState();
+    name.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
     name.dispose();
     answers.dispose();
@@ -95,10 +101,18 @@ class _KeyScreenState extends State<KeyScreen> {
     }
   }
 
+  String? keyNameHelper() {
+    final exam = name.text.trim();
+    if (exam.isEmpty) return null;
+    if (!widget.controller.examNames.contains(exam)) return '새 문제';
+    final linked = widget.controller.keyForExam(exam);
+    return linked == null ? null : '기존 답안지 교체';
+  }
+
   Future<void> save() async {
     final ok = await widget.controller.run('정답지 저장 중', () async {
       if (name.text.trim().isEmpty) {
-        throw const FormatException('시험지 이름을 입력하세요.');
+        throw const FormatException('문제 이름을 입력하세요.');
       }
       final parsed = parseAnswerKey(answers.text);
       await widget.controller.addKey(name.text.trim(), parsed);
@@ -127,9 +141,10 @@ class _KeyScreenState extends State<KeyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              ExamNameField(
                 controller: name,
-                decoration: const InputDecoration(labelText: '답안지 이름'),
+                names: widget.controller.examNames,
+                helper: keyNameHelper(),
               ),
               const SizedBox(height: 18),
               OutlinedButton.icon(

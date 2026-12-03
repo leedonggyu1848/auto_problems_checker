@@ -129,17 +129,22 @@ class AppController extends ChangeNotifier {
     config = c;
   }
 
+  /// Saves an answer key named after its exam and links that exam to it,
+  /// creating the exam name when it is new.
   Future<void> addKey(String name, Map<int, String> answers) async {
     final key = AnswerKey(
       DateTime.now().microsecondsSinceEpoch.toString(),
       name,
       Map.of(answers),
     );
+    final previousKeys = keys, previousLinks = examKeys;
     keys = [...keys, key];
+    examKeys = {...examKeys, name: key.id};
     try {
       await _save();
     } catch (_) {
-      keys.removeLast();
+      keys = previousKeys;
+      examKeys = previousLinks;
       rethrow;
     }
     notifyListeners();
@@ -156,6 +161,7 @@ class AppController extends ChangeNotifier {
       s.exam,
     for (final r in [...results]..sort((a, b) => b.date.compareTo(a.date)))
       r.exam,
+    ...examKeys.keys,
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);

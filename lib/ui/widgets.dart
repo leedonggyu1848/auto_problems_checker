@@ -7,52 +7,28 @@ const ink = Color(0xff20362d),
     background = Color(0xfff5f6f2);
 
 class PageHeading extends StatelessWidget {
-  final String eyebrow, title, description;
+  final String title;
   final Widget? action;
-  const PageHeading(
-    this.eyebrow,
-    this.title,
-    this.description, {
-    this.action,
-    super.key,
-  });
+  const PageHeading(this.title, {this.action, super.key});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          eyebrow,
-          style: const TextStyle(
-            fontSize: 12,
-            letterSpacing: 2,
-            color: Color(0xff718078),
+    padding: const EdgeInsets.only(bottom: 20),
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 24,
+        runSpacing: 12,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 24,
-          runSpacing: 16,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(description),
-              ],
-            ),
-            ?action,
-          ],
-        ),
-      ],
+          ?action,
+        ],
+      ),
     ),
   );
 }
@@ -118,11 +94,7 @@ class _OriginalViewerState extends State<OriginalViewer> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      count > 1
-                          ? '전체 원본 ${page + 1}/$count · 확대/축소 가능'
-                          : '전체 원본 · 확대/축소 가능',
-                    ),
+                    child: Text(count > 1 ? '${page + 1} / $count' : '원본'),
                   ),
                   if (count > 1) ...[
                     IconButton(

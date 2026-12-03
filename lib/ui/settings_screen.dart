@@ -79,9 +79,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     if (ok == true && mounted) {
       keyInput.clear();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('연결을 확인하고 보안 저장소에 저장했습니다.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('저장됨')));
     }
   }
 
@@ -114,11 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final locked = c.settings.injected;
     return Column(
       children: [
-        const PageHeading(
-          'PREFERENCES',
-          '나의 API로 연결하기',
-          'Provider와 키를 준비하고 목록에서 모델을 선택하세요.',
-        ),
+        const PageHeading('설정'),
         TwoColumns(
           Panel(
             child: Column(
@@ -178,7 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   isExpanded: true,
                   menuMaxHeight: 360,
                   decoration: const InputDecoration(labelText: '모델 선택'),
-                  hint: Text(loaded ? '사용할 모델을 선택하세요' : '먼저 모델 목록을 불러오세요'),
+
                   items: models
                       .map(
                         (m) => DropdownMenuItem(
@@ -194,14 +189,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ? null
                       : (v) => setState(() => selected = v),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  loaded
-                      ? (models.isEmpty
-                            ? '조회된 모델이 없습니다. 키와 모델 접근 권한을 확인하세요.'
-                            : '${models.length}개 모델을 불러왔습니다.')
-                      : '키를 입력하고 목록을 불러오세요. 새 키는 저장 전에 검증합니다.',
-                ),
+                if (loaded && models.isEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('조회된 모델 없음'),
+                ],
                 const SizedBox(height: 20),
                 Wrap(
                   spacing: 12,
@@ -235,16 +226,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text('현재 모델: ${c.config!.model}'),
                   ),
-                const SizedBox(height: 16),
-                Text(
-                  locked
-                      ? '실행 시 주입된 설정 사용 중. 환경 변수 변경 후 다시 실행하세요.'
-                      : 'API 키는 Keychain / Android 보안 저장소에 보관합니다.',
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Provider가 반환한 모델 목록을 표시합니다. 일부 API는 이미지 지원 정보를 제공하지 않으므로 목록 조회만으로 이미지 입력 지원이나 잔여 쿼터를 보장하지 않습니다.',
-                ),
+                if (locked) ...[
+                  const SizedBox(height: 16),
+                  const Text('실행 환경 변수 설정 사용 중'),
+                ],
                 const SizedBox(height: 16),
                 const Text(
                   'JSON: provider, model, api_key\n.env: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY',

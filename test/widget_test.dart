@@ -90,15 +90,13 @@ void main() {
       await tester.enterText(find.byType(TextField).at(1), '1,apple\n2,book');
       expect(
         tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, '확인한 정답지 저장'),
-            )
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '저장'))
             .onPressed,
         isNull,
       );
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
-      await tester.tap(find.text('확인한 정답지 저장'));
+      await tester.tap(find.widgetWithText(FilledButton, '저장'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -109,7 +107,7 @@ void main() {
     },
   );
   testWidgets(
-    'saved answers list shows unlinked, ready and graded states on mobile',
+    'grading list groups answers by exam with one key link per exam',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-saved');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -120,19 +118,19 @@ void main() {
       final c = AppController(MemoryStore(dir));
       c.config = const ApiConfig(Vendor.openai, 'vision', 'secret');
       await tester.runAsync(() async {
-        await c.saveSubmission('Day 1', '민수', [
+        await c.addKey('Day 1', {1: 'apple'});
+        await c.saveSubmission('Day 2', '민수', [
           Uint8List.fromList([1]),
         ]);
-        await c.addKey('Day 1 key', {1: 'apple'});
-        final linked = await c.saveSubmission('Day 1', '지수', [
+        final graded = await c.saveSubmission('Day 1', '지수', [
           Uint8List.fromList([1]),
-        ], keyId: c.keys.single.id);
+        ]);
         c.results = [
           GradeResult(
-            id: linked.id,
+            id: graded.id,
             exam: 'Day 1',
             student: '지수',
-            imagePaths: linked.imagePaths,
+            imagePaths: graded.imagePaths,
             date: DateTime(2026),
             items: const [
               GradeItem(
@@ -146,20 +144,24 @@ void main() {
         ];
         await c.saveSubmission('Day 1', '서연', [
           Uint8List.fromList([1]),
-        ], keyId: c.keys.single.id);
+        ]);
       });
+      c.gradingView = true;
       await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('답안 저장'));
+      await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
-      expect(find.text('저장된 답안 3건'), findsOneWidget);
-      expect(find.text('답안지 미연결'), findsOneWidget);
-      expect(find.text('채점 대기'), findsOneWidget);
-      expect(find.text('채점 완료 · 100점'), findsOneWidget);
-      expect(find.text('연결된 답안 모두 채점 전송 (1건)'), findsOneWidget);
-      expect(find.text('Day 1 / 민수 / 1회차'), findsOneWidget);
-      expect(find.text('결과 보기'), findsOneWidget);
-      expect(find.text('다시 채점'), findsOneWidget);
-      expect(find.text('삭제'), findsNWidgets(2));
+      expect(find.text('Day 1'), findsWidgets);
+      expect(find.text('Day 2'), findsOneWidget);
+      expect(find.text('전체 3'), findsOneWidget);
+      expect(find.text('미연결 1'), findsOneWidget);
+      expect(find.text('전체 채점 1'), findsOneWidget);
+      expect(find.text('서연 · 1회차'), findsOneWidget);
+      expect(find.text('결과'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '채점'), findsOneWidget);
+      await tester.tap(find.text('미연결 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('민수 · 1회차'), findsOneWidget);
+      expect(find.text('서연 · 1회차'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -193,7 +195,7 @@ void main() {
       ];
       expect(c.examNames, ['Day 3', 'Day 1', 'Day 2', 'Midterm']);
       await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('답안 저장').first);
+      await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
       final field = find.widgetWithText(TextField, '문제 이름');
       expect(tester.widget<TextField>(field).controller!.text, 'Day 3');

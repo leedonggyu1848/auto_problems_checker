@@ -69,14 +69,14 @@ class GradeResult {
   final String id;
   final String exam;
   final String student;
-  final String imagePath;
+  final List<String> imagePaths;
   final DateTime date;
   final List<GradeItem> items;
   const GradeResult({
     required this.id,
     required this.exam,
     required this.student,
-    required this.imagePath,
+    required this.imagePaths,
     required this.date,
     required this.items,
   });
@@ -86,7 +86,7 @@ class GradeResult {
     id: id,
     exam: exam,
     student: student,
-    imagePath: imagePath,
+    imagePaths: imagePaths,
     date: date,
     items: value,
   );
@@ -94,7 +94,7 @@ class GradeResult {
     'id': id,
     'exam': exam,
     'student': student,
-    'imagePath': imagePath,
+    'imagePaths': imagePaths,
     'date': date.toIso8601String(),
     'items': items.map((i) => i.toJson()).toList(),
   };
@@ -102,10 +102,19 @@ class GradeResult {
     id: j['id'] as String,
     exam: j['exam'] as String,
     student: j['student'] as String,
-    imagePath: j['imagePath'] as String,
+    imagePaths: readImagePaths(j),
     date: DateTime.parse(j['date'] as String),
     items: (j['items'] as List)
         .map((i) => GradeItem.fromJson(Map<String, dynamic>.from(i as Map)))
         .toList(),
   );
+}
+
+/// Reads page paths, accepting the single-photo `imagePath` field saved by
+/// earlier versions.
+List<String> readImagePaths(Map<String, dynamic> j) {
+  final paths = j['imagePaths'];
+  if (paths is List) return paths.cast<String>().toList();
+  final legacy = j['imagePath'];
+  return legacy is String ? [legacy] : const [];
 }

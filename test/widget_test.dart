@@ -28,7 +28,7 @@ void main() {
         id: 'r',
         exam: 'Exam',
         student: 'Student',
-        imagePath: 'missing.jpg',
+        imagePaths: const ['missing.jpg'],
         date: DateTime(2026),
         items: [
           const GradeItem(

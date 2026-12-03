@@ -95,43 +95,77 @@ class TwoColumns extends StatelessWidget {
   );
 }
 
-class OriginalViewer extends StatelessWidget {
-  final String path;
-  const OriginalViewer(this.path, {super.key});
+class OriginalViewer extends StatefulWidget {
+  final List<String> paths;
+  const OriginalViewer(this.paths, {super.key});
   @override
-  Widget build(BuildContext context) => Dialog(
-    child: SizedBox(
-      width: 1000,
-      height: 700,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                const Expanded(child: Text('전체 원본 · 확대/축소 가능')),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                  tooltip: '닫기',
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: InteractiveViewer(
-              minScale: .5,
-              maxScale: 6,
-              child: Image.file(
-                File(path),
-                fit: BoxFit.contain,
-                errorBuilder: (_, error, stack) =>
-                    const Center(child: Text('원본 사진을 열 수 없습니다.')),
+  State<OriginalViewer> createState() => _OriginalViewerState();
+}
+
+class _OriginalViewerState extends State<OriginalViewer> {
+  var page = 0;
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.paths.length;
+    return Dialog(
+      child: SizedBox(
+        width: 1000,
+        height: 700,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      count > 1
+                          ? '전체 원본 ${page + 1}/$count · 확대/축소 가능'
+                          : '전체 원본 · 확대/축소 가능',
+                    ),
+                  ),
+                  if (count > 1) ...[
+                    IconButton(
+                      onPressed: page == 0
+                          ? null
+                          : () => setState(() => page--),
+                      icon: const Icon(Icons.chevron_left),
+                      tooltip: '이전 페이지',
+                    ),
+                    IconButton(
+                      onPressed: page == count - 1
+                          ? null
+                          : () => setState(() => page++),
+                      icon: const Icon(Icons.chevron_right),
+                      tooltip: '다음 페이지',
+                    ),
+                  ],
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                    tooltip: '닫기',
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: count == 0
+                  ? const Center(child: Text('원본 사진을 열 수 없습니다.'))
+                  : InteractiveViewer(
+                      key: ValueKey(page),
+                      minScale: .5,
+                      maxScale: 6,
+                      child: Image.file(
+                        File(widget.paths[page]),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, error, stack) =>
+                            const Center(child: Text('원본 사진을 열 수 없습니다.')),
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

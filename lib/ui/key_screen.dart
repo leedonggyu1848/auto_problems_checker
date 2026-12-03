@@ -7,6 +7,8 @@ import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/grading_engine.dart';
+import '../domain/models.dart';
+import 'json_view.dart';
 import 'widgets.dart';
 
 class KeyScreen extends StatefulWidget {
@@ -26,7 +28,10 @@ class KeyScreen extends StatefulWidget {
 class _KeyScreenState extends State<KeyScreen> {
   final name = TextEditingController(), answers = TextEditingController();
   final photos = <Uint8List>[];
-  List<String> warnings = [];
+
+  /// Extracted reference as editable JSON; null while typing answers
+  /// directly as `index,answer` lines.
+  JsonEditingController? reference;
   int activePhoto = 0;
   bool needsExtraction = false;
   bool confirmed = false;
@@ -40,13 +45,13 @@ class _KeyScreenState extends State<KeyScreen> {
   void dispose() {
     name.dispose();
     answers.dispose();
+    reference?.dispose();
     super.dispose();
   }
 
   void photosChanged() {
     confirmed = false;
-    warnings = [];
-    needsExtraction = answers.text.trim().isNotEmpty;
+    needsExtraction = reference != null || answers.text.trim().isNotEmpty;
   }
 
   Future<void> pick([bool camera = false]) async {
@@ -89,12 +94,12 @@ class _KeyScreenState extends State<KeyScreen> {
     });
     final draft = await widget.controller.run('정답 추출 중', () async {
       final text = await widget.controller.extractKey(List.of(photos));
-      return parseKeyPhotos(text, photos.length);
+      return parseKeyReference(text);
     });
     if (draft != null && mounted) {
       setState(() {
-        answers.text = draft.csv;
-        warnings = draft.warnings;
+        reference?.dispose();
+        reference = JsonEditingController(text: referenceJson(draft.items));
         confirmed = false;
         needsExtraction = false;
       });
@@ -114,10 +119,11 @@ class _KeyScreenState extends State<KeyScreen> {
       if (name.text.trim().isEmpty) {
         throw const FormatException('문제 이름을 입력하세요.');
       }
-      final parsed = parseAnswerKey(answers.text);
       await widget.controller.addKey(
         name.text.trim(),
-        parsed,
+        reference == null
+            ? keyItems(parseAnswerKey(answers.text))
+            : parseReferenceJson(reference!.text),
         photos: List.of(photos),
       );
       return true;
@@ -127,12 +133,29 @@ class _KeyScreenState extends State<KeyScreen> {
         name.clear();
         answers.clear();
         photos.clear();
+        reference?.dispose();
+        reference = null;
         activePhoto = 0;
-        warnings = [];
         needsExtraction = false;
         confirmed = false;
       });
     }
+  }
+
+  /// The edited reference, or why it cannot be read.
+  ({List<KeyItem> items, String? error}) get edited {
+    try {
+      return (items: parseReferenceJson(reference!.text), error: null);
+    } on FormatException catch (e) {
+      return (items: const <KeyItem>[], error: e.message);
+    }
+  }
+
+  /// Unresolved items, counting an unreadable reference as one.
+  int get pendingReview {
+    if (reference == null) return 0;
+    final e = edited;
+    return e.error != null ? 1 : e.items.where((i) => i.needsReview).length;
   }
 
   @override
@@ -223,49 +246,40 @@ class _KeyScreenState extends State<KeyScreen> {
                   padding: EdgeInsets.only(top: 12),
                   child: Text('사진이 바뀌었습니다. 다시 추출하세요.'),
                 ),
-              if (warnings.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '확인 필요',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      for (final warning in warnings)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(warning),
-                        ),
-                    ],
-                  ),
-                ),
               const SizedBox(height: 20),
-              TextField(
-                controller: answers,
-                minLines: 7,
-                maxLines: 16,
-                decoration: const InputDecoration(
-                  labelText: '문항 번호,정답',
-                  hintText: '1,apple\n2,necessary\n3,environment',
+              if (reference == null)
+                TextField(
+                  controller: answers,
+                  minLines: 7,
+                  maxLines: 16,
+                  decoration: const InputDecoration(
+                    labelText: '문항 번호,정답',
+                    hintText: '1,apple\n2,necessary\n3,environment',
+                  ),
+                  onChanged: (_) => setState(() {
+                    confirmed = false;
+                    needsExtraction = false;
+                  }),
+                )
+              else
+                ReferenceEditor(
+                  controller: reference!,
+                  result: edited,
+                  onChanged: () => setState(() => confirmed = false),
                 ),
-                onChanged: (_) => setState(() {
-                  confirmed = false;
-                  needsExtraction = false;
-                }),
-              ),
               const SizedBox(height: 12),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: confirmed,
-                onChanged: needsExtraction
+                onChanged: needsExtraction || pendingReview > 0
                     ? null
                     : (v) => setState(() => confirmed = v!),
                 title: const Text('정답 확인 완료'),
               ),
               FilledButton(
-                onPressed: confirmed && !needsExtraction ? save : null,
+                onPressed: confirmed && !needsExtraction && pendingReview == 0
+                    ? save
+                    : null,
                 child: const Text('저장'),
               ),
             ],
@@ -288,7 +302,7 @@ class _KeyScreenState extends State<KeyScreen> {
                   title: Text(k.name),
                   subtitle: Text(
                     [
-                      '${k.answers.length}문항',
+                      '${k.items.length}문항',
                       if (widget.controller.examsFor(k).isNotEmpty)
                         '연결: ${widget.controller.examsFor(k).join(', ')}',
                     ].join(' · '),
@@ -321,4 +335,122 @@ class _KeyScreenState extends State<KeyScreen> {
       ),
     ],
   );
+}
+
+const _amber = Color(0xff976422);
+
+/// Review of an extracted reference: unresolved (`_`) items are listed
+/// first with the reason, and the person fixes them in the JSON below.
+class ReferenceEditor extends StatelessWidget {
+  final JsonEditingController controller;
+  final ({List<KeyItem> items, String? error}) result;
+  final VoidCallback onChanged;
+  const ReferenceEditor({
+    required this.controller,
+    required this.result,
+    required this.onChanged,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final review = result.items.where((i) => i.needsReview).toList();
+    final title = Theme.of(context).textTheme.titleMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (review.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xfffdf6ea),
+              border: Border.all(color: const Color(0xffe8cfa4)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: _amber),
+                    const SizedBox(width: 8),
+                    Text('확인 필요 ${review.length}', style: title),
+                  ],
+                ),
+                for (final item in review)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${item.index}번  ',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          TextSpan(
+                            text: item.review ?? '정답을 입력하세요.',
+                            style: const TextStyle(color: _amber),
+                          ),
+                          if (item.context.isNotEmpty)
+                            TextSpan(
+                              text: '\n${item.context}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.black54,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        Row(
+          children: [
+            Expanded(child: Text('채점 기준 JSON', style: title)),
+            TextButton.icon(
+              onPressed: () {
+                final pretty = prettyJson(controller.text);
+                if (pretty != null && pretty != controller.text) {
+                  controller.text = pretty;
+                  onChanged();
+                }
+              },
+              icon: const Icon(Icons.format_align_left, size: 18),
+              label: const Text('정렬'),
+            ),
+            TextButton.icon(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => JsonViewDialog(controller.text),
+              ),
+              icon: const Icon(Icons.open_in_full, size: 18),
+              label: const Text('크게 보기'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          minLines: 10,
+          maxLines: 24,
+          style: jsonTextStyle,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            fillColor: const Color(0xfff7f8f5),
+            errorText: result.error,
+            errorMaxLines: 3,
+            helperText: result.error == null && review.isNotEmpty
+                ? '"_"를 정답으로 바꾸세요.'
+                : null,
+          ),
+          onChanged: (_) => onChanged(),
+        ),
+      ],
+    );
+  }
 }

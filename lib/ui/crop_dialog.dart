@@ -1,0 +1,332 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../app_controller.dart';
+import '../domain/document_crop.dart';
+import 'widgets.dart';
+
+/// Cuts the paper out of [source]. Automatic mode crops right away when a
+/// sheet is found in [preview]; otherwise, or in manual mode, the corner
+/// editor opens (starting from the detected corners when there are any).
+/// Returns the cropped JPEG, or null when nothing was cut.
+Future<Uint8List?> cropToPaper(
+  BuildContext context,
+  AppController controller, {
+  required Uint8List source,
+  required Uint8List preview,
+  required bool manual,
+}) async {
+  final found = await controller.run(
+    '종이 영역 찾는 중',
+    () async => (corners: await detectPaper(preview)),
+  );
+  if (found == null || !context.mounted) return null;
+  var corners = found.corners;
+  if (manual || corners == null) {
+    corners = await showCropDialog(context, preview, initial: corners);
+    if (corners == null) return null;
+  }
+  final cut = corners;
+  return controller.run('종이 영역 자르는 중', () => cropPaper(source, cut));
+}
+
+/// Opens the four-corner editor over [preview] (an upright photo). Starts
+/// from [initial], or from inset corners when automatic detection found no
+/// paper. Returns the corners to cut, or null when cancelled.
+Future<PaperCorners?> showCropDialog(
+  BuildContext context,
+  Uint8List preview, {
+  PaperCorners? initial,
+}) async {
+  final image = await decodeImageFromList(preview);
+  if (!context.mounted) return null;
+  return showDialog<PaperCorners>(
+    context: context,
+    builder: (_) =>
+        CropDialog(image: image, preview: preview, initial: initial),
+  );
+}
+
+class CropDialog extends StatefulWidget {
+  final ui.Image image;
+  final Uint8List preview;
+  final PaperCorners? initial;
+  const CropDialog({
+    required this.image,
+    required this.preview,
+    this.initial,
+    super.key,
+  });
+  @override
+  State<CropDialog> createState() => _CropDialogState();
+}
+
+class _CropDialogState extends State<CropDialog> {
+  late PaperCorners corners = List.of(widget.initial ?? defaultCorners);
+  late String? status = widget.initial == null
+      ? '자동 인식 실패 · 네 모서리를 직접 맞추세요'
+      : null;
+  bool detecting = false;
+
+  Future<void> detect() async {
+    setState(() => detecting = true);
+    final found = await detectPaper(widget.preview);
+    if (!mounted) return;
+    setState(() {
+      detecting = false;
+      if (found != null) corners = List.of(found);
+      status = found == null ? '종이를 찾지 못했습니다' : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = isConvexQuad(corners);
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: 900,
+        height: 760,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '종이 영역',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                    tooltip: '닫기',
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Container(
+                color: const Color(0xff2b302d),
+                padding: const EdgeInsets.all(20),
+                child: CornerEditor(
+                  image: widget.image,
+                  corners: corners,
+                  onChanged: (c) => setState(() {
+                    corners = c;
+                    status = null;
+                  }),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (status != null || !valid)
+                    Text(
+                      !valid ? '네 점이 사각형이 되도록 맞추세요' : status!,
+                      style: const TextStyle(color: Color(0xffad5547)),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: detecting ? null : detect,
+                    icon: const Icon(Icons.auto_fix_high),
+                    label: const Text('자동 인식'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      corners = List.of(defaultCorners);
+                      status = null;
+                    }),
+                    child: const Text('초기화'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: valid
+                        ? () => Navigator.pop(context, corners)
+                        : null,
+                    icon: const Icon(Icons.crop),
+                    label: const Text('자르기'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Whether TL, TR, BR, BL form a convex quadrilateral in that order.
+bool isConvexQuad(PaperCorners c) {
+  for (var i = 0; i < 4; i++) {
+    final a = c[i], b = c[(i + 1) % 4], d = c[(i + 2) % 4];
+    final cross = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
+    if (cross <= 0) return false;
+  }
+  return true;
+}
+
+/// The photo with four draggable corner handles and the outline between
+/// them; corners are normalized to the image.
+class CornerEditor extends StatelessWidget {
+  final ui.Image image;
+  final PaperCorners corners;
+  final ValueChanged<PaperCorners> onChanged;
+  const CornerEditor({
+    required this.image,
+    required this.corners,
+    required this.onChanged,
+    super.key,
+  });
+
+  static const _labels = ['왼쪽 위', '오른쪽 위', '오른쪽 아래', '왼쪽 아래'];
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final fitted = applyBoxFit(
+        BoxFit.contain,
+        Size(image.width.toDouble(), image.height.toDouble()),
+        box.biggest,
+      ).destination;
+      final rect = Alignment.center.inscribe(fitted, Offset.zero & box.biggest);
+      Offset at(Corner c) =>
+          Offset(rect.left + c.x * rect.width, rect.top + c.y * rect.height);
+      return Stack(
+        children: [
+          Positioned.fromRect(
+            rect: rect,
+            child: RawImage(image: image, fit: BoxFit.fill),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _OutlinePainter([for (final c in corners) at(c)]),
+              ),
+            ),
+          ),
+          for (var i = 0; i < 4; i++)
+            Positioned(
+              left: at(corners[i]).dx - 24,
+              top: at(corners[i]).dy - 24,
+              child: Semantics(
+                label: '${_labels[i]} 모서리',
+                child: GestureDetector(
+                  key: ValueKey('corner-$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (d) {
+                    final p = at(corners[i]) + d.delta;
+                    onChanged([
+                      for (var k = 0; k < 4; k++)
+                        k == i
+                            ? (
+                                x: ((p.dx - rect.left) / rect.width).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
+                                y: ((p.dy - rect.top) / rect.height).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
+                              )
+                            : corners[k],
+                    ]);
+                  },
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: green, width: 3),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black45, blurRadius: 4),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _OutlinePainter extends CustomPainter {
+  final List<Offset> points;
+  const _OutlinePainter(this.points);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final quad = Path()..addPolygon(points, true);
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect(Offset.zero & size),
+        quad,
+      ),
+      Paint()..color = const Color(0x88000000),
+    );
+    canvas.drawPath(
+      quad,
+      Paint()
+        ..color = const Color(0xff7fd18b)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OutlinePainter old) => old.points != points;
+}
+
+/// Buttons under a photo preview for cutting out the paper.
+class PaperCropBar extends StatelessWidget {
+  final bool cropped;
+  final VoidCallback onAuto, onManual, onUndo;
+  const PaperCropBar({
+    required this.cropped,
+    required this.onAuto,
+    required this.onManual,
+    required this.onUndo,
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 4,
+    runSpacing: 4,
+    children: [
+      TextButton.icon(
+        onPressed: onAuto,
+        icon: const Icon(Icons.auto_fix_high, size: 18),
+        label: const Text('자동 자르기'),
+      ),
+      TextButton.icon(
+        onPressed: onManual,
+        icon: const Icon(Icons.crop, size: 18),
+        label: const Text('직접 자르기'),
+      ),
+      if (cropped)
+        TextButton.icon(
+          onPressed: onUndo,
+          icon: const Icon(Icons.undo, size: 18),
+          label: const Text('원래대로'),
+        ),
+    ],
+  );
+}

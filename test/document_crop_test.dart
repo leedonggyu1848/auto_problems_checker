@@ -1,0 +1,229 @@
+import 'dart:math' as math;
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wordmark/app_controller.dart';
+import 'package:wordmark/data/key_photo_picker.dart';
+import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/ui/crop_dialog.dart';
+import 'package:wordmark/ui/key_screen.dart';
+import 'package:image/image.dart' as img;
+import 'package:wordmark/domain/document_crop.dart';
+
+/// A dark desk photo with a white, tilted sheet whose corners are [sheet]
+/// (pixels, TL TR BR BL), plus dark "text" lines on the sheet.
+img.Image photo(List<(int, int)> sheet, {int w = 1200, int h = 900}) {
+  final image = img.Image(width: w, height: h);
+  img.fill(image, color: img.ColorRgb8(70, 60, 50));
+  img.fillPolygon(
+    image,
+    vertices: [for (final (x, y) in sheet) img.Point(x, y)],
+    color: img.ColorRgb8(235, 235, 228),
+  );
+  final (x0, y0) = sheet[0];
+  final (x2, y2) = sheet[2];
+  for (var i = 1; i < 8; i++) {
+    final y = y0 + (y2 - y0) * i ~/ 9;
+    img.drawLine(
+      image,
+      x1: x0 + 60,
+      y1: y,
+      x2: x2 - 80,
+      y2: y + 6,
+      color: img.ColorRgb8(30, 30, 30),
+      thickness: 3,
+    );
+  }
+  return image;
+}
+
+void main() {
+  test('finds the corners of a tilted sheet', () {
+    const sheet = [(260, 110), (930, 160), (880, 820), (190, 760)];
+    final corners = detectPaperIn(photo(sheet))!;
+    expect(corners, hasLength(4));
+    for (var i = 0; i < 4; i++) {
+      final (x, y) = sheet[i];
+      expect(corners[i].x * 1200, closeTo(x, 20), reason: 'corner $i x');
+      expect(corners[i].y * 900, closeTo(y, 20), reason: 'corner $i y');
+    }
+  });
+
+  test('a sheet filling the photo yields near-full corners', () {
+    final corners = detectPaperIn(
+      photo([(5, 5), (1195, 5), (1195, 895), (5, 895)]),
+    )!;
+    expect(corners.first.x, lessThan(0.02));
+    expect(corners[2].x, greaterThan(0.98));
+  });
+
+  test('no paper-like region means no corners', () {
+    final blank = img.Image(width: 600, height: 400);
+    img.fill(blank, color: img.ColorRgb8(90, 90, 90));
+    expect(detectPaperIn(blank), isNull);
+    final small = photo([(500, 400), (560, 400), (560, 450), (500, 450)]);
+    expect(detectPaperIn(small), isNull);
+    final disc = img.Image(width: 800, height: 800);
+    img.fill(disc, color: img.ColorRgb8(40, 40, 40));
+    img.fillCircle(
+      disc,
+      x: 400,
+      y: 400,
+      radius: 330,
+      color: img.ColorRgb8(240, 240, 240),
+    );
+    expect(detectPaperIn(disc), isNull, reason: 'a round blob is not a sheet');
+  });
+
+  test('perspective crop straightens the sheet into a bright rectangle', () {
+    const sheet = [(260, 110), (930, 160), (880, 820), (190, 760)];
+    final source = photo(sheet);
+    final corners = [for (final (x, y) in sheet) (x: x / 1199, y: y / 899)];
+    final out = warpPaper(source, corners);
+    // The longer of the opposite edges sets each side.
+    expect(out.width, closeTo(math.sqrt(690 * 690 + 60 * 60), 2));
+    expect(out.height, closeTo(math.sqrt(50 * 50 + 660 * 660), 2));
+    double brightness(int x, int y) =>
+        out.getPixel(x, y).luminanceNormalized.toDouble();
+    expect(brightness(3, 3), greaterThan(0.8), reason: 'corner is paper');
+    expect(brightness(out.width - 4, out.height - 4), greaterThan(0.8));
+    expect(brightness(out.width ~/ 2, 2), greaterThan(0.8));
+  });
+
+  test('very large crops are scaled to the size cap', () {
+    final big = img.Image(width: 4000, height: 3000);
+    img.fill(big, color: img.ColorRgb8(240, 240, 240));
+    final out = warpPaper(big, const [
+      (x: 0.0, y: 0.0),
+      (x: 1.0, y: 0.0),
+      (x: 1.0, y: 1.0),
+      (x: 0.0, y: 1.0),
+    ]);
+    expect(math.max(out.width, out.height), maxCropSize);
+  });
+
+  testWidgets('corners can be dragged; a crossed shape cannot be cut', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = Uint8List.fromList(
+      img.encodePng(
+        photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
+      ),
+    );
+    final image = (await tester.runAsync(() => decodeImageFromList(bytes)))!;
+    PaperCorners? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showDialog<PaperCorners>(
+              context: context,
+              builder: (_) => CropDialog(image: image, preview: bytes),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('자동 인식 실패 · 네 모서리를 직접 맞추세요'), findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('corner-0')),
+      const Offset(40, 30),
+    );
+    await tester.pump();
+    final cut = find.widgetWithText(FilledButton, '자르기');
+    expect(tester.widget<FilledButton>(cut).onPressed, isNotNull);
+    await tester.drag(
+      find.byKey(const ValueKey('corner-0')),
+      const Offset(900, 0),
+    );
+    await tester.pump();
+    expect(find.text('네 점이 사각형이 되도록 맞추세요'), findsOneWidget);
+    expect(tester.widget<FilledButton>(cut).onPressed, isNull);
+    await tester.tap(find.text('초기화'));
+    await tester.pump();
+    await tester.drag(
+      find.byKey(const ValueKey('corner-2')),
+      const Offset(-30, -20),
+    );
+    await tester.pump();
+    await tester.tap(cut);
+    await tester.pumpAndSettle();
+    expect(result, hasLength(4));
+    expect(result![0], defaultCorners[0]);
+    expect(result![2].x, lessThan(defaultCorners[2].x));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('answer-key photo is cut automatically and can be undone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('wordmark-crop');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final original = Uint8List.fromList(
+      img.encodeJpg(
+        photo(const [(260, 110), (930, 160), (880, 820), (190, 760)]),
+      ),
+    );
+    final c = AppController(LocalStore(dir));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: c,
+              builder: (_, _) => KeyScreen(
+                controller: c,
+                onGrade: () {},
+                photoPicker: _Picker(original),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('사진 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('자동 자르기'));
+    for (var i = 0; i < 200 && find.text('원래대로').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('원래대로'), findsOneWidget);
+    expect(c.error, isNull);
+    final shown =
+        tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
+    final cropped = img.decodeImage(shown.bytes)!;
+    expect(cropped.width, closeTo(693, 20));
+    expect(cropped.height, closeTo(662, 20));
+    await tester.tap(find.text('원래대로'));
+    await tester.pump();
+    final restored =
+        tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
+    expect(identical(restored.bytes, original), isTrue);
+    expect(find.text('원래대로'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _Picker extends KeyPhotoPicker {
+  final Uint8List photo;
+  _Picker(this.photo);
+  @override
+  Future<List<Uint8List>> pick({bool camera = false}) async => [photo];
+}

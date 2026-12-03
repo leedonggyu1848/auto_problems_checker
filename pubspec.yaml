@@ -41,6 +41,7 @@ dependencies:
   path_provider: ^2.1.6
   image: ^4.13.1
   image_picker: ^1.2.4
+  flutter_onnxruntime: ^1.10.0
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +64,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/models/lcnet100_h_e_bifpn_256_fp32.onnx
 
   # To add assets to your application, add an assets section, like this:
   # assets:

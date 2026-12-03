@@ -9,16 +9,142 @@ typedef Corner = ({double x, double y});
 /// Paper corners in the order top-left, top-right, bottom-right, bottom-left.
 typedef PaperCorners = List<Corner>;
 
-/// Longest side, in pixels, of the image the detector works on.
+/// Longest side, in pixels, of the image the heuristic detector works on.
 const _detectSize = 480;
+
+/// Square input size expected by the bundled DocAligner ONNX model.
+const docAlignerInputSize = 256;
 
 /// Longest side of a cropped page; larger crops are scaled down.
 const maxCropSize = 2400;
 
-/// Finds the sheet of paper in a photo, entirely on the device: the
-/// brightest large region is taken as the paper and its outline is reduced
-/// to four corners. Returns null when no paper-like quadrilateral is found.
-Future<PaperCorners?> detectPaper(Uint8List bytes) => compute(_detect, bytes);
+/// Result of an optional ML paper detector: [usedModel] is false when the
+/// runtime or model is unavailable (e.g. unit tests) so callers can fall back
+/// to the heuristic detector; when true, [corners] is authoritative.
+typedef PaperDetectionResult = ({bool usedModel, PaperCorners? corners});
+
+/// Pluggable on-device ML detector wired at app startup.
+Future<PaperDetectionResult> Function(Uint8List bytes)? paperDetector;
+
+/// Finds the sheet of paper in a photo, entirely on the device. Uses the
+/// bundled ML detector when available and falls back to the brightness
+/// heuristic when the ML runtime cannot run (such as in unit tests).
+Future<PaperCorners?> detectPaper(Uint8List bytes) async {
+  final ml = paperDetector;
+  if (ml != null) {
+    final result = await ml(bytes);
+    if (result.usedModel) return result.corners;
+  }
+  return compute(_detect, bytes);
+}
+
+/// Decodes [bytes] upright and converts it into a `[1, 3, 256, 256]` NCHW
+/// float32 BGR tensor scaled to `0..1` for DocAligner.
+Float32List prepareDocAlignerInput(Uint8List bytes) =>
+    prepareDocAlignerInputImage(_decode(bytes));
+
+/// Converts an already-decoded upright [source] image into a DocAligner input
+/// tensor; exposed for tests.
+Float32List prepareDocAlignerInputImage(img.Image source) {
+  const size = docAlignerInputSize;
+  const plane = size * size;
+  final resized = img.copyResize(
+    source,
+    width: size,
+    height: size,
+    interpolation: img.Interpolation.linear,
+  );
+  final tensor = Float32List(3 * plane);
+  var i = 0;
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final p = resized.getPixel(x, y);
+      // DocAligner was trained on OpenCV BGR images scaled to [0, 1].
+      tensor[i] = p.b / 255.0;
+      tensor[plane + i] = p.g / 255.0;
+      tensor[2 * plane + i] = p.r / 255.0;
+      i++;
+    }
+  }
+  return tensor;
+}
+
+/// Decodes a flattened `[1, 4, height, width]` DocAligner heatmap into
+/// normalized `[TL, TR, BR, BL]` corners. Returns null if any corner fails the
+/// confidence [threshold] or if the four points do not form a valid sheet.
+PaperCorners? decodeDocAlignerHeatmap(
+  List<num> heatmap,
+  int height,
+  int width, {
+  double threshold = 0.3,
+}) {
+  final plane = height * width;
+  if (height <= 0 || width <= 0 || heatmap.length < 4 * plane) return null;
+  final pts = <math.Point<double>>[];
+  final visited = Uint8List(plane);
+  final queue = Int32List(plane);
+  for (var c = 0; c < 4; c++) {
+    final offset = c * plane;
+    visited.fillRange(0, plane, 0);
+    var bestCount = 0;
+    var bestSumX = 0.0;
+    var bestSumY = 0.0;
+    for (var i = 0; i < plane; i++) {
+      if (visited[i] != 0 || heatmap[offset + i] < threshold) continue;
+      var head = 0, tail = 0;
+      queue[tail++] = i;
+      visited[i] = 1;
+      var count = 0;
+      var sumX = 0.0;
+      var sumY = 0.0;
+      while (head < tail) {
+        final p = queue[head++];
+        final x = p % width, y = p ~/ width;
+        count++;
+        sumX += x;
+        sumY += y;
+        if (x > 0 &&
+            visited[p - 1] == 0 &&
+            heatmap[offset + p - 1] >= threshold) {
+          visited[p - 1] = 1;
+          queue[tail++] = p - 1;
+        }
+        if (x + 1 < width &&
+            visited[p + 1] == 0 &&
+            heatmap[offset + p + 1] >= threshold) {
+          visited[p + 1] = 1;
+          queue[tail++] = p + 1;
+        }
+        if (y > 0 &&
+            visited[p - width] == 0 &&
+            heatmap[offset + p - width] >= threshold) {
+          visited[p - width] = 1;
+          queue[tail++] = p - width;
+        }
+        if (y + 1 < height &&
+            visited[p + width] == 0 &&
+            heatmap[offset + p + width] >= threshold) {
+          visited[p + width] = 1;
+          queue[tail++] = p + width;
+        }
+      }
+      if (count > bestCount) {
+        bestCount = count;
+        bestSumX = sumX;
+        bestSumY = sumY;
+      }
+    }
+    if (bestCount == 0) return null;
+    pts.add(
+      math.Point(
+        ((bestSumX / bestCount + 0.5) / width).clamp(0.0, 1.0),
+        ((bestSumY / bestCount + 0.5) / height).clamp(0.0, 1.0),
+      ),
+    );
+  }
+  if (!_isConvexInOrder(pts) || _area(pts) < 0.05) return null;
+  return [for (final p in pts) (x: p.x, y: p.y)];
+}
 
 /// Cuts the quadrilateral [corners] out of [bytes] and straightens it into
 /// a rectangle with a perspective transform. Returns a JPEG.

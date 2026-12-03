@@ -20,12 +20,17 @@ Future<Uint8List?> cropToPaper(
 }) async {
   final found = await controller.run(
     '종이 영역 찾는 중',
-    () async => (corners: await detectPaper(preview)),
+    () async => (corners: await detectPaper(source)),
   );
   if (found == null || !context.mounted) return null;
   var corners = found.corners;
   if (manual || corners == null) {
-    corners = await showCropDialog(context, preview, initial: corners);
+    corners = await showCropDialog(
+      context,
+      preview,
+      initial: corners,
+      detectSource: source,
+    );
     if (corners == null) return null;
   }
   final cut = corners;
@@ -39,13 +44,18 @@ Future<PaperCorners?> showCropDialog(
   BuildContext context,
   Uint8List preview, {
   PaperCorners? initial,
+  Uint8List? detectSource,
 }) async {
   final image = await decodeImageFromList(preview);
   if (!context.mounted) return null;
   return showDialog<PaperCorners>(
     context: context,
-    builder: (_) =>
-        CropDialog(image: image, preview: preview, initial: initial),
+    builder: (_) => CropDialog(
+      image: image,
+      preview: preview,
+      initial: initial,
+      detectSource: detectSource,
+    ),
   );
 }
 
@@ -53,10 +63,12 @@ class CropDialog extends StatefulWidget {
   final ui.Image image;
   final Uint8List preview;
   final PaperCorners? initial;
+  final Uint8List? detectSource;
   const CropDialog({
     required this.image,
     required this.preview,
     this.initial,
+    this.detectSource,
     super.key,
   });
   @override
@@ -72,7 +84,7 @@ class _CropDialogState extends State<CropDialog> {
 
   Future<void> detect() async {
     setState(() => detecting = true);
-    final found = await detectPaper(widget.preview);
+    final found = await detectPaper(widget.detectSource ?? widget.preview);
     if (!mounted) return;
     setState(() {
       detecting = false;

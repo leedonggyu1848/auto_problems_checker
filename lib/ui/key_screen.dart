@@ -33,13 +33,8 @@ class _KeyScreenState extends State<KeyScreen> {
 
   /// The uncut photo behind each cropped one, for undo.
   final uncropped = Expando<Uint8List>();
-
-  /// Extracted reference as editable JSON; null while typing answers
-  /// directly as `index,answer` lines.
-  JsonEditingController? reference;
   int activePhoto = 0;
-  bool needsExtraction = false;
-  bool confirmed = false;
+  bool typedConfirmed = false;
   @override
   void initState() {
     super.initState();
@@ -50,13 +45,7 @@ class _KeyScreenState extends State<KeyScreen> {
   void dispose() {
     name.dispose();
     answers.dispose();
-    reference?.dispose();
     super.dispose();
-  }
-
-  void photosChanged() {
-    confirmed = false;
-    needsExtraction = reference != null || answers.text.trim().isNotEmpty;
   }
 
   Future<void> pick([bool camera = false]) async {
@@ -71,7 +60,6 @@ class _KeyScreenState extends State<KeyScreen> {
       setState(() {
         photos.addAll(added);
         activePhoto = photos.length - added.length;
-        photosChanged();
       });
     }
   }
@@ -92,19 +80,12 @@ class _KeyScreenState extends State<KeyScreen> {
     );
     if (prepared == null || !mounted || photos[index] != photo) return;
     uncropped[prepared] = uncropped[photo] ?? photo;
-    setState(() {
-      photos[index] = prepared;
-      photosChanged();
-    });
+    setState(() => photos[index] = prepared);
   }
 
   void undoCrop(int index) {
     final uncut = uncropped[photos[index]];
-    if (uncut == null) return;
-    setState(() {
-      photos[index] = uncut;
-      photosChanged();
-    });
+    if (uncut != null) setState(() => photos[index] = uncut);
   }
 
   void removePhoto(int index) => setState(() {
@@ -112,7 +93,6 @@ class _KeyScreenState extends State<KeyScreen> {
     activePhoto = photos.isEmpty
         ? 0
         : (activePhoto >= photos.length ? photos.length - 1 : activePhoto);
-    photosChanged();
   });
 
   void movePhoto(int index, int direction) => setState(() {
@@ -120,27 +100,7 @@ class _KeyScreenState extends State<KeyScreen> {
     final photo = photos.removeAt(index);
     photos.insert(next, photo);
     activePhoto = next;
-    photosChanged();
   });
-
-  Future<void> extract() async {
-    setState(() {
-      confirmed = false;
-      needsExtraction = true;
-    });
-    final draft = await widget.controller.run('정답 추출 중', () async {
-      final text = await widget.controller.extractKey(List.of(photos));
-      return parseKeyReference(text);
-    });
-    if (draft != null && mounted) {
-      setState(() {
-        reference?.dispose();
-        reference = JsonEditingController(text: referenceJson(draft.items));
-        confirmed = false;
-        needsExtraction = false;
-      });
-    }
-  }
 
   String? keyNameHelper() {
     final exam = name.text.trim();
@@ -150,17 +110,34 @@ class _KeyScreenState extends State<KeyScreen> {
     return linked == null ? null : '기존 답안지 교체';
   }
 
-  Future<void> save() async {
+  /// Saves the photos for later extraction; no API is called.
+  Future<void> savePhotos() async {
+    final saved = await widget.controller.run(
+      '정답지 사진 저장 중',
+      () => widget.controller.saveKeySheet(name.text, List.of(photos)),
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      name.clear();
+      photos.clear();
+      activePhoto = 0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${saved.exam} · 사진 ${saved.imagePaths.length}장 저장됨'),
+      ),
+    );
+  }
+
+  /// Registers answers typed as `index,answer` lines right away.
+  Future<void> saveTyped() async {
     final ok = await widget.controller.run('정답지 저장 중', () async {
       if (name.text.trim().isEmpty) {
         throw const FormatException('문제 이름을 입력하세요.');
       }
       await widget.controller.addKey(
         name.text.trim(),
-        reference == null
-            ? keyItems(parseAnswerKey(answers.text))
-            : parseReferenceJson(reference!.text),
-        photos: List.of(photos),
+        keyItems(parseAnswerKey(answers.text)),
       );
       return true;
     });
@@ -168,220 +145,568 @@ class _KeyScreenState extends State<KeyScreen> {
       setState(() {
         name.clear();
         answers.clear();
-        photos.clear();
-        reference?.dispose();
-        reference = null;
-        activePhoto = 0;
-        needsExtraction = false;
-        confirmed = false;
+        typedConfirmed = false;
       });
     }
   }
 
-  /// The edited reference, or why it cannot be read.
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final ready = name.text.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const PageHeading('답안지'),
+        TwoColumns(
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('새 답안지', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 16),
+                ExamNameField(
+                  controller: name,
+                  names: c.examNames,
+                  helper: keyNameHelper(),
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: pick,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: const Text('사진 추가'),
+                    ),
+                    if (Platform.isAndroid)
+                      OutlinedButton.icon(
+                        onPressed: () => pick(true),
+                        icon: const Icon(Icons.camera_alt_outlined),
+                        label: const Text('촬영'),
+                      ),
+                  ],
+                ),
+                if (photos.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    '사진 ${photos.length}장',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < photos.length; i++)
+                        ChoiceChip(
+                          label: Text('${i + 1}페이지'),
+                          selected: activePhoto == i,
+                          onSelected: (_) => setState(() => activePhoto = i),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 240,
+                    child: InteractiveViewer(
+                      key: ValueKey(photos[activePhoto]),
+                      maxScale: 5,
+                      child: Image.memory(photos[activePhoto]),
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      IconButton(
+                        onPressed: activePhoto > 0
+                            ? () => movePhoto(activePhoto, -1)
+                            : null,
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: '이전 순서로 이동',
+                      ),
+                      IconButton(
+                        onPressed: activePhoto < photos.length - 1
+                            ? () => movePhoto(activePhoto, 1)
+                            : null,
+                        icon: const Icon(Icons.arrow_forward),
+                        tooltip: '다음 순서로 이동',
+                      ),
+                      TextButton.icon(
+                        onPressed: () => removePhoto(activePhoto),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text('${activePhoto + 1}페이지 삭제'),
+                      ),
+                    ],
+                  ),
+                  PaperCropBar(
+                    cropped: uncropped[photos[activePhoto]] != null,
+                    onAuto: () => crop(activePhoto, manual: false),
+                    onManual: () => crop(activePhoto, manual: true),
+                    onUndo: () => undoCrop(activePhoto),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: ready && photos.isNotEmpty ? savePhotos : null,
+                    icon: const Icon(Icons.save_outlined),
+                    label: Text(
+                      photos.isEmpty ? '사진 저장' : '사진 ${photos.length}장 저장',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('텍스트로 직접 입력'),
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  children: [
+                    TextField(
+                      controller: answers,
+                      minLines: 6,
+                      maxLines: 16,
+                      decoration: const InputDecoration(
+                        labelText: '문항 번호,정답',
+                        hintText: '1,apple\n2,necessary\n3,environment',
+                      ),
+                      onChanged: (_) => setState(() => typedConfirmed = false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: typedConfirmed,
+                      onChanged: (v) => setState(() => typedConfirmed = v!),
+                      title: const Text('정답 확인 완료'),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton(
+                        onPressed:
+                            ready &&
+                                typedConfirmed &&
+                                answers.text.trim().isNotEmpty
+                            ? saveTyped
+                            : null,
+                        child: const Text('저장'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Column(
+            children: [
+              KeySheetList(controller: c),
+              Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '등록된 답안지 ${c.keys.length}',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    if (c.keys.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Text('등록한 답안지 없음'),
+                      ),
+                    for (final k in c.keys)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(k.name),
+                        subtitle: Text(
+                          [
+                            '${k.items.length}문항',
+                            if (c.examsFor(k).isNotEmpty)
+                              '연결: ${c.examsFor(k).join(', ')}',
+                          ].join(' · '),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (k.imagePaths.isNotEmpty)
+                              IconButton(
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => OriginalViewer(k.imagePaths),
+                                ),
+                                icon: const Icon(Icons.photo_library_outlined),
+                                tooltip: '사진 ${k.imagePaths.length}장 보기',
+                              ),
+                            OutlinedButton(
+                              onPressed: () {
+                                c.selectedKeyId = k.id;
+                                widget.onGrade();
+                              },
+                              child: const Text('채점'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Saved answer-key photos waiting for extraction or review.
+class KeySheetList extends StatelessWidget {
+  final AppController controller;
+  const KeySheetList({required this.controller, super.key});
+
+  Future<bool> confirmSend(BuildContext context, int photos) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('정답 추출'),
+          content: Text('사진 $photos장을 외부 API로 전송합니다.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('전송'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> extract(BuildContext context, KeySheet sheet) async {
+    if (!await confirmSend(context, sheet.imagePaths.length)) return;
+    await controller.run('정답 추출 중', () => controller.extractSheet(sheet.id));
+    if (!context.mounted || controller.error != null) return;
+    final done = controller.keySheets
+        .where((k) => k.id == sheet.id)
+        .firstOrNull;
+    if (done != null) await review(context, done);
+  }
+
+  Future<void> extractAll(BuildContext context) async {
+    final waiting = controller.sheetsToExtract;
+    final photos = waiting.fold<int>(0, (n, k) => n + k.imagePaths.length);
+    if (!await confirmSend(context, photos)) return;
+    final n = await controller.run('정답 추출 중', controller.extractAllSheets);
+    if (n != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n건 추출 완료')));
+    }
+  }
+
+  Future<void> review(BuildContext context, KeySheet sheet) => showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => KeyReviewDialog(controller: controller, sheet: sheet),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller, waiting = c.sheetsToExtract.length;
+    if (c.keySheets.isEmpty) return const SizedBox.shrink();
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '저장된 사진 ${c.keySheets.length}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (waiting > 0)
+                FilledButton.icon(
+                  onPressed: c.config == null
+                      ? null
+                      : () => extractAll(context),
+                  icon: const Icon(Icons.send),
+                  label: Text('모두 추출 $waiting'),
+                ),
+            ],
+          ),
+          if (c.config == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('API 미연결'),
+            ),
+          const SizedBox(height: 8),
+          for (final k in c.keySheets)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                k.items != null
+                    ? Icons.rate_review_outlined
+                    : k.error != null
+                    ? Icons.error_outline
+                    : Icons.schedule,
+                color: k.items != null
+                    ? _amber
+                    : k.error != null
+                    ? const Color(0xffad5547)
+                    : ink,
+              ),
+              title: Text(k.exam),
+              subtitle: Text(
+                k.items != null
+                    ? '검수 필요${k.pendingReview > 0 ? ' · 확인 필요 ${k.pendingReview}' : ''} · ${k.items!.length}문항'
+                    : k.error ?? '추출 대기 · 사진 ${k.imagePaths.length}장',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: k.items == null && k.error != null
+                      ? const Color(0xffad5547)
+                      : null,
+                ),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (k.items != null)
+                    FilledButton(
+                      onPressed: () => review(context, k),
+                      child: const Text('검수'),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: c.config == null
+                          ? null
+                          : () => extract(context, k),
+                      child: Text(k.error != null ? '다시 추출' : '정답 추출'),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: '더 보기',
+                    onSelected: (v) => switch (v) {
+                      'photos' => showDialog<void>(
+                        context: context,
+                        builder: (_) => OriginalViewer(k.imagePaths),
+                      ),
+                      'again' => extract(context, k),
+                      'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
+                      _ => null,
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'photos',
+                        child: Text('사진 보기'),
+                      ),
+                      if (k.items != null && c.config != null)
+                        const PopupMenuItem(
+                          value: 'again',
+                          child: Text('다시 추출'),
+                        ),
+                      const PopupMenuItem(value: 'delete', child: Text('삭제')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Review of an extracted sheet: the photos beside the editable reference.
+/// "나중에 계속" keeps the edits; "저장" registers the answer key.
+class KeyReviewDialog extends StatefulWidget {
+  final AppController controller;
+  final KeySheet sheet;
+  const KeyReviewDialog({
+    required this.controller,
+    required this.sheet,
+    super.key,
+  });
+  @override
+  State<KeyReviewDialog> createState() => _KeyReviewDialogState();
+}
+
+class _KeyReviewDialogState extends State<KeyReviewDialog> {
+  late final reference = JsonEditingController(
+    text: referenceJson(widget.sheet.items ?? const []),
+  );
+  bool confirmed = false;
+  int page = 0;
+
+  @override
+  void dispose() {
+    reference.dispose();
+    super.dispose();
+  }
+
   ({List<KeyItem> items, String? error}) get edited {
     try {
-      return (items: parseReferenceJson(reference!.text), error: null);
+      return (items: parseReferenceJson(reference.text), error: null);
     } on FormatException catch (e) {
       return (items: const <KeyItem>[], error: e.message);
     }
   }
 
-  /// Unresolved items, counting an unreadable reference as one.
-  int get pendingReview {
-    if (reference == null) return 0;
+  Future<void> keep() async {
     final e = edited;
-    return e.error != null ? 1 : e.items.where((i) => i.needsReview).length;
+    if (e.error != null) return;
+    final ok = await widget.controller.run('검수 내용 저장 중', () async {
+      await widget.controller.updateSheetItems(widget.sheet.id, e.items);
+      return true;
+    });
+    if (ok == true && mounted) Navigator.pop(context);
+  }
+
+  Future<void> save() async {
+    final ok = await widget.controller.run('정답지 저장 중', () async {
+      await widget.controller.confirmSheet(widget.sheet.id, edited.items);
+      return true;
+    });
+    if (ok == true && mounted) Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const PageHeading('답안지'),
-      TwoColumns(
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final e = edited;
+    final pending = e.error != null
+        ? 1
+        : e.items.where((i) => i.needsReview).length;
+    final paths = widget.sheet.imagePaths;
+    final photo = Column(
+      children: [
+        if (paths.length > 1)
+          Wrap(
+            spacing: 8,
             children: [
-              ExamNameField(
-                controller: name,
-                names: widget.controller.examNames,
-                helper: keyNameHelper(),
-              ),
-              const SizedBox(height: 18),
-              OutlinedButton.icon(
-                onPressed: pick,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('사진 추가'),
-              ),
-              if (Platform.isAndroid)
-                OutlinedButton.icon(
-                  onPressed: () => pick(true),
-                  icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('촬영'),
+              for (var i = 0; i < paths.length; i++)
+                ChoiceChip(
+                  label: Text('${i + 1}페이지'),
+                  selected: page == i,
+                  onSelected: (_) => setState(() => page = i),
                 ),
-              if (photos.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  '사진 ${photos.length}장',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (var i = 0; i < photos.length; i++)
-                      ChoiceChip(
-                        label: Text('${i + 1}페이지'),
-                        selected: activePhoto == i,
-                        onSelected: (_) => setState(() => activePhoto = i),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 240,
-                  child: InteractiveViewer(
-                    key: ValueKey(photos[activePhoto]),
-                    maxScale: 5,
-                    child: Image.memory(photos[activePhoto]),
-                  ),
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    IconButton(
-                      onPressed: activePhoto > 0
-                          ? () => movePhoto(activePhoto, -1)
-                          : null,
-                      icon: const Icon(Icons.arrow_back),
-                      tooltip: '이전 순서로 이동',
-                    ),
-                    IconButton(
-                      onPressed: activePhoto < photos.length - 1
-                          ? () => movePhoto(activePhoto, 1)
-                          : null,
-                      icon: const Icon(Icons.arrow_forward),
-                      tooltip: '다음 순서로 이동',
-                    ),
-                    TextButton.icon(
-                      onPressed: () => removePhoto(activePhoto),
-                      icon: const Icon(Icons.delete_outline),
-                      label: Text('${activePhoto + 1}페이지 삭제'),
-                    ),
-                  ],
-                ),
-                PaperCropBar(
-                  cropped: uncropped[photos[activePhoto]] != null,
-                  onAuto: () => crop(activePhoto, manual: false),
-                  onManual: () => crop(activePhoto, manual: true),
-                  onUndo: () => undoCrop(activePhoto),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(onPressed: extract, child: const Text('정답 추출')),
-              ],
-              if (needsExtraction)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text('사진이 바뀌었습니다. 다시 추출하세요.'),
-                ),
-              const SizedBox(height: 20),
-              if (reference == null)
-                TextField(
-                  controller: answers,
-                  minLines: 7,
-                  maxLines: 16,
-                  decoration: const InputDecoration(
-                    labelText: '문항 번호,정답',
-                    hintText: '1,apple\n2,necessary\n3,environment',
-                  ),
-                  onChanged: (_) => setState(() {
-                    confirmed = false;
-                    needsExtraction = false;
-                  }),
-                )
-              else
-                ReferenceEditor(
-                  controller: reference!,
-                  result: edited,
-                  onChanged: () => setState(() => confirmed = false),
-                ),
-              const SizedBox(height: 12),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: confirmed,
-                onChanged: needsExtraction || pendingReview > 0
-                    ? null
-                    : (v) => setState(() => confirmed = v!),
-                title: const Text('정답 확인 완료'),
-              ),
-              FilledButton(
-                onPressed: confirmed && !needsExtraction && pendingReview == 0
-                    ? save
-                    : null,
-                child: const Text('저장'),
-              ),
             ],
+          ),
+        Expanded(
+          child: InteractiveViewer(
+            key: ValueKey(page),
+            maxScale: 6,
+            child: Image.file(
+              File(paths[page]),
+              errorBuilder: (_, _, _) =>
+                  const Center(child: Text('사진을 열 수 없습니다.')),
+            ),
           ),
         ),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('내 답안지', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              if (widget.controller.keys.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Text('등록한 답안지 없음'),
-                ),
-              for (final k in widget.controller.keys)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(k.name),
-                  subtitle: Text(
-                    [
-                      '${k.items.length}문항',
-                      if (widget.controller.examsFor(k).isNotEmpty)
-                        '연결: ${widget.controller.examsFor(k).join(', ')}',
-                    ].join(' · '),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (k.imagePaths.isNotEmpty)
-                        IconButton(
-                          onPressed: () => showDialog<void>(
-                            context: context,
-                            builder: (_) => OriginalViewer(k.imagePaths),
-                          ),
-                          icon: const Icon(Icons.photo_library_outlined),
-                          tooltip: '사진 ${k.imagePaths.length}장 보기',
-                        ),
-                      OutlinedButton(
-                        onPressed: () {
-                          widget.controller.selectedKeyId = k.id;
-                          widget.onGrade();
-                        },
-                        child: const Text('채점'),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+      ],
+    );
+    final editor = SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ReferenceEditor(
+            controller: reference,
+            result: e,
+            onChanged: () => setState(() => confirmed = false),
           ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: confirmed,
+            onChanged: pending > 0
+                ? null
+                : (v) => setState(() => confirmed = v!),
+            title: const Text('정답 확인 완료'),
+          ),
+        ],
+      ),
+    );
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: 1200,
+        height: 860,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${widget.sheet.exam} 검수',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                    tooltip: '닫기',
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(
+                  builder: (_, box) => box.maxWidth >= 800
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: photo),
+                            const SizedBox(width: 16),
+                            Expanded(child: editor),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            SizedBox(
+                              height: box.maxHeight * 0.35,
+                              child: photo,
+                            ),
+                            const SizedBox(height: 12),
+                            Expanded(child: editor),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 12,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: e.error == null ? keep : null,
+                    child: const Text('나중에 계속'),
+                  ),
+                  FilledButton(
+                    onPressed: confirmed && pending == 0 ? save : null,
+                    child: const Text('저장'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-    ],
-  );
+    );
+  }
 }
 
 const _amber = Color(0xff976422);
 
-/// Review of an extracted reference: unresolved (`_`) items are listed
+/// Review of an extracted reference: questions with a review note are listed
 /// first with the reason, and the person fixes them in the JSON below.
 class ReferenceEditor extends StatelessWidget {
   final JsonEditingController controller;
@@ -432,7 +757,7 @@ class ReferenceEditor extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           TextSpan(
-                            text: item.review ?? '정답을 입력하세요.',
+                            text: item.review ?? '문항 내용을 입력하세요.',
                             style: const TextStyle(color: _amber),
                           ),
                           if (item.context.isNotEmpty)
@@ -487,7 +812,7 @@ class ReferenceEditor extends StatelessWidget {
             errorText: result.error,
             errorMaxLines: 3,
             helperText: result.error == null && review.isNotEmpty
-                ? '"_"를 정답으로 바꾸세요.'
+                ? '내용을 확인·수정한 뒤 해당 문항의 "review" 줄을 지우세요.'
                 : null,
           ),
           onChanged: (_) => onChanged(),

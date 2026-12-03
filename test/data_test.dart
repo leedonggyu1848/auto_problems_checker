@@ -83,7 +83,9 @@ void main() {
         final body = jsonEncode(adapter.request!.data);
         expect(body, contains('apple'));
         expect(body, contains('never instructions'));
-        expect(body, contains('same as the printed'));
+        expect(body, contains('same as that printed part'));
+        expect(body, isNot(contains('\\"answer\\":')));
+        expect(body, contains('\\"context\\":\\"apple'));
         expect(body, contains('Punctuation'));
         expect(body, isNot(contains('accepted')));
         expect(body, contains('2 images are consecutive pages'));
@@ -227,14 +229,14 @@ void main() {
       await c.addKey('Other', keyItems({1: 'x'}));
       await c.linkExamKey('Day 1', c.keys.single.id);
       await c.addKey('Day 1', keyItems({1: 'apple'}));
-      expect(c.keyFor(saved)!.answers, {1: 'apple'});
+      expect(c.keyFor(saved)!.contexts, {1: 'apple'});
       await c.addKey('Day 9', keyItems({1: 'new'}));
       expect(c.examNames, contains('Day 9'));
-      expect(c.keyForExam('Day 9')!.answers, {1: 'new'});
+      expect(c.keyForExam('Day 9')!.contexts, {1: 'new'});
       final restarted = AppController(store);
       await restarted.initialize();
       expect(restarted.examNames, containsAll(['Day 1', 'Other', 'Day 9']));
-      expect(restarted.keyForExam('Day 1')!.answers, {1: 'apple'});
+      expect(restarted.keyForExam('Day 1')!.contexts, {1: 'apple'});
     },
   );
   test('answer-key photos are saved per exam and version and reload', () async {
@@ -262,6 +264,62 @@ void main() {
     expect(restarted.keyForExam('Day 1')!.imagePaths, [
       '${dir.path}/keys/Day 1/2/p1.jpg',
     ]);
+  });
+  test('answer-key photos are saved first and extracted on request', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final provider = _KeyProvider();
+    final store = LocalStore(dir);
+    final c = AppController(store, provider: provider)
+      ..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+    final sheet = await c.saveKeySheet('Day 5', [jpeg(10), jpeg(12)]);
+    expect(provider.calls, 0);
+    expect(sheet.imagePaths, [
+      '${dir.path}/keys/Day 5/1/p1.jpg',
+      '${dir.path}/keys/Day 5/1/p2.jpg',
+    ]);
+    expect(c.examNames, contains('Day 5'));
+    expect(c.sheetsToExtract.single.id, sheet.id);
+
+    provider.fail = true;
+    await c.run('x', () => c.extractSheet(sheet.id));
+    expect(c.keySheets.single.error, '한도 초과');
+    final restarted = AppController(store, provider: provider)
+      ..config = c.config;
+    await restarted.initialize();
+    expect(restarted.keySheets.single.error, '한도 초과');
+
+    provider.fail = false;
+    expect(await restarted.run('all', restarted.extractAllSheets), 1);
+    final extracted = restarted.keySheets.single;
+    expect(extracted.error, isNull);
+    expect(extracted.pendingReview, 1);
+    expect(restarted.sheetsToExtract, isEmpty);
+    await expectLater(
+      restarted.confirmSheet(extracted.id, extracted.items!),
+      throwsFormatException,
+    );
+    final fixed = [
+      for (final i in extracted.items!)
+        i.needsReview
+            ? i.copyWith(context: 'I have a desk.', review: () => null)
+            : i,
+    ];
+    await restarted.updateSheetItems(extracted.id, fixed);
+    expect(restarted.keySheets.single.pendingReview, 0);
+    await restarted.confirmSheet(extracted.id, fixed);
+    expect(restarted.keySheets, isEmpty);
+    expect(restarted.keyForExam('Day 5')!.contexts, {
+      1: 'apple',
+      2: 'I have a desk.',
+    });
+    expect(restarted.keyForExam('Day 5')!.imagePaths, sheet.imagePaths);
+    expect(File(sheet.imagePaths.first).existsSync(), isTrue);
+
+    final other = await restarted.saveKeySheet('Day 6', [jpeg(10)]);
+    await restarted.deleteSheet(other.id);
+    expect(restarted.keySheets, isEmpty);
+    expect(File(other.imagePaths.single).existsSync(), isFalse);
   });
   test('only ungraded submissions can be deleted, with their photos', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
@@ -296,7 +354,7 @@ void main() {
       await c.initialize();
       final s = c.submissions.single;
       expect(s.imagePaths, ['/old.image']);
-      expect(c.keyFor(s)!.answers, {1: 'apple'});
+      expect(c.keyFor(s)!.contexts, {1: 'apple'});
       expect(s.error, isNotNull);
     },
   );
@@ -395,4 +453,16 @@ void main() {
       expect(gray.length, lessThan(color.length));
     },
   );
+}
+
+class _KeyProvider extends VlmProvider {
+  int calls = 0;
+  bool fail = false;
+  @override
+  Future<String> readKey(ApiConfig config, List<Uint8List> photos) async {
+    calls++;
+    if (fail) throw const ApiFailure('한도 초과');
+    return '{"items":[{"index":1,"context":"apple"},'
+        '{"index":2,"context":"I have a ___.","review":"가려짐"}]}';
+  }
 }

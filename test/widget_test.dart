@@ -88,6 +88,8 @@ void main() {
       final c = AppController(MemoryStore(dir));
       await tester.pumpWidget(WordmarkApp(controller: c));
       await tester.enterText(find.byType(TextField).at(0), 'Day 01');
+      await tester.tap(find.text('텍스트로 직접 입력'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(1), '1,apple\n2,book');
       expect(
         tester
@@ -95,14 +97,16 @@ void main() {
             .onPressed,
         isNull,
       );
+      await tester.ensureVisible(find.byType(CheckboxListTile));
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
+      await tester.ensureVisible(find.widgetWithText(FilledButton, '저장'));
       await tester.tap(find.widgetWithText(FilledButton, '저장'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(c.keys.single.answers.length, 2);
+      expect(c.keys.single.contexts.length, 2);
       expect(find.text('Day 01'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -239,15 +243,19 @@ void main() {
     await tester.tap(find.text('Day 3').last);
     await tester.pumpAndSettle();
     expect(find.text('새 문제'), findsNothing);
+    await tester.tap(find.text('텍스트로 직접 입력'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(1), '1,apple');
+    await tester.ensureVisible(find.byType(CheckboxListTile));
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pump();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, '저장'));
     await tester.tap(find.widgetWithText(FilledButton, '저장'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pumpAndSettle();
-    expect(c.keyForExam('Day 3')!.answers, {1: 'apple'});
+    expect(c.keyForExam('Day 3')!.contexts, {1: 'apple'});
     expect(find.text('1문항 · 연결: Day 3'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(0), 'Day 4');
     await tester.pump();

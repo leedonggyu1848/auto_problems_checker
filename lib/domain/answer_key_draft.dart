@@ -10,9 +10,9 @@ class AnswerKeyDraft {
   List<KeyItem> get needsReview => items.where((i) => i.needsReview).toList();
 }
 
-/// Reads the extractor's JSON reference. Items the extractor could not
-/// settle (a review note, an empty answer, conflicting duplicates) get the
-/// `_` placeholder so a person fills them in; nothing is guessed.
+/// Reads the extractor's JSON reference. Questions whose context the
+/// extractor could not understand keep its review note; an empty context or
+/// one question read differently on two pages gets a note too.
 AnswerKeyDraft parseKeyReference(String response) {
   final j = decodeModelJson(response);
   final byIndex = <int, List<KeyItem>>{};
@@ -24,21 +24,17 @@ AnswerKeyDraft parseKeyReference(String response) {
       unusable++;
       continue;
     }
-    var answer = text(row['answer']);
-    var review = text(row['review']);
-    if (answer.isEmpty || answer == KeyItem.unresolved) {
-      answer = KeyItem.unresolved;
-      if (review.isEmpty) review = '정답이 보이지 않습니다.';
-    } else if (review.isNotEmpty) {
-      if (!review.contains(answer)) review = '$review (추출값: $answer)';
-      answer = KeyItem.unresolved;
-    }
+    final context = text(row['context']);
+    final review = text(row['review']);
     (byIndex[index] ??= []).add(
       KeyItem(
         index: index,
-        answer: answer,
-        context: text(row['context']),
-        review: review.isEmpty ? null : review,
+        context: context,
+        review: review.isNotEmpty
+            ? review
+            : context.isEmpty
+            ? '문항 내용을 읽지 못했습니다.'
+            : null,
       ),
     );
   }
@@ -48,32 +44,27 @@ AnswerKeyDraft parseKeyReference(String response) {
   final items = <KeyItem>[];
   for (final index in byIndex.keys.toList()..sort()) {
     final rows = byIndex[index]!;
-    final answers = [
+    final contexts = [
       for (final r in rows)
-        if (!r.needsReview) r.answer,
+        if (r.context.isNotEmpty) r.context,
     ];
     final first = rows.firstWhere(
-      (r) => !r.needsReview,
+      (r) => r.context.isNotEmpty,
       orElse: () => rows.first,
     );
-    if (answers.map(normalize).toSet().length > 1) {
+    if (contexts.map(withoutPunctuation).map(normalize).toSet().length > 1) {
       items.add(
         first.copyWith(
-          answer: KeyItem.unresolved,
-          review: () => '여러 정답 후보: ${answers.toSet().join(' / ')}',
-        ),
-      );
-    } else if (answers.isNotEmpty && rows.any((r) => r.needsReview)) {
-      items.add(
-        first.copyWith(
-          answer: KeyItem.unresolved,
-          review: () =>
-              '${rows.map((r) => r.review).whereType<String>().first} '
-              '(다른 페이지: ${answers.first})',
+          review: () => '페이지마다 내용이 다릅니다: ${contexts.toSet().join(' / ')}',
         ),
       );
     } else {
-      items.add(first);
+      items.add(
+        first.copyWith(
+          review: () =>
+              rows.map((r) => r.review).whereType<String>().firstOrNull,
+        ),
+      );
     }
   }
   return AnswerKeyDraft(items);
@@ -112,26 +103,19 @@ List<KeyItem> parseReferenceJson(String text) {
       throw const FormatException('모든 문항에 1 이상의 숫자 "index"가 필요합니다.');
     }
     if (!seen.add(index)) throw FormatException('$index번 문항이 중복됩니다.');
-    final answer = row['answer'];
-    final context = row['context'] ?? '', review = row['review'];
-    if (answer is! String) {
-      throw FormatException('$index번 "answer"는 문자열이어야 합니다.');
+    for (final unused in ['answer', 'accepted']) {
+      if (row.containsKey(unused)) {
+        throw FormatException(
+          '$index번: "$unused"는 쓰지 않습니다. 정답을 채운 문장을 "context"에 두세요.',
+        );
+      }
     }
-    if (row.containsKey('accepted')) {
-      throw FormatException(
-        '$index번: "accepted"(허용 답)는 쓰지 않습니다. 인쇄된 정답만 "answer"에 두세요.',
-      );
-    }
+    final context = row['context'], review = row['review'];
     if (context is! String || (review != null && review is! String)) {
       throw FormatException('$index번 "context"와 "review"는 문자열이어야 합니다.');
     }
     items.add(
-      KeyItem(
-        index: index,
-        answer: answer.trim(),
-        context: context.trim(),
-        review: review as String?,
-      ),
+      KeyItem(index: index, context: context.trim(), review: review as String?),
     );
   }
   return items..sort((a, b) => a.index.compareTo(b.index));

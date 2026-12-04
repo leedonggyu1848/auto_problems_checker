@@ -55,7 +55,7 @@ void main() {
     await back();
     expect((tab(), c.gradingView), (1, false), reason: 'list -> save form');
     await back();
-    expect(tab(), 2, reason: 'grading tab -> usage');
+    expect(tab(), 3, reason: 'grading tab -> usage');
     await back();
     expect(tab(), 0);
     expect(exits.where((m) => m == 'SystemNavigator.pop'), isEmpty);

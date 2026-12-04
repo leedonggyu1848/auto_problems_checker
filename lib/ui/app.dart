@@ -7,6 +7,7 @@ import 'key_screen.dart';
 import 'capture_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
+import 'trend_screen.dart';
 import 'usage_screen.dart';
 
 class WordmarkApp extends StatelessWidget {
@@ -48,18 +49,24 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int page = 0;
-  static const labels = ['답안지', '채점하기', '사용량', '설정'];
+  static const labels = ['답안지', '채점하기', '성적 추이', '사용량', '설정'];
   static const icons = [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,
+    Icons.show_chart,
     Icons.bar_chart,
     Icons.settings_outlined,
   ];
 
   /// The result screen has no tab of its own: it opens from the grading
-  /// list, and the grading tab stays highlighted while it is shown.
-  static const resultPage = 4;
-  int get tab => page == resultPage ? 1 : page;
+  /// list or trend screen, and the originating tab stays highlighted while
+  /// it is shown.
+  static const resultPage = 5;
+  int get tab {
+    if (page != resultPage) return page;
+    final from = history.lastOrNull?.page;
+    return from != null && from < resultPage ? from : 1;
+  }
 
   /// Back to the grading list: a step back when the result was opened from
   /// it, so the list is not stacked again behind the result.
@@ -159,8 +166,9 @@ class _AppShellState extends State<AppShell> {
         CaptureScreen(
           controller: c,
           onResult: () => go(resultPage),
-          onSettings: () => go(3),
+          onSettings: () => go(4),
         ),
+        TrendScreen(controller: c, onResult: () => go(resultPage)),
         UsageScreen(controller: c),
         SettingsScreen(controller: c),
         ResultScreen(controller: c, onNext: toList),

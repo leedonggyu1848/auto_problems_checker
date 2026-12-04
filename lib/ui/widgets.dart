@@ -78,7 +78,7 @@ class StudentNameField extends StatefulWidget {
   final TextEditingController controller;
   final List<String> names;
   final String label;
-  final bool enabled, clearable;
+  final bool enabled, clearable, pickable;
   final ValueChanged<String>? onChanged, onSubmitted;
   const StudentNameField({
     required this.controller,
@@ -86,6 +86,7 @@ class StudentNameField extends StatefulWidget {
     this.label = '학생 이름',
     this.enabled = true,
     this.clearable = false,
+    this.pickable = false,
     this.onChanged,
     this.onSubmitted,
     super.key,
@@ -139,6 +140,21 @@ class _StudentNameFieldState extends State<StudentNameField> {
                   setState(() {});
                   widget.onChanged?.call('');
                 },
+              )
+            : widget.pickable && widget.enabled && widget.names.isNotEmpty
+            ? PopupMenuButton<String>(
+                icon: const Icon(Icons.arrow_drop_down),
+                tooltip: '학생 선택',
+                onSelected: (name) {
+                  controller.text = name;
+                  focus.unfocus();
+                  setState(() {});
+                  widget.onChanged?.call(name);
+                },
+                itemBuilder: (_) => [
+                  for (final name in widget.names)
+                    PopupMenuItem(value: name, child: Text(name)),
+                ],
               )
             : null,
       ),

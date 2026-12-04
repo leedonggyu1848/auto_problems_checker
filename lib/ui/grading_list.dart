@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../domain/grading_engine.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
 import 'grading_progress.dart';
@@ -40,13 +45,11 @@ const _red = Color(0xffad5547), _amber = Color(0xff976422);
 class GradingList extends StatefulWidget {
   final AppController controller;
   final VoidCallback onResult, onSettings;
-  final VoidCallback? onRequested;
 
   /// Opens a submission's photos for cropping and other edits.
   final void Function(Submission) onEdit;
   const GradingList({
     required this.controller,
-    this.onRequested,
     required this.onResult,
     required this.onSettings,
     required this.onEdit,
@@ -116,10 +119,7 @@ class _GradingListState extends State<GradingList> {
     final photos = targets.fold<int>(0, (n, s) => n + s.imagePaths.length);
     if (!await confirmSend(photos)) return;
     c.requestGrading([for (final s in targets) s.id]);
-    if (mounted) {
-      setState(() => selected.removeAll(targets.map((s) => s.id)));
-      widget.onRequested?.call();
-    }
+    if (mounted) setState(() => selected.removeAll(targets.map((s) => s.id)));
   }
 
   _Filter statusOf(Submission s) {
@@ -159,14 +159,12 @@ class _GradingListState extends State<GradingList> {
     if (!await confirmSend(s.imagePaths.length)) return;
     final c = widget.controller;
     c.requestGrading([s.id]);
-    if (mounted) widget.onRequested?.call();
   }
 
   Future<void> gradeMany(List<Submission> ready, {String? exam}) async {
     final photos = ready.fold<int>(0, (n, s) => n + s.imagePaths.length);
     if (!await confirmSend(photos)) return;
     widget.controller.requestGrading([for (final s in ready) s.id]);
-    if (mounted) widget.onRequested?.call();
   }
 
   Future<void> deleteSelected() async {
@@ -185,7 +183,7 @@ class _GradingListState extends State<GradingList> {
         title: Text('답안 ${doomed.length}건 삭제'),
         content: Text(
           '사진 ${photos.length}장도 함께 삭제합니다.'
-          '${graded > 0 ? '\n채점 이력 $graded건도 함께 삭제합니다.' : ''}',
+          '${graded > 0 ? '\n채점 결과 $graded건도 함께 삭제합니다.' : ''}',
         ),
         actions: [
           TextButton(
@@ -211,6 +209,32 @@ class _GradingListState extends State<GradingList> {
     }
   }
 
+  /// Grading results of the checked submissions, in list order; ungraded
+  /// ones have nothing to export.
+  List<GradeResult> get chosenResults {
+    final c = widget.controller;
+    return [for (final s in chosen) ...c.results.where((r) => r.id == s.id)];
+  }
+
+  Future<void> saveCsv(List<GradeResult> results) =>
+      widget.controller.run('CSV 파일 저장 중', () async {
+        await FilePicker.saveFile(
+          dialogTitle: '채점 결과 CSV 저장',
+          fileName: 'wordmark-results.csv',
+          mimeType: 'text/csv',
+          bytes: Uint8List.fromList(utf8.encode(resultsCsv(results))),
+        );
+      });
+
+  Future<void> copyCsv(List<GradeResult> results) async {
+    await Clipboard.setData(ClipboardData(text: resultsCsv(results)));
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('채점 결과 ${results.length}건 복사됨')));
+    }
+  }
+
   Future<void> delete(Submission s) async {
     final c = widget.controller;
     final result = c.results.where((r) => r.id == s.id).firstOrNull;
@@ -224,7 +248,7 @@ class _GradingListState extends State<GradingList> {
         title: Text('${s.student} · ${s.attempt}회차 삭제'),
         content: Text(
           result != null
-              ? '채점 이력과 사진 ${photos.length}장도 함께 삭제합니다.'
+              ? '채점 결과와 사진 ${photos.length}장도 함께 삭제합니다.'
               : '사진 ${photos.length}장도 함께 삭제합니다.',
         ),
         actions: [
@@ -264,6 +288,7 @@ class _GradingListState extends State<GradingList> {
       (exams[s.exam] ??= []).add(s);
     }
     final ready = c.readySubmissions;
+    final exportable = chosenResults;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -313,6 +338,27 @@ class _GradingListState extends State<GradingList> {
                   onPressed: deletable > 0 ? deleteSelected : null,
                   icon: const Icon(Icons.delete_outline),
                   label: Text('선택 삭제 $deletable'),
+                ),
+                MenuAnchor(
+                  menuChildren: [
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.save_alt),
+                      onPressed: () => saveCsv(exportable),
+                      child: const Text('파일로 저장'),
+                    ),
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.copy),
+                      onPressed: () => copyCsv(exportable),
+                      child: const Text('클립보드에 복사'),
+                    ),
+                  ],
+                  builder: (context, menu, _) => OutlinedButton.icon(
+                    onPressed: exportable.isEmpty
+                        ? null
+                        : () => menu.isOpen ? menu.close() : menu.open(),
+                    icon: const Icon(Icons.table_view_outlined),
+                    label: Text('CSV 추출 ${exportable.length}'),
+                  ),
                 ),
                 TextButton(
                   onPressed: () => setState(selected.clear),

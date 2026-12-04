@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -151,7 +152,7 @@ class AppController extends ChangeNotifier {
             ? e.message
             : e is FormatException
             ? e.message
-            : '채점을 완료하지 못했습니다. 채점 이력을 확인하세요.';
+            : '채점을 완료하지 못했습니다. 채점 목록을 확인하세요.';
         notifyListeners();
         return 0;
       }),
@@ -260,6 +261,7 @@ class AppController extends ChangeNotifier {
           ...submissions.where((s) => s.id != job['id']),
         ];
       }
+      submissions = withOrphanResults(submissions, results);
       try {
         config = await settings.load();
       } catch (_) {
@@ -620,11 +622,16 @@ class AppController extends ChangeNotifier {
   ) async {
     if (pages.isEmpty) throw const FormatException('답안 사진을 한 장 이상 선택하세요.');
     final saved = await store.saveAttemptPages(exam, student, pages);
+    // Results kept from before submissions existed hold attempt numbers
+    // without folders; never reuse one of them.
+    final taken = submissions
+        .where((s) => s.exam == exam && s.student == student)
+        .fold(0, (n, s) => max(n, s.attempt));
     final submission = Submission(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       exam: exam,
       student: student,
-      attempt: saved.attempt,
+      attempt: max(saved.attempt, taken + 1),
       imagePaths: saved.paths,
       savedAt: DateTime.now(),
     );
@@ -861,7 +868,7 @@ class AppController extends ChangeNotifier {
       for (final r in results)
         if (chosen.contains(r.id)) r,
     ];
-    if (doomed.isEmpty) throw const FormatException('삭제할 채점 이력이 없습니다.');
+    if (doomed.isEmpty) throw const FormatException('삭제할 채점 결과가 없습니다.');
     final gone = {for (final r in doomed) r.id};
     final doomedSubmissions = [
       for (final s in submissions)
@@ -1033,4 +1040,38 @@ List<T> restoreById<T>(
     present.add(id);
   }
   return result;
+}
+
+/// [submissions] plus one for every result that has none, so results kept
+/// from versions without submissions still show in the grading list, the
+/// only place results are opened. Each gets the next attempt numbers for
+/// its exam and student, oldest first.
+List<Submission> withOrphanResults(
+  List<Submission> submissions,
+  List<GradeResult> results,
+) {
+  final ids = {for (final s in submissions) s.id};
+  final orphans = [
+    for (final r in results)
+      if (!ids.contains(r.id)) r,
+  ]..sort((a, b) => a.date.compareTo(b.date));
+  if (orphans.isEmpty) return submissions;
+  final last = <(String, String), int>{};
+  for (final s in submissions) {
+    final id = (s.exam, s.student);
+    last[id] = max(last[id] ?? 0, s.attempt);
+  }
+  return [
+    ...submissions,
+    for (final r in orphans)
+      Submission(
+        id: r.id,
+        exam: r.exam,
+        student: r.student,
+        attempt: last[(r.exam, r.student)] =
+            (last[(r.exam, r.student)] ?? 0) + 1,
+        imagePaths: r.imagePaths,
+        savedAt: r.date,
+      ),
+  ];
 }

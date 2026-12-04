@@ -134,7 +134,7 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.textContaining('회차 저장됨'), findsNothing);
-      await tester.tap(find.text('채점 이력').last);
+      await tester.tap(find.text('사용량').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();

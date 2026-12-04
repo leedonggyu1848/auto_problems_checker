@@ -1,0 +1,206 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wordmark/app_controller.dart';
+import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/domain/editor_draft.dart';
+import 'package:wordmark/ui/grading_list.dart';
+import 'package:wordmark/ui/capture_screen.dart';
+
+import 'memory_draft_store.dart';
+
+void main() {
+  late AppController c;
+  setUp(() {
+    final dir = Directory.systemTemp.createTempSync('browse');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    c.submissions = [
+      for (final (id, exam, name, day) in [
+        ('a', '시험 A', '김 민수', 4),
+        ('b', '시험 B', '이민수', 5),
+      ])
+        Submission(
+          id: id,
+          exam: exam,
+          student: name,
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, day),
+        ),
+    ];
+  });
+  Future<void> mount(WidgetTester t, {bool capture = false}) async {
+    t.view.physicalSize = const Size(1300, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: capture
+                ? CaptureScreen(
+                    controller: c,
+                    onResult: () {},
+                    onSettings: () {},
+                  )
+                : GradingList(
+                    controller: c,
+                    onResult: () {},
+                    onSettings: () {},
+                    onEdit: (_) {},
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  testWidgets(
+    'shared search suggestions deduplicate results and prioritize prefix then recency',
+    (t) async {
+      c.results = [
+        for (final (id, name, day) in [
+          ('r1', '민수', 6),
+          ('r2', '이민수', 7),
+          ('r3', '민지', 8),
+        ])
+          GradeResult(
+            id: id,
+            exam: '시험',
+            student: name,
+            imagePaths: const [],
+            date: DateTime(2026, 12, day),
+            items: const [],
+          ),
+      ];
+      expect(c.studentNames, ['민지', '이민수', '민수', '김 민수']);
+      await mount(t);
+      await t.enterText(find.byType(TextField), '민');
+      await t.pumpAndSettle();
+      final names = t
+          .widgetList<ListTile>(find.byType(ListTile))
+          .map((w) => (w.title! as Text).data)
+          .toList();
+      expect(names.take(4), ['민지', '민수', '이민수', '김 민수']);
+      await t.tap(find.widgetWithText(ListTile, '김 민수'));
+      await t.pump();
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        '김 민수',
+      );
+      expect(find.text('시험 B'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'all groups collapse and expand; individual toggle remains usable',
+    (t) async {
+      await mount(t);
+      await t.tap(find.text('모두 접기'));
+      await t.pump();
+      expect(c.collapsedExams, {'시험 A', '시험 B'});
+      expect(find.text('김 민수'), findsNothing);
+      await t.tap(find.text('모두 펼치기'));
+      await t.pump();
+      expect(c.collapsedExams, isEmpty);
+      expect(find.text('김 민수'), findsOneWidget);
+      await t.tap(find.text('시험 A'));
+      await t.pump();
+      expect(c.collapsedExams, {'시험 A'});
+      await t.tap(find.text('시험 A'));
+      await t.pump();
+      expect(c.collapsedExams, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'partial whitespace insensitive search combines with status and clears',
+    (t) async {
+      await mount(t);
+      await t.enterText(find.byType(TextField), '김민');
+      await t.pump();
+      expect(find.text('시험 A'), findsOneWidget);
+      expect(find.text('시험 B'), findsNothing);
+      await t.tap(find.text('확인 전 0'));
+      await t.pump();
+      expect(find.text('검색 결과 없음'), findsOneWidget);
+      await t.tap(find.text('전체 2'));
+      await t.pump();
+      await t.tap(find.byTooltip('검색 지우기'));
+      await t.pump();
+      expect(find.text('시험 B'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'date picker filters saved day with search and status, and clears',
+    (t) async {
+      await mount(t);
+      await t.tap(find.text('날짜 선택'));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.edit_outlined));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).last, '12/04/2026');
+      await t.tap(find.text('선택'));
+      await t.pumpAndSettle();
+      expect(find.text('12월 4일 결과'), findsOneWidget);
+      expect(find.text('시험 B'), findsNothing);
+      await t.enterText(find.byType(TextField), '민 수');
+      await t.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pump();
+      expect(find.text('시험 A'), findsOneWidget);
+      await t.tap(find.text('확인 전 0'));
+      await t.pump();
+      expect(find.text('검색 결과 없음'), findsOneWidget);
+      await t.tap(find.text('전체 2'));
+      await t.pump();
+      await t.tap(find.text('전체 날짜'));
+      await t.pump();
+      expect(find.text('시험 B'), findsOneWidget);
+    },
+  );
+
+  testWidgets('capture suggestions select into draft and allow new names', (
+    t,
+  ) async {
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 10, height: 10)),
+    );
+    c.updateDraft(
+      'submission',
+      EditorDraft(
+        name: '새 시험',
+        photos: [DraftPhoto(original: photo, prepared: photo)],
+      ),
+    );
+    await mount(t, capture: true);
+    final field = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == '학생 이름',
+    );
+    await t.enterText(field, '민');
+    await t.pumpAndSettle();
+    expect(find.text('이민수'), findsOneWidget);
+    await t.tap(find.text('김 민수'));
+    await t.pump();
+    expect(t.widget<TextField>(field).controller!.text, '김 민수');
+    expect(c.drafts['submission']!.student, '김 민수');
+    await t.enterText(field, '새 학생');
+    await t.pump();
+    expect(c.drafts['submission']!.student, '새 학생');
+    await t.runAsync(() async {
+      await t.tap(find.text('저장'));
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+    await t.pumpAndSettle();
+    expect(c.submissions.any((s) => s.student == '새 학생'), isTrue);
+    expect(c.drafts['submission']?.student ?? '', isEmpty);
+  });
+}

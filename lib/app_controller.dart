@@ -593,6 +593,17 @@ class AppController extends ChangeNotifier {
     for (final k in keySheets) k.exam,
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
+  /// Distinct student names, most recent use first.
+  List<String> get studentNames {
+    final uses = [
+      for (final s in submissions) (name: s.student, date: s.savedAt),
+      for (final r in results) (name: r.student, date: r.date),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    return {for (final use in uses) use.name.trim()}
+        .where((name) => name.isNotEmpty && name != '이름 없음')
+        .toList();
+  }
+
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);
 
   /// Whether [s] has a result a teacher has not checked yet.

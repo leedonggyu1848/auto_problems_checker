@@ -445,14 +445,7 @@ class AppController extends ChangeNotifier {
       };
       if (selectedKeyId == id) selectedKeyId = null;
     });
-    final inUse = _referencedImagePaths();
-    final orphanPaths = {
-      for (final p in key.imagePaths)
-        if (!inUse.contains(p)) p,
-    }.toList();
-    if (orphanPaths.isNotEmpty) {
-      await store.deletePages(orphanPaths);
-    }
+    await _deleteUnreferenced(key.imagePaths);
   }
 
   Future<String> extractKey(List<Uint8List> images) =>
@@ -902,10 +895,7 @@ class AppController extends ChangeNotifier {
       await store.deletePages(paths);
       rethrow;
     }
-    final referenced = _referencedImagePaths();
-    await store.deletePages(
-      s.imagePaths.where((path) => !referenced.contains(path)).toList(),
-    );
+    await _deleteUnreferenced(s.imagePaths);
   }
 
   /// Deletes the chosen submissions (graded or not), any grading results with
@@ -974,6 +964,17 @@ class AppController extends ChangeNotifier {
     for (final s in keySheets) ...s.imagePaths,
   };
 
+  Future<void> _deleteUnreferenced(Iterable<String> paths) async {
+    final inUse = _referencedImagePaths();
+    final orphanPaths = {
+      for (final p in paths)
+        if (!inUse.contains(p)) p,
+    }.toList();
+    if (orphanPaths.isNotEmpty) {
+      await store.deletePages(orphanPaths);
+    }
+  }
+
   Future<void> _removeRecords(Set<String> ids, List<String> imagePaths) async {
     await _commit(() {
       submissions = [
@@ -988,14 +989,7 @@ class AppController extends ChangeNotifier {
         current = null;
       }
     });
-    final inUse = _referencedImagePaths();
-    final orphanPaths = {
-      for (final p in imagePaths)
-        if (!inUse.contains(p)) p,
-    }.toList();
-    if (orphanPaths.isNotEmpty) {
-      await store.deletePages(orphanPaths);
-    }
+    await _deleteUnreferenced(imagePaths);
   }
 
   Future<void> _update(String id, Submission Function(Submission) change) =>

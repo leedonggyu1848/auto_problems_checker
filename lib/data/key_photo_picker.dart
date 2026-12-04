@@ -7,24 +7,27 @@ import 'local_store.dart';
 import 'vlm_provider.dart';
 
 class KeyPhotoPicker {
+  final bool prepare;
+  KeyPhotoPicker({this.prepare = true});
+
+  Future<Uint8List> read(Uint8List bytes) async =>
+      prepare ? prepareImage(bytes) : bytes;
   Future<List<Uint8List>> pick({bool camera = false}) async {
     if (camera) {
       final photo = await ImagePicker().pickImage(source: ImageSource.camera);
-      return photo == null
-          ? []
-          : [await prepareImage(await photo.readAsBytes())];
+      return photo == null ? [] : [await read(await photo.readAsBytes())];
     }
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['jpg', 'jpeg', 'png'],
     );
-    if (files.length > VlmProvider.maxKeyPhotos) {
+    if (prepare && files.length > VlmProvider.maxKeyPhotos) {
       throw const ApiFailure('정답지 사진은 최대 20장 선택하세요.');
     }
     final photos = <Uint8List>[];
     for (final file in files) {
-      photos.add(await prepareImage(await file.readAsBytes()));
-      validateKeyPhotos(photos);
+      photos.add(await read(await file.readAsBytes()));
+      if (prepare) validateKeyPhotos(photos);
     }
     return photos;
   }

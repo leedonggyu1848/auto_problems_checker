@@ -34,7 +34,12 @@ void main() {
         selected: 1,
         photos: [
           DraftPhoto(original: cropped, prepared: cropped, uncropped: original),
-          DraftPhoto(original: other, prepared: other, cropFailed: true),
+          DraftPhoto(
+            original: other,
+            prepared: other,
+            cropFailed: true,
+            scanned: true,
+          ),
         ],
       ),
     );
@@ -45,7 +50,12 @@ void main() {
         student: 'Student',
         submissionId: 'attempt',
         photos: [
-          DraftPhoto(original: original, prepared: cropped, uncropped: other),
+          DraftPhoto(
+            original: original,
+            prepared: cropped,
+            uncropped: other,
+            scanned: true,
+          ),
         ],
       ),
     );
@@ -61,8 +71,10 @@ void main() {
     expect(key.photos.first.uncropped, original);
     expect(key.photos.last.prepared, other);
     expect(key.photos.last.cropFailed, isTrue);
+    expect(key.photos.last.scanned, isTrue);
     final submission = restored.drafts['submission']!;
     expect(submission.student, 'Student');
+    expect(submission.photos.single.scanned, isTrue);
     expect(submission.submissionId, 'attempt');
     expect(submission.photos.single.original, original);
     expect(submission.photos.single.prepared, cropped);

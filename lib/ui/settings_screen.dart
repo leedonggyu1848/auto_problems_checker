@@ -205,71 +205,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: const Text('모델 목록 불러오기'),
                 ),
                 const SizedBox(height: 18),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    '${vendor.name}:$selected:${models.map((m) => m.id).join(',')}',
-                  ),
-                  initialValue: selected,
-                  isExpanded: true,
-                  menuMaxHeight: 360,
-                  decoration: const InputDecoration(labelText: '모델 선택'),
-
-                  items: models
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m.id,
-                          child: Text(
-                            m.label == m.id ? m.id : '${m.label} · ${m.id}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: locked || !loaded || models.isEmpty
-                      ? null
-                      : (v) => setState(() {
-                          if (v != selected) resetReasoning();
-                          selected = v;
-                        }),
-                ),
+                _modelSelector(locked),
                 if (loaded && models.isEmpty) ...[
                   const SizedBox(height: 12),
                   const Text('조회된 모델 없음'),
                 ],
                 const SizedBox(height: 18),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 220,
-                      child: DropdownButtonFormField<ReasoningOption>(
-                        key: ValueKey(
-                          'reasoning:${reasoning.id}:${reasoningOptions.map((o) => o.id).join(',')}',
-                        ),
-                        initialValue: reasoning,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: '추론 수준'),
-                        items: [
-                          for (final o in reasoningOptions)
-                            DropdownMenuItem(value: o, child: Text(o.label)),
-                        ],
-                        onChanged: locked || reasoningOptions.length < 2
-                            ? null
-                            : (v) => setState(() => reasoning = v!),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed:
-                          locked || selected == null || effectiveKey.isEmpty
-                          ? null
-                          : checkReasoning,
-                      icon: const Icon(Icons.tune),
-                      label: const Text('추론 수준 확인'),
-                    ),
-                  ],
-                ),
+                _connectionActions(locked),
                 if (reasoningChecked && reasoningOptions.length == 1) ...[
                   const SizedBox(height: 8),
                   const Text('이 모델은 추론 수준 설정을 받지 않습니다.'),
@@ -294,35 +236,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  c.config == null ? '미연결' : '연결됨 · ${c.config!.vendor.name}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (c.config != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      '현재 모델: ${c.config!.model}\n'
-                      '추론 수준: ${c.config!.reasoning?.label ?? ReasoningOption.auto.label}',
-                    ),
-                  ),
-                if (locked) ...[
-                  const SizedBox(height: 16),
-                  const Text('실행 환경 변수 설정 사용 중'),
-                ],
-                const SizedBox(height: 16),
-                const Text(
-                  'JSON: provider, model, api_key\n.env: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY',
-                ),
-              ],
-            ),
-          ),
+          _connectionStatus(c, context, locked),
         ),
       ],
     );
   }
+
+  Widget _connectionActions(bool locked) => Wrap(
+    spacing: 12,
+    runSpacing: 12,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      SizedBox(
+        width: 220,
+        child: DropdownButtonFormField<ReasoningOption>(
+          key: ValueKey(
+            'reasoning:${reasoning.id}:${reasoningOptions.map((o) => o.id).join(',')}',
+          ),
+          initialValue: reasoning,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '추론 수준'),
+          items: [
+            for (final o in reasoningOptions)
+              DropdownMenuItem(value: o, child: Text(o.label)),
+          ],
+          onChanged: locked || reasoningOptions.length < 2
+              ? null
+              : (v) => setState(() => reasoning = v!),
+        ),
+      ),
+      OutlinedButton.icon(
+        onPressed: locked || selected == null || effectiveKey.isEmpty
+            ? null
+            : checkReasoning,
+        icon: const Icon(Icons.tune),
+        label: const Text('추론 수준 확인'),
+      ),
+    ],
+  );
+  Widget _modelSelector(bool locked) => DropdownButtonFormField<String>(
+    key: ValueKey(
+      '${vendor.name}:$selected:${models.map((m) => m.id).join(',')}',
+    ),
+    initialValue: selected,
+    isExpanded: true,
+    menuMaxHeight: 360,
+    decoration: const InputDecoration(labelText: '모델 선택'),
+
+    items: models
+        .map(
+          (m) => DropdownMenuItem(
+            value: m.id,
+            child: Text(
+              m.label == m.id ? m.id : '${m.label} · ${m.id}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        )
+        .toList(),
+    onChanged: locked || !loaded || models.isEmpty
+        ? null
+        : (v) => setState(() {
+            if (v != selected) resetReasoning();
+            selected = v;
+          }),
+  );
+  Widget _connectionStatus(
+    AppController c,
+    BuildContext context,
+    bool locked,
+  ) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          c.config == null ? '미연결' : '연결됨 · ${c.config!.vendor.name}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (c.config != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '현재 모델: ${c.config!.model}\n'
+              '추론 수준: ${c.config!.reasoning?.label ?? ReasoningOption.auto.label}',
+            ),
+          ),
+        if (locked) ...[
+          const SizedBox(height: 16),
+          const Text('실행 환경 변수 설정 사용 중'),
+        ],
+        const SizedBox(height: 16),
+        const Text(
+          'JSON: provider, model, api_key\n.env: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY',
+        ),
+      ],
+    ),
+  );
 }

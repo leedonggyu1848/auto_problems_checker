@@ -289,60 +289,7 @@ class _GradingListState extends State<GradingList> {
             onChanged: (_) => setState(() {}),
           ),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              icon: const Icon(Icons.calendar_today),
-              label: Text(
-                date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
-              ),
-              onPressed: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  helpText: '날짜 선택',
-                  cancelText: '취소',
-                  confirmText: '선택',
-                  fieldLabelText: '날짜',
-                  fieldHintText: '월/일/연도',
-                  errorFormatText: '날짜 형식을 확인하세요.',
-                  errorInvalidText: '선택할 수 없는 날짜입니다.',
-                  initialDate: date ?? DateTime.now(),
-                  firstDate: DateTime(1900),
-                  lastDate: DateTime(2100, 12, 31),
-                );
-                if (picked != null && mounted) setState(() => date = picked);
-              },
-            ),
-            if (date != null)
-              TextButton(
-                onPressed: () => setState(() => date = null),
-                child: const Text('전체 날짜'),
-              ),
-            TextButton.icon(
-              icon: Icon(
-                exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
-                    ? Icons.unfold_more
-                    : Icons.unfold_less,
-              ),
-              label: Text(
-                exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
-                    ? '모두 펼치기'
-                    : '모두 접기',
-              ),
-              onPressed: exams.isEmpty
-                  ? null
-                  : () => setState(() {
-                      if (exams.keys.every(c.collapsedExams.contains)) {
-                        c.collapsedExams.removeAll(exams.keys);
-                      } else {
-                        c.collapsedExams.addAll(exams.keys);
-                      }
-                    }),
-            ),
-          ],
-        ),
+        _examGroups(context, exams, c),
         const SizedBox(height: 16),
         if (c.config == null)
           Panel(
@@ -358,91 +305,13 @@ class _GradingListState extends State<GradingList> {
           ),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final f in _Filter.primary)
-                ChoiceChip(
-                  label: Text('${f.label} ${counts[f]}'),
-                  selected: filter == f,
-                  onSelected: (_) => setState(() => filter = f),
-                ),
-              MenuAnchor(
-                menuChildren: [
-                  for (final f in _Filter.more)
-                    MenuItemButton(
-                      leadingIcon: Icon(
-                        filter == f ? Icons.check : null,
-                        size: 18,
-                      ),
-                      onPressed: () => setState(() => filter = f),
-                      child: Text('${f.label} ${counts[f]}'),
-                    ),
-                ],
-                builder: (context, menu, _) {
-                  final active = _Filter.more.contains(filter);
-                  return ChoiceChip(
-                    avatar: const Icon(Icons.expand_more, size: 18),
-                    label: Text(
-                      active ? '${filter.label} ${counts[filter]}' : '더보기',
-                    ),
-                    selected: active,
-                    showCheckmark: false,
-                    tooltip: '다른 상태로 거르기',
-                    onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
-                  );
-                },
-              ),
-              if (selected.isEmpty)
-                FilledButton.icon(
-                  onPressed: ready.isNotEmpty && c.config != null
-                      ? () => gradeMany(ready)
-                      : null,
-                  icon: const Icon(Icons.send),
-                  label: Text('전체 채점 ${ready.length}'),
-                )
-              else ...[
-                FilledButton.icon(
-                  onPressed: c.config != null && gradable > 0
-                      ? gradeSelected
-                      : null,
-                  icon: const Icon(Icons.send),
-                  label: Text('선택 채점 $gradable'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: deletable > 0 ? deleteSelected : null,
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text('선택 삭제 $deletable'),
-                ),
-                MenuAnchor(
-                  menuChildren: [
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.save_alt),
-                      onPressed: () => saveCsv(exportable),
-                      child: const Text('파일로 저장'),
-                    ),
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.copy),
-                      onPressed: () => copyCsv(exportable),
-                      child: const Text('클립보드에 복사'),
-                    ),
-                  ],
-                  builder: (context, menu, _) => OutlinedButton.icon(
-                    onPressed: exportable.isEmpty
-                        ? null
-                        : () => menu.isOpen ? menu.close() : menu.open(),
-                    icon: const Icon(Icons.table_view_outlined),
-                    label: Text('CSV 추출 ${exportable.length}'),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(selected.clear),
-                  child: const Text('선택 해제'),
-                ),
-              ],
-            ],
+          child: _listActions(
+            counts,
+            ready,
+            c,
+            gradable,
+            deletable,
+            exportable,
           ),
         ),
         if (shown.isEmpty)
@@ -474,6 +343,151 @@ class _GradingListState extends State<GradingList> {
       ],
     );
   }
+
+  Widget _listActions(
+    Map<_Filter, int> counts,
+    List<Submission> ready,
+    AppController c,
+    int gradable,
+    int deletable,
+    List<GradeResult> exportable,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      for (final f in _Filter.primary)
+        ChoiceChip(
+          label: Text('${f.label} ${counts[f]}'),
+          selected: filter == f,
+          onSelected: (_) => setState(() => filter = f),
+        ),
+      MenuAnchor(
+        menuChildren: [
+          for (final f in _Filter.more)
+            MenuItemButton(
+              leadingIcon: Icon(filter == f ? Icons.check : null, size: 18),
+              onPressed: () => setState(() => filter = f),
+              child: Text('${f.label} ${counts[f]}'),
+            ),
+        ],
+        builder: (context, menu, _) {
+          final active = _Filter.more.contains(filter);
+          return ChoiceChip(
+            avatar: const Icon(Icons.expand_more, size: 18),
+            label: Text(active ? '${filter.label} ${counts[filter]}' : '더보기'),
+            selected: active,
+            showCheckmark: false,
+            tooltip: '다른 상태로 거르기',
+            onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
+          );
+        },
+      ),
+      if (selected.isEmpty)
+        FilledButton.icon(
+          onPressed: ready.isNotEmpty && c.config != null
+              ? () => gradeMany(ready)
+              : null,
+          icon: const Icon(Icons.send),
+          label: Text('전체 채점 ${ready.length}'),
+        )
+      else ...[
+        FilledButton.icon(
+          onPressed: c.config != null && gradable > 0 ? gradeSelected : null,
+          icon: const Icon(Icons.send),
+          label: Text('선택 채점 $gradable'),
+        ),
+        OutlinedButton.icon(
+          onPressed: deletable > 0 ? deleteSelected : null,
+          icon: const Icon(Icons.delete_outline),
+          label: Text('선택 삭제 $deletable'),
+        ),
+        MenuAnchor(
+          menuChildren: [
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.save_alt),
+              onPressed: () => saveCsv(exportable),
+              child: const Text('파일로 저장'),
+            ),
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.copy),
+              onPressed: () => copyCsv(exportable),
+              child: const Text('클립보드에 복사'),
+            ),
+          ],
+          builder: (context, menu, _) => OutlinedButton.icon(
+            onPressed: exportable.isEmpty
+                ? null
+                : () => menu.isOpen ? menu.close() : menu.open(),
+            icon: const Icon(Icons.table_view_outlined),
+            label: Text('CSV 추출 ${exportable.length}'),
+          ),
+        ),
+        TextButton(
+          onPressed: () => setState(selected.clear),
+          child: const Text('선택 해제'),
+        ),
+      ],
+    ],
+  );
+  Widget _examGroups(
+    BuildContext context,
+    Map<String, List<Submission>> exams,
+    AppController c,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      OutlinedButton.icon(
+        icon: const Icon(Icons.calendar_today),
+        label: Text(
+          date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
+        ),
+        onPressed: () async {
+          final picked = await showDatePicker(
+            context: context,
+            helpText: '날짜 선택',
+            cancelText: '취소',
+            confirmText: '선택',
+            fieldLabelText: '날짜',
+            fieldHintText: '월/일/연도',
+            errorFormatText: '날짜 형식을 확인하세요.',
+            errorInvalidText: '선택할 수 없는 날짜입니다.',
+            initialDate: date ?? DateTime.now(),
+            firstDate: DateTime(1900),
+            lastDate: DateTime(2100, 12, 31),
+          );
+          if (picked != null && mounted) setState(() => date = picked);
+        },
+      ),
+      if (date != null)
+        TextButton(
+          onPressed: () => setState(() => date = null),
+          child: const Text('전체 날짜'),
+        ),
+      TextButton.icon(
+        icon: Icon(
+          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+              ? Icons.unfold_more
+              : Icons.unfold_less,
+        ),
+        label: Text(
+          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+              ? '모두 펼치기'
+              : '모두 접기',
+        ),
+        onPressed: exams.isEmpty
+            ? null
+            : () => setState(() {
+                if (exams.keys.every(c.collapsedExams.contains)) {
+                  c.collapsedExams.removeAll(exams.keys);
+                } else {
+                  c.collapsedExams.addAll(exams.keys);
+                }
+              }),
+      ),
+    ],
+  );
 }
 
 class _ExamGroup extends StatelessWidget {
@@ -525,91 +539,15 @@ class _ExamGroup extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Checkbox(
-                tristate: true,
-                value: chosen == 0
-                    ? false
-                    : chosen == selectable.length
-                    ? true
-                    : null,
-                onChanged: selectable.isEmpty
-                    ? null
-                    : (_) => onSelect(selectable, chosen < selectable.length),
-                semanticLabel: '$exam 전체 선택',
-              ),
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () {
-                  collapsed
-                      ? c.collapsedExams.remove(exam)
-                      : c.collapsedExams.add(exam);
-                  onToggle();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        collapsed ? Icons.chevron_right : Icons.expand_more,
-                        semanticLabel: collapsed ? '펼치기' : '접기',
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        exam,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      if (collapsed) ...[
-                        const SizedBox(width: 8),
-                        Text('${students.length}명'),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 240,
-                child: DropdownButtonFormField<String?>(
-                  key: ValueKey('exam-key-$exam-${key?.id}-${c.keys.length}'),
-                  initialValue: key?.id,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: '답안지',
-                    isDense: true,
-                    prefixIcon: Icon(
-                      key == null ? Icons.link_off : Icons.link,
-                      color: key == null ? _amber : green,
-                    ),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('연결 안 함')),
-                    for (final k in c.keys)
-                      DropdownMenuItem(
-                        value: k.id,
-                        child: Text(
-                          '${k.name} · ${k.items.length}문항',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) =>
-                      c.run('답안지 연결 중', () => c.linkExamKey(exam, v)),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: ready.isNotEmpty && c.config != null
-                    ? () => onGradeExam(ready)
-                    : null,
-                icon: const Icon(Icons.send, size: 18),
-                label: Text('채점 ${ready.length}'),
-              ),
-            ],
+          _groupHeader(
+            chosen,
+            selectable,
+            collapsed,
+            c,
+            context,
+            students,
+            key,
+            ready,
           ),
           if (!collapsed) const SizedBox(height: 8),
           if (!collapsed)
@@ -674,6 +612,101 @@ class _ExamGroup extends StatelessWidget {
       ),
     );
   }
+
+  Widget _groupHeader(
+    int chosen,
+    List<String> selectable,
+    bool collapsed,
+    AppController c,
+    BuildContext context,
+    Map<String, List<Submission>> students,
+    AnswerKey? key,
+    List<Submission> ready,
+  ) => Wrap(
+    spacing: 12,
+    runSpacing: 12,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Checkbox(
+        tristate: true,
+        value: chosen == 0
+            ? false
+            : chosen == selectable.length
+            ? true
+            : null,
+        onChanged: selectable.isEmpty
+            ? null
+            : (_) => onSelect(selectable, chosen < selectable.length),
+        semanticLabel: '$exam 전체 선택',
+      ),
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          collapsed
+              ? c.collapsedExams.remove(exam)
+              : c.collapsedExams.add(exam);
+          onToggle();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                collapsed ? Icons.chevron_right : Icons.expand_more,
+                semanticLabel: collapsed ? '펼치기' : '접기',
+              ),
+              const SizedBox(width: 4),
+              Text(
+                exam,
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              if (collapsed) ...[
+                const SizedBox(width: 8),
+                Text('${students.length}명'),
+              ],
+            ],
+          ),
+        ),
+      ),
+      SizedBox(
+        width: 240,
+        child: DropdownButtonFormField<String?>(
+          key: ValueKey('exam-key-$exam-${key?.id}-${c.keys.length}'),
+          initialValue: key?.id,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: '답안지',
+            isDense: true,
+            prefixIcon: Icon(
+              key == null ? Icons.link_off : Icons.link,
+              color: key == null ? _amber : green,
+            ),
+          ),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('연결 안 함')),
+            for (final k in c.keys)
+              DropdownMenuItem(
+                value: k.id,
+                child: Text(
+                  '${k.name} · ${k.items.length}문항',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (v) => c.run('답안지 연결 중', () => c.linkExamKey(exam, v)),
+        ),
+      ),
+      OutlinedButton.icon(
+        onPressed: ready.isNotEmpty && c.config != null
+            ? () => onGradeExam(ready)
+            : null,
+        icon: const Icon(Icons.send, size: 18),
+        label: Text('채점 ${ready.length}'),
+      ),
+    ],
+  );
 }
 
 class _SubmissionTile extends StatelessWidget {
@@ -736,65 +769,88 @@ class _SubmissionTile extends StatelessWidget {
       onResult();
     }
 
-    return ListTile(
-      key: ValueKey(('submission', s.exam, s.student, s.attempt)),
-      onTap: grading ? null : onEdit,
-      contentPadding: EdgeInsets.zero,
-      leading: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Checkbox(
-            value: checked,
-            onChanged: (v) => onCheck(v!),
-            semanticLabel: '${s.student} 선택',
-          ),
-          Tooltip(
-            message: status,
-            child: Icon(icon, color: color),
-          ),
-        ],
-      ),
-      title: Text('${s.attempt}회차'),
-      subtitle: Text(
-        failed ? s.error! : '$status · 사진 ${s.imagePaths.length}장 · $date',
-        style: TextStyle(color: failed ? _red : null),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (result != null)
-            OutlinedButton(onPressed: openResult, child: const Text('결과'))
-          else if (linked && !grading)
-            FilledButton(
-              onPressed: onGrade,
-              child: Text(failed ? '재전송' : '채점'),
-            ),
-          PopupMenuButton<String>(
-            tooltip: '더 보기',
-            onSelected: (v) => switch (v) {
-              'photos' => showDialog<void>(
-                context: context,
-                builder: (_) => OriginalViewer(s.imagePaths),
-              ),
-              'edit' => onEdit(),
-              'regrade' => onGrade(),
-              'delete' => onDelete(),
-              _ => null,
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
-              if (!grading)
-                const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
-              if (result != null && linked && !grading)
-                const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
-              if (!grading)
-                const PopupMenuItem(value: 'delete', child: Text('삭제')),
-            ],
-          ),
-        ],
-      ),
+    return _submissionTile(
+      s,
+      grading,
+      status,
+      icon,
+      color,
+      failed,
+      date,
+      result,
+      linked,
+      context,
+      openResult,
     );
   }
+
+  Widget _submissionTile(
+    Submission s,
+    bool grading,
+    String status,
+    IconData icon,
+    Color color,
+    bool failed,
+    String date,
+    GradeResult? result,
+    bool linked,
+    BuildContext context,
+    VoidCallback openResult,
+  ) => ListTile(
+    key: ValueKey(('submission', s.exam, s.student, s.attempt)),
+    onTap: grading ? null : onEdit,
+    contentPadding: EdgeInsets.zero,
+    leading: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Checkbox(
+          value: checked,
+          onChanged: (v) => onCheck(v!),
+          semanticLabel: '${s.student} 선택',
+        ),
+        Tooltip(
+          message: status,
+          child: Icon(icon, color: color),
+        ),
+      ],
+    ),
+    title: Text('${s.attempt}회차'),
+    subtitle: Text(
+      failed ? s.error! : '$status · 사진 ${s.imagePaths.length}장 · $date',
+      style: TextStyle(color: failed ? _red : null),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (result != null)
+          OutlinedButton(onPressed: openResult, child: const Text('결과'))
+        else if (linked && !grading)
+          FilledButton(onPressed: onGrade, child: Text(failed ? '재전송' : '채점')),
+        PopupMenuButton<String>(
+          tooltip: '더 보기',
+          onSelected: (v) => switch (v) {
+            'photos' => showDialog<void>(
+              context: context,
+              builder: (_) => OriginalViewer(s.imagePaths),
+            ),
+            'edit' => onEdit(),
+            'regrade' => onGrade(),
+            'delete' => onDelete(),
+            _ => null,
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+            if (!grading)
+              const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+            if (result != null && linked && !grading)
+              const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
+            if (!grading)
+              const PopupMenuItem(value: 'delete', child: Text('삭제')),
+          ],
+        ),
+      ],
+    ),
+  );
 }

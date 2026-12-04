@@ -1,5 +1,3 @@
-import '../domain/photo_editor_controller.dart';
-
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,8 +9,9 @@ import '../data/key_photo_picker.dart';
 import '../data/local_store.dart';
 import '../domain/document_crop.dart';
 import '../domain/editor_draft.dart';
-import 'crop_dialog.dart';
+import '../domain/photo_editor_controller.dart';
 import 'camera_capture.dart';
+import 'crop_dialog.dart';
 
 mixin PhotoEditor<T extends StatefulWidget> on State<T> {
   AppController get editorApp;
@@ -58,11 +57,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
           }
           final prepared = [
             for (final p in incoming)
-              DraftPhoto(
-                original: p,
-                prepared: await prepareImage(p),
-                uncropped: null as Uint8List?,
-              ),
+              DraftPhoto(original: p, prepared: await prepareImage(p)),
           ];
           if (keyEditor) {
             validateKeyPhotos([

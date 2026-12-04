@@ -6,7 +6,6 @@ import '../app_controller.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/models.dart';
 import 'json_view.dart';
-
 import 'reference_editor.dart';
 
 /// Review of an extracted sheet: the photos beside the editable reference.

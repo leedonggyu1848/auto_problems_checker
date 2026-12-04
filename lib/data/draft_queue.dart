@@ -5,13 +5,13 @@ class DraftQueue {
   final DraftStore draftStore;
   final void Function() onChanged;
   DraftQueue(this.draftStore, this.onChanged);
-  final drafts = <String, EditorDraft>{};
-  final _pending = <String, EditorDraft>{};
+  final drafts = <DraftKind, EditorDraft>{};
+  final _pending = <DraftKind, EditorDraft>{};
   Future<void>? _saving;
   String? error;
-  final failed = <String>{};
+  final failed = <DraftKind>{};
 
-  void update(String kind, EditorDraft draft) {
+  void update(DraftKind kind, EditorDraft draft) {
     drafts[kind] = draft;
     _pending[kind] = draft;
     _saving ??= _drainDrafts();

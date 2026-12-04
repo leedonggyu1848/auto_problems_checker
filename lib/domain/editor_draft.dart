@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+enum DraftKind { key, submission }
+
 class DraftPhoto {
   final Uint8List original, prepared;
   final Uint8List? uncropped;

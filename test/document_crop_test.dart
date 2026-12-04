@@ -335,7 +335,7 @@ void main() {
       img.fill(blankImage, color: img.ColorRgb8(90, 90, 90));
       final blank = Uint8List.fromList(img.encodeJpg(blankImage));
       final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
-      c.drafts['submission'] = EditorDraft(
+      c.drafts[DraftKind.submission] = EditorDraft(
         name: 'Exam',
         student: 'Student',
         photos: [
@@ -373,7 +373,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1장 완료 · 1장 자동 인식 실패'), findsOneWidget);
       expect(find.text('2페이지 확인'), findsOneWidget);
-      expect(c.drafts['submission']!.photos.last.cropFailed, isTrue);
+      expect(c.drafts[DraftKind.submission]!.photos.last.cropFailed, isTrue);
       await tester.tap(find.text('2페이지 확인'));
       await tester.pumpAndSettle();
       final preview =
@@ -385,7 +385,7 @@ void main() {
       await tester.tap(find.byTooltip('이 페이지 삭제'));
       await tester.pumpAndSettle();
       expect(find.text('자동 자르기 실패'), findsNothing);
-      expect(c.drafts['submission']!.photos.single.cropFailed, isFalse);
+      expect(c.drafts[DraftKind.submission]!.photos.single.cropFailed, isFalse);
       expect(tester.takeException(), isNull);
     },
   );

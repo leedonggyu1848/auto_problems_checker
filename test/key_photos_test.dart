@@ -1,4 +1,4 @@
-import 'package:auto_problems_checker/domain/limits.dart';
+import 'package:wordmark/domain/limits.dart';
 
 import 'dart:io';
 import 'dart:typed_data';

@@ -62,7 +62,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     final c = widget.controller;
     exam.text = c.examNames.firstOrNull ?? '';
     if (widget.initialExamName != null) exam.text = widget.initialExamName!;
-    final draft = c.drafts['submission'];
+    final draft = c.drafts[DraftKind.submission];
     if (draft != null && !draft.isEmpty) {
       exam.text = draft.name;
       student.text = draft.student;
@@ -94,7 +94,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   }
 
   void stashDraft() => widget.controller.updateDraft(
-    'submission',
+    DraftKind.submission,
     EditorDraft(
       name: exam.text,
       student: student.text,

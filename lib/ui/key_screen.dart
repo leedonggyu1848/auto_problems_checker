@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
-import '../data/vlm_provider.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/document_crop.dart';
 import '../domain/grading_engine.dart';
@@ -58,7 +57,7 @@ class _KeyScreenState extends State<KeyScreen> {
   @override
   void initState() {
     super.initState();
-    final draft = widget.controller.drafts['key'];
+    final draft = widget.controller.drafts[DraftKind.key];
     if (draft != null) {
       name.text = draft.name;
       answers.text = draft.answers;
@@ -89,7 +88,7 @@ class _KeyScreenState extends State<KeyScreen> {
   }
 
   void stashDraft() => widget.controller.updateDraft(
-    'key',
+    DraftKind.key,
     EditorDraft(
       name: name.text,
       answers: answers.text,

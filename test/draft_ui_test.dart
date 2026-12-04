@@ -30,7 +30,7 @@ void main() {
         img.encodeJpg(img.Image(width: 30, height: 20)),
       );
       c.updateDraft(
-        'key',
+        DraftKind.key,
         EditorDraft(
           name: 'Key draft',
           answers: '1,apple',
@@ -40,7 +40,7 @@ void main() {
         ),
       );
       c.updateDraft(
-        'submission',
+        DraftKind.submission,
         EditorDraft(
           name: 'Exam',
           student: 'Student',
@@ -126,9 +126,9 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(c.submissions.first.student, 'Edited student');
-      expect(c.drafts['submission']!.photos, isEmpty);
-      expect(c.drafts['submission']!.student, isEmpty);
-      expect(c.drafts['key']!.photos, hasLength(1));
+      expect(c.drafts[DraftKind.submission]!.photos, isEmpty);
+      expect(c.drafts[DraftKind.submission]!.student, isEmpty);
+      expect(c.drafts[DraftKind.key]!.photos, hasLength(1));
       // The saved notice offers a shortcut yet still goes away by itself.
       expect(find.textContaining('회차 저장됨'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));

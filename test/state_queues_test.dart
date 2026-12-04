@@ -12,16 +12,16 @@ void main() {
     final store = FailingDraftStore();
     var notifications = 0;
     final queue = DraftQueue(store, () => notifications++);
-    queue.update('key', const EditorDraft(name: 'key'));
-    queue.update('submission', const EditorDraft(name: 'student'));
+    queue.update(DraftKind.key, const EditorDraft(name: DraftKind.key));
+    queue.update(DraftKind.submission, const EditorDraft(name: 'student'));
     await queue.flush();
-    expect(queue.failed, {'key', 'submission'});
+    expect(queue.failed, {DraftKind.key, DraftKind.submission});
     expect(notifications, 2);
     store.fail = false;
-    queue.update('key', const EditorDraft(name: 'retry'));
+    queue.update(DraftKind.key, const EditorDraft(name: 'retry'));
     await queue.flush();
     expect(queue.error, isNotNull);
-    queue.update('submission', const EditorDraft(name: 'retry'));
+    queue.update(DraftKind.submission, const EditorDraft(name: 'retry'));
     await queue.flush();
     expect(queue.error, isNull);
     expect(notifications, 3);
@@ -35,8 +35,8 @@ void main() {
           'id': 'pending',
           'student': 'A',
           'imagePaths': ['page.jpg'],
-          'key': {
-            'id': 'key',
+          DraftKind.key: {
+            'id': DraftKind.key,
             'name': 'Exam',
             'items': [
               {'index': 1, 'context': 'Answer'},
@@ -44,8 +44,8 @@ void main() {
           },
         },
       }, now: now);
-      expect(state.keys.single.id, 'key');
-      expect(state.examKeys, {'Exam': 'key'});
+      expect(state.keys.single.id, DraftKind.key);
+      expect(state.examKeys, {'Exam': DraftKind.key});
       expect(state.submissions.single.savedAt, now);
       expect(state.submissions.single.imagePaths, ['page.jpg']);
       expect(state.submissions.single.error, isNotNull);
@@ -75,10 +75,10 @@ void main() {
   test('draft queue coalesces pending writes and flushes latest', () async {
     final store = MemoryDraftStore();
     final queue = DraftQueue(store, () {});
-    queue.update('key', const EditorDraft(name: 'old'));
-    queue.update('key', const EditorDraft(name: 'new'));
+    queue.update(DraftKind.key, const EditorDraft(name: 'old'));
+    queue.update(DraftKind.key, const EditorDraft(name: 'new'));
     await queue.flush();
-    expect(store.saved['key']!.name, 'new');
+    expect(store.saved[DraftKind.key]!.name, 'new');
     expect(queue.error, isNull);
   });
   test('grading slots transfer in FIFO order and elapsed uses clock', () async {
@@ -103,7 +103,7 @@ void main() {
 class FailingDraftStore extends MemoryDraftStore {
   bool fail = true;
   @override
-  Future<void> save(String kind, EditorDraft draft) async {
+  Future<void> save(DraftKind kind, EditorDraft draft) async {
     if (fail) throw const FormatException('disk');
     await super.save(kind, draft);
   }

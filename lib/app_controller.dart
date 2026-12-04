@@ -26,10 +26,10 @@ class AppController extends ChangeNotifier {
   final LocalStore store;
   final DraftStore draftStore;
   late final _draftQueue = DraftQueue(draftStore, notifyListeners);
-  Map<String, EditorDraft> get drafts => _draftQueue.drafts;
+  Map<DraftKind, EditorDraft> get drafts => _draftQueue.drafts;
   String? get draftError => _draftQueue.error;
   set draftError(String? value) => _draftQueue.error = value;
-  void updateDraft(String kind, EditorDraft draft) =>
+  void updateDraft(DraftKind kind, EditorDraft draft) =>
       _draftQueue.update(kind, draft);
   Future<void> flushDrafts() => _draftQueue.flush();
 
@@ -171,7 +171,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> initialize() async {
     Future<void> restore(Map<String, dynamic> state) async {
-      for (final kind in ['key', 'submission']) {
+      for (final kind in DraftKind.values) {
         try {
           final draft = await draftStore.load(kind);
           if (draft != null) drafts[kind] = draft;

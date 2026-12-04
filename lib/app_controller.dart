@@ -594,6 +594,46 @@ class AppController extends ChangeNotifier {
   }.where((name) => name.isNotEmpty && name != '이름 없는 문제').toList();
 
   bool isGraded(Submission s) => results.any((r) => r.id == s.id);
+
+  /// Whether [s] has a result a teacher has not checked yet.
+  bool isUnchecked(Submission s) =>
+      results.any((r) => r.id == s.id && !r.checked);
+
+  /// Results nobody has checked, in grading-list order: exams and students
+  /// in the order they first appear, each student's attempts oldest first.
+  List<GradeResult> get uncheckedResults {
+    final byId = {
+      for (final r in results)
+        if (!r.checked) r.id: r,
+    };
+    final groups = <String, Map<String, List<Submission>>>{};
+    for (final s in submissions) {
+      if (!byId.containsKey(s.id)) continue;
+      ((groups[s.exam] ??= {})[s.student] ??= []).add(s);
+    }
+    return [
+      for (final students in groups.values)
+        for (final attempts in students.values)
+          for (final s
+              in attempts..sort((a, b) => a.attempt.compareTo(b.attempt)))
+            byId[s.id]!,
+    ];
+  }
+
+  /// The attempt number of a result, from its submission.
+  int? attemptOf(GradeResult r) =>
+      submissions.where((s) => s.id == r.id).firstOrNull?.attempt;
+
+  /// Marks a result checked or unchecked, keeping [current] in step.
+  Future<void> setChecked(String resultId, bool value) async {
+    await _commit(() {
+      results = [
+        for (final r in results) r.id == resultId ? r.withChecked(value) : r,
+      ];
+      if (current?.id == resultId) current = current!.withChecked(value);
+    });
+  }
+
   AnswerKey? keyFor(Submission s) => keyForExam(s.exam);
 
   AnswerKey? keyForExam(String exam) {

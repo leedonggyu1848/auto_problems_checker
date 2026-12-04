@@ -179,6 +179,10 @@ class GradeResult {
   final List<String> imagePaths;
   final DateTime date;
   final List<GradeItem> items;
+
+  /// Whether a teacher has looked the result over. Results saved before
+  /// this existed, and every new grading, start unchecked.
+  final bool checked;
   const GradeResult({
     required this.id,
     required this.exam,
@@ -186,6 +190,7 @@ class GradeResult {
     required this.imagePaths,
     required this.date,
     required this.items,
+    this.checked = false,
   });
   int get correctCount => items.where((i) => i.correct).length;
   double get score => items.isEmpty ? 0 : correctCount / items.length * 100;
@@ -196,6 +201,16 @@ class GradeResult {
     imagePaths: imagePaths,
     date: date,
     items: value,
+    checked: checked,
+  );
+  GradeResult withChecked(bool value) => GradeResult(
+    id: id,
+    exam: exam,
+    student: student,
+    imagePaths: imagePaths,
+    date: date,
+    items: items,
+    checked: value,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -204,6 +219,7 @@ class GradeResult {
     'imagePaths': imagePaths,
     'date': date.toIso8601String(),
     'items': items.map((i) => i.toJson()).toList(),
+    if (checked) 'checked': true,
   };
   factory GradeResult.fromJson(Map<String, dynamic> j) => GradeResult(
     id: j['id'] as String,
@@ -214,6 +230,7 @@ class GradeResult {
     items: (j['items'] as List)
         .map((i) => GradeItem.fromJson(Map<String, dynamic>.from(i as Map)))
         .toList(),
+    checked: j['checked'] as bool? ?? false,
   );
 }
 

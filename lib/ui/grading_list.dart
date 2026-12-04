@@ -24,10 +24,19 @@ enum _Filter {
   sending('전송 중'),
   unlinked('미연결'),
   failed('실패'),
-  graded('완료');
+
+  /// Graded, and no teacher has checked the result yet.
+  unchecked('확인 전'),
+
+  /// Graded and checked on the result screen.
+  checked('확인 완료');
 
   final String label;
   const _Filter(this.label);
+
+  /// Filters shown as chips; the rest sit behind the more button.
+  static const primary = [all, notRequested, unchecked];
+  static const more = [queued, sending, unlinked, failed, checked];
 }
 
 /// "20초", "1분 20초" or "1시간 5분": how long a request has been sending.
@@ -130,7 +139,9 @@ class _GradingListState extends State<GradingList> {
           : _Filter.sending;
     }
     if (s.error != null) return _Filter.failed;
-    if (c.isGraded(s)) return _Filter.graded;
+    if (c.isGraded(s)) {
+      return c.isUnchecked(s) ? _Filter.unchecked : _Filter.checked;
+    }
     if (c.keyFor(s) == null) return _Filter.unlinked;
     return _Filter.notRequested;
   }
@@ -312,12 +323,38 @@ class _GradingListState extends State<GradingList> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final f in _Filter.values)
+              for (final f in _Filter.primary)
                 ChoiceChip(
                   label: Text('${f.label} ${counts[f]}'),
                   selected: filter == f,
                   onSelected: (_) => setState(() => filter = f),
                 ),
+              MenuAnchor(
+                menuChildren: [
+                  for (final f in _Filter.more)
+                    MenuItemButton(
+                      leadingIcon: Icon(
+                        filter == f ? Icons.check : null,
+                        size: 18,
+                      ),
+                      onPressed: () => setState(() => filter = f),
+                      child: Text('${f.label} ${counts[f]}'),
+                    ),
+                ],
+                builder: (context, menu, _) {
+                  final active = _Filter.more.contains(filter);
+                  return ChoiceChip(
+                    avatar: const Icon(Icons.expand_more, size: 18),
+                    label: Text(
+                      active ? '${filter.label} ${counts[filter]}' : '더보기',
+                    ),
+                    selected: active,
+                    showCheckmark: false,
+                    tooltip: '다른 상태로 거르기',
+                    onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
+                  );
+                },
+              ),
               if (selected.isEmpty)
                 FilledButton.icon(
                   onPressed: ready.isNotEmpty && c.config != null
@@ -634,8 +671,18 @@ class _SubmissionTile extends StatelessWidget {
           )
         : failed
         ? (Icons.error_outline, _red, _Filter.failed.label)
+        : result != null && result.checked
+        ? (
+            Icons.check_circle,
+            green,
+            '${result.score.toStringAsFixed(0)}점 · ${_Filter.checked.label}',
+          )
         : result != null
-        ? (Icons.check_circle, green, '${result.score.toStringAsFixed(0)}점')
+        ? (
+            Icons.rate_review_outlined,
+            _amber,
+            '${result.score.toStringAsFixed(0)}점 · ${_Filter.unchecked.label}',
+          )
         : c.keyFor(s) == null
         ? (Icons.link_off, _amber, _Filter.unlinked.label)
         : (Icons.schedule, ink, _Filter.notRequested.label);

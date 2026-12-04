@@ -464,10 +464,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
                   : '답안지: ${key.name}',
             ),
             const SizedBox(height: 18),
-            TextField(
+            StudentNameField(
+              names: c.studentNames,
               controller: student,
               enabled: editing == null,
-              decoration: const InputDecoration(labelText: '학생 이름'),
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
             const SizedBox(height: 12),

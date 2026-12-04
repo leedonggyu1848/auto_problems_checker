@@ -71,6 +71,106 @@ class ExamNameField extends StatelessWidget {
   );
 }
 
+String normalizeStudentName(String value) =>
+    value.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+class StudentNameField extends StatefulWidget {
+  final TextEditingController controller;
+  final List<String> names;
+  final String label;
+  final bool enabled, clearable;
+  final ValueChanged<String>? onChanged, onSubmitted;
+  const StudentNameField({
+    required this.controller,
+    required this.names,
+    this.label = '학생 이름',
+    this.enabled = true,
+    this.clearable = false,
+    this.onChanged,
+    this.onSubmitted,
+    super.key,
+  });
+  @override
+  State<StudentNameField> createState() => _StudentNameFieldState();
+}
+
+class _StudentNameFieldState extends State<StudentNameField> {
+  final focus = FocusNode();
+  @override
+  void dispose() {
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RawAutocomplete<String>(
+    textEditingController: widget.controller,
+    focusNode: focus,
+    optionsBuilder: (value) {
+      final query = normalizeStudentName(value.text);
+      if (query.isEmpty || !widget.enabled) {
+        return const Iterable<String>.empty();
+      }
+      final matches = widget.names.where(
+        (n) => normalizeStudentName(n).contains(query),
+      );
+      return [
+        ...matches.where((n) => normalizeStudentName(n).startsWith(query)),
+        ...matches.where((n) => !normalizeStudentName(n).startsWith(query)),
+      ];
+    },
+    onSelected: (name) {
+      setState(() {});
+      widget.onChanged?.call(name);
+    },
+    fieldViewBuilder: (context, controller, focusNode, submit) => TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: widget.enabled,
+      onTapOutside: (_) => focus.unfocus(),
+      decoration: InputDecoration(
+        labelText: widget.label,
+        suffixIcon: widget.clearable && controller.text.isNotEmpty
+            ? IconButton(
+                tooltip: '검색 지우기',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  controller.clear();
+                  setState(() {});
+                  widget.onChanged?.call('');
+                },
+              )
+            : null,
+      ),
+      onChanged: (value) {
+        setState(() {});
+        widget.onChanged?.call(value);
+      },
+      onSubmitted: widget.onSubmitted,
+    ),
+    optionsViewBuilder: (context, select, options) => Align(
+      alignment: Alignment.topLeft,
+      child: Material(
+        elevation: 4,
+        child: SizedBox(
+          width: 280,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              children: [
+                for (final name in options)
+                  ListTile(title: Text(name), onTap: () => select(name)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class Panel extends StatelessWidget {
   final Widget child;
   const Panel({required this.child, super.key});

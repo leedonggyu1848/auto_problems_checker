@@ -70,6 +70,8 @@ class GradingList extends StatefulWidget {
 
 class _GradingListState extends State<GradingList> {
   var filter = _Filter.all;
+  final search = TextEditingController();
+  DateTime? date;
 
   /// Rebuilds every second while a request is sending, to show its time.
   Timer? _ticker;
@@ -94,6 +96,7 @@ class _GradingListState extends State<GradingList> {
   void dispose() {
     widget.controller.removeListener(_syncTicker);
     _ticker?.cancel();
+    search.dispose();
     super.dispose();
   }
 
@@ -293,6 +296,14 @@ class _GradingListState extends State<GradingList> {
     counts[_Filter.all] = c.submissions.length;
     final shown = c.submissions
         .where((s) => filter == _Filter.all || statusOf(s) == filter)
+        .where(
+          (s) =>
+              normalizeStudentName(s.student)
+                  .contains(normalizeStudentName(search.text)),
+        )
+        .where(
+          (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
+        )
         .toList();
     final exams = <String, List<Submission>>{};
     for (final s in shown) {
@@ -304,6 +315,71 @@ class _GradingListState extends State<GradingList> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         GradingProgressView(controller: c),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: StudentNameField(
+            controller: search,
+            names: c.studentNames,
+            label: '학생 이름 검색',
+            clearable: true,
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.calendar_today),
+              label: Text(
+                date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
+              ),
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  helpText: '날짜 선택',
+                  cancelText: '취소',
+                  confirmText: '선택',
+                  fieldLabelText: '날짜',
+                  fieldHintText: '월/일/연도',
+                  errorFormatText: '날짜 형식을 확인하세요.',
+                  errorInvalidText: '선택할 수 없는 날짜입니다.',
+                  initialDate: date ?? DateTime.now(),
+                  firstDate: DateTime(1900),
+                  lastDate: DateTime(2100, 12, 31),
+                );
+                if (picked != null && mounted) setState(() => date = picked);
+              },
+            ),
+            if (date != null)
+              TextButton(
+                onPressed: () => setState(() => date = null),
+                child: const Text('전체 날짜'),
+              ),
+            TextButton.icon(
+              icon: Icon(
+                exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+                    ? Icons.unfold_more
+                    : Icons.unfold_less,
+              ),
+              label: Text(
+                exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+                    ? '모두 펼치기'
+                    : '모두 접기',
+              ),
+              onPressed: exams.isEmpty
+                  ? null
+                  : () => setState(() {
+                      if (exams.keys.every(c.collapsedExams.contains)) {
+                        c.collapsedExams.removeAll(exams.keys);
+                      } else {
+                        c.collapsedExams.addAll(exams.keys);
+                      }
+                    }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
         if (c.config == null)
           Panel(
             child: Row(
@@ -406,10 +482,14 @@ class _GradingListState extends State<GradingList> {
           ),
         ),
         if (shown.isEmpty)
-          const Panel(
+          Panel(
             child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('답안 없음')),
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  search.text.isNotEmpty || date != null ? '검색 결과 없음' : '답안 없음',
+                ),
+              ),
             ),
           )
         else

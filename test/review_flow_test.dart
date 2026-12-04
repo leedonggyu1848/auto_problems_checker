@@ -47,10 +47,10 @@ void main() {
     final r = result('1', 'Kim');
     expect(r.checked, isFalse);
     expect(r.toJson().containsKey('checked'), isFalse);
-    final json = r.withChecked(true).toJson();
+    final json = r.copyWith(checked: true).toJson();
     expect(GradeResult.fromJson(json).checked, isTrue);
     // Corrections keep the checked state.
-    expect(GradeResult.fromJson(json).withItems(r.items).checked, isTrue);
+    expect(GradeResult.fromJson(json).copyWith(items: r.items).checked, isTrue);
   });
 
   test('checked state survives a restart', () async {

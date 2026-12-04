@@ -30,8 +30,8 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<void> apply(bool? value) async {
     final c = widget.controller;
     final before = c.current!;
-    final updated = before.withItems(
-      before.items
+    final updated = before.copyWith(
+      items: before.items
           .map(
             (i) => selected.contains(i.index) && changes(i, value)
                 ? i.corrected(value)

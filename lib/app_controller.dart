@@ -230,7 +230,7 @@ class AppController extends ChangeNotifier {
           .map(Submission.fromJson)
           .map(
             (s) => interrupted.contains(s.id)
-                ? s.withError('앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
+                ? s.copyWith(error: () => '앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
                 : s,
           )
           .toList();
@@ -413,19 +413,11 @@ class AppController extends ChangeNotifier {
     if (items.isEmpty || items.any((i) => i.needsReview)) {
       throw const FormatException('문항 내용을 모두 확인한 뒤 저장하세요.');
     }
-    final key = keys.firstWhere((k) => k.id == id);
+    keys.firstWhere((k) => k.id == id);
     await _commit(
       () => keys = [
         for (final k in keys)
-          if (k.id == id)
-            AnswerKey(
-              key.id,
-              key.name,
-              List.of(items),
-              imagePaths: key.imagePaths,
-            )
-          else
-            k,
+          if (k.id == id) k.copyWith(items: List.of(items)) else k,
       ],
     );
   }
@@ -540,17 +532,11 @@ class AppController extends ChangeNotifier {
     final sheet = keySheets.firstWhere((k) => k.id == id);
     final paths = await store.saveKeyPages(sheet.exam, photos);
     try {
-      await _replaceSheets([
-        for (final k in keySheets)
-          k.id == id
-              ? KeySheet(
-                  id: k.id,
-                  exam: k.exam,
-                  imagePaths: paths,
-                  savedAt: k.savedAt,
-                )
-              : k,
-      ]);
+      await _updateSheet(
+        id,
+        (k) =>
+            k.copyWith(imagePaths: paths, items: () => null, error: () => null),
+      );
     } catch (_) {
       await store.deletePages(paths);
       rethrow;
@@ -666,9 +652,10 @@ class AppController extends ChangeNotifier {
   Future<void> setChecked(String resultId, bool value) async {
     await _commit(() {
       results = [
-        for (final r in results) r.id == resultId ? r.withChecked(value) : r,
+        for (final r in results)
+          r.id == resultId ? r.copyWith(checked: value) : r,
       ];
-      if (current?.id == resultId) current = current!.withChecked(value);
+      if (current?.id == resultId) current = current!.copyWith(checked: value);
     });
   }
 
@@ -744,11 +731,13 @@ class AppController extends ChangeNotifier {
         ),
         select: selectResult,
       );
-      await _update(s.id, (s) => s.withError(null));
+      await _update(s.id, (s) => s.copyWith(error: () => null));
     } catch (e) {
       await _update(
         s.id,
-        (s) => s.withError(userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.')),
+        (s) => s.copyWith(
+          error: () => userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.'),
+        ),
       );
       rethrow;
     }
@@ -830,7 +819,9 @@ class AppController extends ChangeNotifier {
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)
-              s.id == id ? s.withError('채점 작업이 중단되었습니다. 다시 채점하세요.') : s,
+              s.id == id
+                  ? s.copyWith(error: () => '채점 작업이 중단되었습니다. 다시 채점하세요.')
+                  : s,
           ];
         }
       }
@@ -876,14 +867,7 @@ class AppController extends ChangeNotifier {
     try {
       await _update(
         s.id,
-        (s) => Submission(
-          id: s.id,
-          exam: s.exam,
-          student: s.student,
-          attempt: s.attempt,
-          imagePaths: paths,
-          savedAt: s.savedAt,
-        ),
+        (s) => s.copyWith(imagePaths: paths, error: () => null),
       );
     } catch (_) {
       await store.deletePages(paths);

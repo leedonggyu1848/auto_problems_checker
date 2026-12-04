@@ -968,6 +968,95 @@ void main() {
       expect(sub.id, 'custom-3');
     },
   );
+  test('model copyWith preserves untouched fields and clears nullable fields via callbacks', () {
+    final savedAt = DateTime(2026, 12, 5, 9);
+    final later = DateTime(2026, 12, 5, 10);
+
+    final sub = Submission(
+      id: 's1',
+      exam: 'Day 1',
+      student: 'Kim',
+      attempt: 1,
+      imagePaths: const ['/p1.jpg'],
+      savedAt: savedAt,
+      error: '전송 실패',
+    );
+    final subKept = sub.copyWith(imagePaths: const ['/p2.jpg']);
+    expect(subKept.id, 's1');
+    expect(subKept.exam, 'Day 1');
+    expect(subKept.student, 'Kim');
+    expect(subKept.attempt, 1);
+    expect(subKept.imagePaths, ['/p2.jpg']);
+    expect(subKept.savedAt, savedAt);
+    expect(subKept.error, '전송 실패');
+
+    final subCleared = sub.copyWith(
+      exam: 'Day 2',
+      student: 'Lee',
+      attempt: 2,
+      savedAt: later,
+      error: () => null,
+    );
+    expect(subCleared.id, 's1');
+    expect(subCleared.exam, 'Day 2');
+    expect(subCleared.student, 'Lee');
+    expect(subCleared.attempt, 2);
+    expect(subCleared.imagePaths, ['/p1.jpg']);
+    expect(subCleared.savedAt, later);
+    expect(subCleared.error, isNull);
+
+    final items = keyItems({1: 'apple'});
+    final sheet = KeySheet(
+      id: 'k1',
+      exam: 'Day 1',
+      imagePaths: const ['/k1.jpg'],
+      savedAt: savedAt,
+      items: items,
+      error: '추출 실패',
+    );
+    final sheetKept = sheet.copyWith(imagePaths: const ['/k2.jpg']);
+    expect(sheetKept.id, 'k1');
+    expect(sheetKept.exam, 'Day 1');
+    expect(sheetKept.imagePaths, ['/k2.jpg']);
+    expect(sheetKept.savedAt, savedAt);
+    expect(sheetKept.items, items);
+    expect(sheetKept.error, '추출 실패');
+
+    final sheetCleared = sheet.copyWith(
+      exam: 'Day 2',
+      savedAt: later,
+      items: () => null,
+      error: () => null,
+    );
+    expect(sheetCleared.id, 'k1');
+    expect(sheetCleared.exam, 'Day 2');
+    expect(sheetCleared.imagePaths, ['/k1.jpg']);
+    expect(sheetCleared.savedAt, later);
+    expect(sheetCleared.items, isNull);
+    expect(sheetCleared.error, isNull);
+
+    final key = AnswerKey('a1', 'Day 1', items, imagePaths: const ['/a1.jpg']);
+    final nextItems = keyItems({1: 'banana'});
+    final keyUpdated = key.copyWith(items: nextItems);
+    expect(keyUpdated.id, 'a1');
+    expect(keyUpdated.name, 'Day 1');
+    expect(keyUpdated.items, nextItems);
+    expect(keyUpdated.imagePaths, ['/a1.jpg']);
+
+    final result = GradeResult(
+      id: 'r1',
+      exam: 'Day 1',
+      student: 'Kim',
+      imagePaths: const ['/p1.jpg'],
+      date: savedAt,
+      items: const [],
+    );
+    final checked = result.copyWith(checked: true);
+    expect(checked.id, 'r1');
+    expect(checked.exam, 'Day 1');
+    expect(checked.checked, isTrue);
+    expect(checked.copyWith(exam: 'Day 2').checked, isTrue);
+  });
 }
 
 class _KeyProvider extends VlmProvider {

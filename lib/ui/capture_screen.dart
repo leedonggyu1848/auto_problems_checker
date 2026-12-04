@@ -390,6 +390,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('${saved.student} · ${saved.attempt}회차 저장됨'),
+        // A snack bar with an action stays until dismissed by default.
+        persist: false,
         action: SnackBarAction(
           label: '채점 목록',
           onPressed: () => change(() => c.gradingView = true),

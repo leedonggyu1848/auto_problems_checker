@@ -414,7 +414,8 @@ List<InlineSpan> questionSpans(GradeItem i) {
 }
 
 /// The student's answer, underlined, with the parts judged wrong in red.
-/// Without marked parts the whole answer is red.
+/// When the wrong parts are unknown or cannot be placed for sure, the whole
+/// answer is red rather than a guessed part.
 List<TextSpan> answerSpans(GradeItem i) {
   const wrong = TextStyle(
     color: _red,
@@ -434,18 +435,8 @@ List<TextSpan> answerSpans(GradeItem i) {
     return const [TextSpan(text: '(빈칸)', style: wrong)];
   }
   if (i.correct) return [TextSpan(text: read, style: plain)];
-  final marked = List.filled(read.length, false);
-  var from = 0;
-  for (final part in i.wrongParts) {
-    var at = read.indexOf(part, from);
-    if (at < 0) at = read.indexOf(part);
-    if (at < 0) continue;
-    for (var k = at; k < at + part.length; k++) {
-      marked[k] = true;
-    }
-    from = at + part.length;
-  }
-  if (!marked.contains(true)) return [TextSpan(text: read, style: wrong)];
+  final marked = wrongMarks(i);
+  if (marked == null) return [TextSpan(text: read, style: wrong)];
   final spans = <TextSpan>[];
   var start = 0;
   for (var k = 1; k <= read.length; k++) {
@@ -460,4 +451,51 @@ List<TextSpan> answerSpans(GradeItem i) {
     }
   }
   return spans;
+}
+
+/// Which characters of the trimmed answer are wrong, or null when that is
+/// unknown. Positions from the grader are used as given. Older results only
+/// name the wrong text: each one is placed only where it is unambiguous,
+/// meaning it occurs in the answer exactly as often as it was named, so a
+/// repeated spelling is never marked at a guessed occurrence.
+List<bool>? wrongMarks(GradeItem i) {
+  final raw = i.read, read = raw.trim();
+  final lead = raw.length - raw.trimLeft().length;
+  final marked = List.filled(read.length, false);
+  void mark(int start, int end) {
+    for (
+      var k = start.clamp(0, read.length);
+      k < end.clamp(0, read.length);
+      k++
+    ) {
+      marked[k] = true;
+    }
+  }
+
+  if (i.wrongSpans.isNotEmpty) {
+    for (final (start, end) in i.wrongSpans) {
+      mark(start - lead, end - lead);
+    }
+  } else {
+    final named = <String, int>{};
+    for (final part in i.wrongParts) {
+      if (part.isNotEmpty) named[part] = (named[part] ?? 0) + 1;
+    }
+    for (final MapEntry(key: part, value: count) in named.entries) {
+      final found = <int>[];
+      for (
+        var at = read.indexOf(part);
+        at >= 0;
+        at = read.indexOf(part, at + 1)
+      ) {
+        found.add(at);
+      }
+      if (found.isEmpty) continue;
+      if (found.length != count) return null;
+      for (final at in found) {
+        mark(at, at + part.length);
+      }
+    }
+  }
+  return marked.contains(true) ? marked : null;
 }

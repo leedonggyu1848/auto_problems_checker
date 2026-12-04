@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
@@ -57,7 +58,81 @@ class _AppShellState extends State<AppShell> {
     Icons.bar_chart,
     Icons.settings_outlined,
   ];
-  void go(int n) => setState(() => page = n);
+
+  /// Screens visited before the current one, most recent last, so the
+  /// system back button can return to them. The grading tab counts its
+  /// save form and grading list as separate screens.
+  final history = <_View>[];
+  late _View _at;
+  DateTime? _exitAsked;
+
+  _View get _now =>
+      (page: page, list: page == 1 && widget.controller.gradingView);
+
+  @override
+  void initState() {
+    super.initState();
+    _at = _now;
+    widget.controller.addListener(_track);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_track);
+    super.dispose();
+  }
+
+  /// Records the screen being left whenever the visible screen changes.
+  void _track() {
+    final now = _now;
+    if (now == _at) return;
+    history.add(_at);
+    if (history.length > 50) history.removeAt(0);
+    _at = now;
+  }
+
+  void go(int n) {
+    setState(() => page = n);
+    _track();
+  }
+
+  /// Returns to the previous screen, then to the first tab, and only then
+  /// leaves the app after a second press.
+  void back() {
+    final c = widget.controller;
+    if (c.busy) return;
+    while (history.isNotEmpty) {
+      final previous = history.removeLast();
+      if (previous == _now) continue;
+      page = previous.page;
+      _at = previous;
+      if (previous.page == 1) c.gradingView = previous.list;
+      setState(() {});
+      return;
+    }
+    if (page != 0) {
+      page = 0;
+      _at = _now;
+      setState(() {});
+      return;
+    }
+    final now = DateTime.now();
+    final asked = _exitAsked;
+    if (asked != null && now.difference(asked) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _exitAsked = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('한 번 더 누르면 종료됩니다'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
@@ -92,114 +167,122 @@ class _AppShellState extends State<AppShell> {
         builder: (context, size) {
           final wide = size.maxWidth >= 900;
           final rail = size.maxWidth >= 600;
-          return Scaffold(
-            body: SafeArea(
-              child: Row(
-                children: [
-                  if (rail)
-                    NavigationRail(
-                      extended: wide,
-                      minExtendedWidth: 210,
-                      backgroundColor: const Color(0xffeef1e9),
-                      leading: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          wide ? '◩ wordmark' : '◩',
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) back();
+            },
+            child: Scaffold(
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    if (rail)
+                      NavigationRail(
+                        extended: wide,
+                        minExtendedWidth: 210,
+                        backgroundColor: const Color(0xffeef1e9),
+                        leading: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Text(
+                            wide ? '◩ wordmark' : '◩',
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                      ),
-                      destinations: List.generate(
-                        labels.length,
-                        (i) => NavigationRailDestination(
-                          icon: Icon(icons[i]),
-                          label: Text(labels[i]),
+                        destinations: List.generate(
+                          labels.length,
+                          (i) => NavigationRailDestination(
+                            icon: Icon(icons[i]),
+                            label: Text(labels[i]),
+                          ),
                         ),
+                        selectedIndex: page,
+                        onDestinationSelected: c.busy ? null : go,
                       ),
-                      selectedIndex: page,
-                      onDestinationSelected: c.busy ? null : go,
-                    ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        if (c.busy)
-                          LinearProgressIndicator(semanticsLabel: c.phase),
-                        if (c.busy)
-                          Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Text(c.phase),
-                          ),
-                        if (c.draftError != null)
-                          MaterialBanner(
-                            content: Text(c.draftError!),
-                            actions: [
-                              TextButton(
-                                onPressed: () async {
-                                  for (final entry in Map.of(
-                                    c.drafts,
-                                  ).entries) {
-                                    c.updateDraft(entry.key, entry.value);
-                                  }
-                                  await c.flushDrafts();
-                                },
-                                child: const Text('임시 저장 재시도'),
-                              ),
-                            ],
-                          ),
-                        if (c.error != null || c.startupError != null)
-                          MaterialBanner(
-                            content: Text(c.error ?? c.startupError!),
-                            actions: [
-                              TextButton(
-                                onPressed: () {
-                                  c.error = null;
-                                  c.startupError = null;
-                                  setState(() {});
-                                },
-                                child: const Text('닫기'),
-                              ),
-                            ],
-                          ),
-                        Expanded(
-                          child: AbsorbPointer(
-                            absorbing: c.busy,
-                            child: SingleChildScrollView(
-                              padding: EdgeInsets.all(wide ? 32 : 16),
-                              child: Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 1200,
+                    Expanded(
+                      child: Column(
+                        children: [
+                          if (c.busy)
+                            LinearProgressIndicator(semanticsLabel: c.phase),
+                          if (c.busy)
+                            Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Text(c.phase),
+                            ),
+                          if (c.draftError != null)
+                            MaterialBanner(
+                              content: Text(c.draftError!),
+                              actions: [
+                                TextButton(
+                                  onPressed: () async {
+                                    for (final entry in Map.of(
+                                      c.drafts,
+                                    ).entries) {
+                                      c.updateDraft(entry.key, entry.value);
+                                    }
+                                    await c.flushDrafts();
+                                  },
+                                  child: const Text('임시 저장 재시도'),
+                                ),
+                              ],
+                            ),
+                          if (c.error != null || c.startupError != null)
+                            MaterialBanner(
+                              content: Text(c.error ?? c.startupError!),
+                              actions: [
+                                TextButton(
+                                  onPressed: () {
+                                    c.error = null;
+                                    c.startupError = null;
+                                    setState(() {});
+                                  },
+                                  child: const Text('닫기'),
+                                ),
+                              ],
+                            ),
+                          Expanded(
+                            child: AbsorbPointer(
+                              absorbing: c.busy,
+                              child: SingleChildScrollView(
+                                padding: EdgeInsets.all(wide ? 32 : 16),
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 1200,
+                                    ),
+                                    child: screens[page],
                                   ),
-                                  child: screens[page],
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            bottomNavigationBar: rail
-                ? null
-                : NavigationBar(
-                    selectedIndex: page,
-                    onDestinationSelected: c.busy ? null : go,
-                    destinations: List.generate(
-                      labels.length,
-                      (i) => NavigationDestination(
-                        icon: Icon(icons[i]),
-                        label: labels[i],
+                        ],
                       ),
                     ),
-                  ),
+                  ],
+                ),
+              ),
+              bottomNavigationBar: rail
+                  ? null
+                  : NavigationBar(
+                      selectedIndex: page,
+                      onDestinationSelected: c.busy ? null : go,
+                      destinations: List.generate(
+                        labels.length,
+                        (i) => NavigationDestination(
+                          icon: Icon(icons[i]),
+                          label: labels[i],
+                        ),
+                      ),
+                    ),
+            ),
           );
         },
       );
     },
   );
 }
+
+typedef _View = ({int page, bool list});

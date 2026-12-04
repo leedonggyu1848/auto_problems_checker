@@ -389,22 +389,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> saveEdit() async {
     final c = widget.controller, s = editing!;
     if (c.isGraded(s)) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('사진을 바꿀까요?'),
-          content: const Text('기존 채점 결과는 이전 사진 기준으로 남습니다. 바꾼 뒤 다시 채점하세요.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('바꾸기'),
-            ),
-          ],
-        ),
+      final yes = await confirm(
+        context,
+        title: '사진을 바꿀까요?',
+        body: '기존 채점 결과는 이전 사진 기준으로 남습니다. 바꾼 뒤 다시 채점하세요.',
+        action: '바꾸기',
       );
       if (yes != true || !mounted) return;
     }

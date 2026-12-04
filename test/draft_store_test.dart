@@ -12,8 +12,9 @@ class FailingDraftStore extends DraftStore {
   FailingDraftStore(super.root);
   @override
   Future<void> save(DraftKind kind, EditorDraft draft) async {
-    if (fail && kind == DraftKind.key)
+    if (fail && kind == DraftKind.key) {
       throw const FileSystemException('disk full');
+    }
     await super.save(kind, draft);
   }
 }

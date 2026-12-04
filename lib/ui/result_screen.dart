@@ -73,22 +73,11 @@ class _ResultScreenState extends State<ResultScreen> {
         : photos.isNotEmpty
         ? '사진 ${photos.length}장도 함께 삭제합니다.'
         : '이 채점 결과를 삭제합니다.';
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${r.student} · ${r.exam} 삭제'),
-        content: Text(notice),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
+    final yes = await confirm(
+      context,
+      title: '${r.student} · ${r.exam} 삭제',
+      body: notice,
+      action: '삭제',
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {

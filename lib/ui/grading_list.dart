@@ -150,22 +150,11 @@ class _GradingListState extends State<GradingList> {
   }
 
   Future<bool> confirmSend(int photos) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('채점 전송'),
-          content: Text('사진 $photos장을 외부 API로 전송합니다.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('전송'),
-            ),
-          ],
-        ),
+      await confirm(
+        context,
+        title: '채점 전송',
+        body: '사진 $photos장을 외부 API로 전송합니다.',
+        action: '전송',
       ) ==
       true;
 
@@ -191,25 +180,13 @@ class _GradingListState extends State<GradingList> {
       for (final r in c.results)
         if (ids.contains(r.id)) ...r.imagePaths,
     };
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('답안 ${doomed.length}건 삭제'),
-        content: Text(
+    final yes = await confirm(
+      context,
+      title: '답안 ${doomed.length}건 삭제',
+      body:
           '사진 ${photos.length}장도 함께 삭제합니다.'
           '${graded > 0 ? '\n채점 결과 $graded건도 함께 삭제합니다.' : ''}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
+      action: '삭제',
     );
     if (yes != true || !mounted) return;
     final deleted = await c.run(
@@ -256,26 +233,13 @@ class _GradingListState extends State<GradingList> {
       ...s.imagePaths,
       if (result != null) ...result.imagePaths,
     };
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${s.student} · ${s.attempt}회차 삭제'),
-        content: Text(
-          result != null
-              ? '채점 결과와 사진 ${photos.length}장도 함께 삭제합니다.'
-              : '사진 ${photos.length}장도 함께 삭제합니다.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
+    final yes = await confirm(
+      context,
+      title: '${s.student} · ${s.attempt}회차 삭제',
+      body: result != null
+          ? '채점 결과와 사진 ${photos.length}장도 함께 삭제합니다.'
+          : '사진 ${photos.length}장도 함께 삭제합니다.',
+      action: '삭제',
     );
     if (yes != true) return;
     await c.run('삭제 중', () => c.deleteSubmissions([s.id]));

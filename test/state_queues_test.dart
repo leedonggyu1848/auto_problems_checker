@@ -12,7 +12,7 @@ void main() {
     final store = FailingDraftStore();
     var notifications = 0;
     final queue = DraftQueue(store, () => notifications++);
-    queue.update(DraftKind.key, const EditorDraft(name: DraftKind.key));
+    queue.update(DraftKind.key, const EditorDraft(name: 'key'));
     queue.update(DraftKind.submission, const EditorDraft(name: 'student'));
     await queue.flush();
     expect(queue.failed, {DraftKind.key, DraftKind.submission});

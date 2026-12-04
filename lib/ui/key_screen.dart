@@ -277,22 +277,11 @@ class _KeyScreenState extends State<KeyScreen> {
       if (linked.isNotEmpty) '연결된 문제(${linked.join(', ')})의 답안지 연결이 해제됩니다.',
       if (k.imagePaths.isNotEmpty) '사진 ${k.imagePaths.length}장도 함께 삭제합니다.',
     ];
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${k.name} 삭제'),
-        content: Text(parts.isEmpty ? '이 답안지를 삭제합니다.' : parts.join('\n')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
+    final yes = await confirm(
+      context,
+      title: '${k.name} 삭제',
+      body: parts.isEmpty ? '이 답안지를 삭제합니다.' : parts.join('\n'),
+      action: '삭제',
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
@@ -371,22 +360,11 @@ class _KeyScreenState extends State<KeyScreen> {
     final c = widget.controller, target = editing!;
     final sheet = c.keySheets.where((k) => k.id == target.sheetId).firstOrNull;
     if (sheet?.items != null) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('사진을 바꿀까요?'),
-          content: const Text('추출한 내용과 검수 중인 수정이 지워지고 다시 추출해야 합니다.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('바꾸기'),
-            ),
-          ],
-        ),
+      final yes = await confirm(
+        context,
+        title: '사진을 바꿀까요?',
+        body: '추출한 내용과 검수 중인 수정이 지워지고 다시 추출해야 합니다.',
+        action: '바꾸기',
       );
       if (yes != true || !mounted) return;
     }
@@ -787,22 +765,11 @@ class KeySheetList extends StatelessWidget {
   });
 
   Future<bool> confirmSend(BuildContext context, int photos) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('정답 추출'),
-          content: Text('사진 $photos장을 외부 API로 전송합니다.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('전송'),
-            ),
-          ],
-        ),
+      await confirm(
+        context,
+        title: '정답 추출',
+        body: '사진 $photos장을 외부 API로 전송합니다.',
+        action: '전송',
       ) ==
       true;
 

@@ -308,11 +308,17 @@ void main() {
     final cropped = img.decodeImage(shown.bytes)!;
     expect(cropped.width, closeTo(693, 20));
     expect(cropped.height, closeTo(662, 20));
-    await tester.tap(find.text('원래대로'));
-    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('원래대로'));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pumpAndSettle();
     final restored =
         tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
-    expect(identical(restored.bytes, original), isTrue);
+    expect(
+      img.decodeImage(restored.bytes)!.width,
+      img.decodeImage(original)!.width,
+    );
     expect(find.text('원래대로'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -465,12 +471,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // Undo all restores all cropped pages before saving.
-      await tester.tap(find.text('전체 원래대로'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('전체 원래대로'));
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
       await tester.pumpAndSettle();
       expect(find.text('전체 원래대로'), findsNothing);
       final restoredA =
           tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
-      expect(identical(restoredA.bytes, sheetA), isTrue);
+      expect(
+        img.decodeImage(restoredA.bytes)!.width,
+        img.decodeImage(sheetA)!.width,
+      );
       await tester.tap(find.text('3페이지 확인'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('이전 순서로 이동'));

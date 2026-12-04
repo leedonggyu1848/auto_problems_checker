@@ -1,6 +1,7 @@
+import 'crop_dialog.dart';
+import 'photo_editor.dart';
 import '../domain/limits.dart';
 
-import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,13 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
 import '../domain/answer_key_draft.dart';
-import '../domain/document_crop.dart';
-import '../data/local_store.dart';
 import '../data/document_scanner.dart';
 import '../domain/models.dart';
 import '../domain/editor_draft.dart';
-import 'crop_dialog.dart';
-import 'camera_capture.dart';
 import 'json_view.dart';
 import 'widgets.dart';
 
@@ -36,19 +33,21 @@ class KeyScreen extends StatefulWidget {
   State<KeyScreen> createState() => _KeyScreenState();
 }
 
-class _KeyScreenState extends State<KeyScreen> {
+class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
+  @override
+  AppController get editorApp => widget.controller;
+  @override
+  DocumentPhotoScanner? get editorScanner => widget.scanner;
+  @override
+  KeyPhotoPicker? get editorPicker => widget.photoPicker;
+  @override
+  int get photoLimit => maxKeyPhotos;
+  @override
+  bool get keyEditor => true;
   final name = TextEditingController();
-  final photos = <Uint8List>[];
-
-  /// The uncut photo behind each cropped one, for undo.
-  final uncropped = Expando<Uint8List>();
-  final cropFailed = Expando<bool>();
-  final scanned = Expando<bool>();
-  final originals = Expando<Uint8List>();
-  int activePhoto = 0;
 
   /// What the photo editor is changing: null for a new answer key, a sheet
-  /// id to replace that sheet's photos, or an answer key whose photos are
+  /// id to replace that sheet's pages, or an answer key whose pages are
   /// saved as a new sheet of the same exam.
   ({String? sheetId, String? keyName})? editing;
   final editorKey = GlobalKey();
@@ -58,16 +57,12 @@ class _KeyScreenState extends State<KeyScreen> {
     final draft = widget.controller.drafts[DraftKind.key];
     if (draft != null) {
       name.text = draft.name;
-      photos.addAll(draft.photos.map((p) => p.prepared));
+      pages.addAll(draft.photos);
       for (final p in draft.photos) {
-        if (p.uncropped != null) uncropped[p.prepared] = p.uncropped;
-        cropFailed[p.prepared] = p.cropFailed;
-        scanned[p.prepared] = p.scanned;
-        originals[p.prepared] = p.original;
+        cropFailed[p.original] = p.cropFailed;
+        scanned[p.original] = p.scanned;
       }
-      activePhoto = photos.isEmpty
-          ? 0
-          : draft.selected.clamp(0, photos.length - 1);
+      shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
       if (draft.sheetId != null &&
           widget.controller.keySheets.any((s) => s.id == draft.sheetId)) {
         editing = (sheetId: draft.sheetId, keyName: null);
@@ -78,6 +73,7 @@ class _KeyScreenState extends State<KeyScreen> {
     name.addListener(() => change(() {}));
   }
 
+  @override
   void change(VoidCallback action) {
     setState(action);
     stashDraft();
@@ -87,17 +83,17 @@ class _KeyScreenState extends State<KeyScreen> {
     DraftKind.key,
     EditorDraft(
       name: name.text,
-      selected: activePhoto,
+      selected: shown,
       sheetId: editing?.sheetId,
       keyName: editing?.keyName,
       photos: [
-        for (final p in photos)
+        for (final p in pages)
           DraftPhoto(
-            original: originals[p] ?? p,
-            prepared: p,
-            uncropped: uncropped[p],
-            cropFailed: cropFailed[p] == true,
-            scanned: scanned[p] == true,
+            original: p.original,
+            prepared: p.prepared,
+            uncropped: p.uncropped,
+            scanned: scanned[p.original] == true,
+            cropFailed: cropFailed[p.original] == true,
           ),
       ],
     ),
@@ -107,161 +103,6 @@ class _KeyScreenState extends State<KeyScreen> {
   void dispose() {
     name.dispose();
     super.dispose();
-  }
-
-  Future<void> pick([bool camera = false, bool legacyCamera = false]) async {
-    if (camera &&
-        !legacyCamera &&
-        (Platform.isAndroid || widget.scanner != null)) {
-      final remaining = maxKeyPhotos - photos.length;
-      if (remaining <= 0) return;
-      List<Uint8List>? images;
-      try {
-        images = await (widget.scanner ?? DocumentPhotoScanner()).scan(
-          pageLimit: remaining,
-        );
-      } on Exception {
-        // Unsupported devices and module failures use the existing camera flow.
-      }
-      if (!mounted) return;
-      if (images != null) {
-        final incoming = images;
-        if (incoming.isEmpty) return;
-        await widget.controller.run('스캔 사진 준비 중', () async {
-          if (incoming.length > remaining) {
-            throw const FormatException('사진 장수를 초과했습니다.');
-          }
-          final prepared = [for (final p in incoming) await prepareImage(p)];
-          validateKeyPhotos([...photos, ...prepared]);
-          if (!mounted) return;
-          change(() {
-            activePhoto = photos.length;
-            for (var i = 0; i < prepared.length; i++) {
-              final p = prepared[i];
-              originals[p] = incoming[i];
-              scanned[p] = true;
-              photos.add(p);
-            }
-          });
-        });
-        return;
-      }
-    }
-    final added = await widget.controller.run('정답지 사진 준비 중', () async {
-      final incoming = await (widget.photoPicker ?? KeyPhotoPicker()).pick(
-        camera: camera,
-      );
-      validateKeyPhotos([...photos, ...incoming]);
-      return incoming;
-    });
-    if (added != null && added.isNotEmpty && mounted) {
-      change(() {
-        photos.addAll(added);
-        activePhoto = photos.length - added.length;
-      });
-      if (camera &&
-          await askForNextPhoto(
-            context,
-            photo: photos[activePhoto],
-            count: photos.length,
-            maxPhotos: maxKeyPhotos,
-          ) &&
-          mounted) {
-        await pick(true, true);
-      }
-    }
-  }
-
-  Future<void> crop(int index, {required bool manual}) async {
-    final photo = photos[index];
-    final cut = await cropToPaper(
-      context,
-      widget.controller,
-      source: photo,
-      preview: photo,
-      manual: manual,
-    );
-    if (cut == null || !mounted) return;
-    final prepared = await widget.controller.run(
-      '사진 준비 중',
-      () => prepareImage(cut),
-    );
-    if (prepared == null || !mounted || photos[index] != photo) return;
-    cropFailed[photo] = false;
-    scanned[prepared] = scanned[photo];
-    uncropped[prepared] = uncropped[photo] ?? photo;
-    change(() => photos[index] = prepared);
-  }
-
-  void undoCrop(int index) {
-    final uncut = uncropped[photos[index]];
-    if (uncut != null) {
-      scanned[uncut] = scanned[photos[index]];
-      change(() => photos[index] = uncut);
-    }
-  }
-
-  /// Automatically crops every uncropped key photo, keeping each original in
-  /// [uncropped] so individual or all crops can be undone before saving.
-  Future<void> cropAll() async {
-    final snapshot = List.of(photos);
-    final targets = [
-      for (var i = 0; i < snapshot.length; i++)
-        if (uncropped[snapshot[i]] == null && scanned[snapshot[i]] != true) i,
-    ];
-    if (targets.isEmpty) return;
-    final result = await widget.controller.run('전체 자동 자르기 중', () async {
-      final cropped = <int, Uint8List>{};
-      final failed = <int>[];
-      for (final i in targets) {
-        final photo = snapshot[i];
-        try {
-          final corners = await detectPaper(photo);
-          if (corners == null) {
-            failed.add(i);
-            continue;
-          }
-          final cut = await cropPaper(photo, corners);
-          cropped[i] = await prepareImage(cut);
-        } on Exception {
-          failed.add(i);
-        }
-      }
-      return (cropped: cropped, failed: failed);
-    });
-    if (result == null || !mounted) return;
-    change(() {
-      for (final i in targets) {
-        cropFailed[snapshot[i]] = result.failed.contains(i);
-      }
-      for (final entry in result.cropped.entries) {
-        final i = entry.key;
-        if (i < photos.length && photos[i] == snapshot[i]) {
-          uncropped[entry.value] = snapshot[i];
-          photos[i] = entry.value;
-        }
-      }
-    });
-    final ok = result.cropped.length, fail = result.failed.length;
-    final message = ok == 0
-        ? '자동 인식 실패 · 직접 자르기를 사용하세요'
-        : fail == 0
-        ? '$ok장 자동 자르기 완료'
-        : '$ok장 완료 · $fail장 자동 인식 실패';
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void undoAllCrops() {
-    change(() {
-      for (var i = 0; i < photos.length; i++) {
-        final uncut = uncropped[photos[i]];
-        if (uncut != null) {
-          scanned[uncut] = scanned[photos[i]];
-          photos[i] = uncut;
-        }
-      }
-    });
   }
 
   Future<void> deleteKey(AnswerKey k) async {
@@ -288,20 +129,8 @@ class _KeyScreenState extends State<KeyScreen> {
     }
   }
 
-  void removePhoto(int index) => change(() {
-    photos.removeAt(index);
-    activePhoto = photos.isEmpty
-        ? 0
-        : (activePhoto >= photos.length ? photos.length - 1 : activePhoto);
-  });
-
-  void movePhoto(int index, int direction) => change(() {
-    final next = index + direction;
-    final photo = photos.removeAt(index);
-    photos.insert(next, photo);
-    activePhoto = next;
-  });
-
+  void removePhoto(int index) => removePage(index);
+  void movePhoto(int index, int direction) => movePage(index, direction);
   String? keyNameHelper() {
     final exam = name.text.trim();
     if (exam.isEmpty) return null;
@@ -310,10 +139,10 @@ class _KeyScreenState extends State<KeyScreen> {
     return linked == null ? null : '기존 답안지 교체';
   }
 
-  /// Loads saved photos into the editor so they can be cropped, reordered,
+  /// Loads saved pages into the editor so they can be cropped, reordered,
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
-    if ((photos.isNotEmpty || name.text.isNotEmpty) &&
+    if ((pages.isNotEmpty || name.text.isNotEmpty) &&
         !await confirmReplaceDraft(context)) {
       return;
     }
@@ -325,10 +154,10 @@ class _KeyScreenState extends State<KeyScreen> {
     change(() {
       editing = (sheetId: sheetId, keyName: sheetId == null ? exam : null);
       name.text = exam;
-      photos
+      pages
         ..clear()
-        ..addAll(loaded);
-      activePhoto = 0;
+        ..addAll(loaded.map((p) => DraftPhoto(original: p, prepared: p)));
+      shown = 0;
     });
     final target = editorKey.currentContext;
     if (target != null && target.mounted) {
@@ -342,12 +171,12 @@ class _KeyScreenState extends State<KeyScreen> {
   void cancelEdit() => change(() {
     editing = null;
     name.clear();
-    photos.clear();
-    activePhoto = 0;
+    pages.clear();
+    shown = 0;
   });
 
-  /// Saves the edited photos: over the sheet being edited, or as a new
-  /// sheet when the photos came from a registered answer key.
+  /// Saves the edited pages: over the sheet being edited, or as a new
+  /// sheet when the pages came from a registered answer key.
   Future<void> saveEdit() async {
     final c = widget.controller, target = editing!;
     final sheet = c.keySheets.where((k) => k.id == target.sheetId).firstOrNull;
@@ -362,26 +191,35 @@ class _KeyScreenState extends State<KeyScreen> {
     }
     final ok = await c.run('정답지 사진 저장 중', () async {
       if (target.sheetId != null) {
-        await c.replaceSheetPhotos(target.sheetId!, List.of(photos));
+        await c.replaceSheetPhotos(
+          target.sheetId!,
+          pages.map((p) => p.prepared).toList(),
+        );
       } else {
-        await c.saveKeySheet(target.keyName!, List.of(photos));
+        await c.saveKeySheet(
+          target.keyName!,
+          pages.map((p) => p.prepared).toList(),
+        );
       }
       return true;
     });
     if (ok == true && mounted) cancelEdit();
   }
 
-  /// Saves the photos for later extraction; no API is called.
+  /// Saves the pages for later extraction; no API is called.
   Future<void> savePhotos() async {
     final saved = await widget.controller.run(
       '정답지 사진 저장 중',
-      () => widget.controller.saveKeySheet(name.text, List.of(photos)),
+      () => widget.controller.saveKeySheet(
+        name.text,
+        pages.map((p) => p.prepared).toList(),
+      ),
     );
     if (saved == null || !mounted) return;
     change(() {
       name.clear();
-      photos.clear();
-      activePhoto = 0;
+      pages.clear();
+      shown = 0;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -398,7 +236,7 @@ class _KeyScreenState extends State<KeyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeading('답안지'),
-        if (name.text.isNotEmpty || photos.isNotEmpty)
+        if (name.text.isNotEmpty || pages.isNotEmpty)
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text('작성 중인 작업은 자동으로 임시 저장됩니다.'),
@@ -431,24 +269,24 @@ class _KeyScreenState extends State<KeyScreen> {
                   runSpacing: 12,
                   children: [
                     OutlinedButton.icon(
-                      onPressed: pick,
+                      onPressed: () => pick(false),
                       icon: const Icon(Icons.add_photo_alternate_outlined),
                       label: const Text('사진 추가'),
                     ),
                     if (Platform.isAndroid || widget.scanner != null)
                       OutlinedButton.icon(
-                        onPressed: photos.length < maxKeyPhotos
+                        onPressed: pages.length < maxKeyPhotos
                             ? () => pick(true)
                             : null,
                         icon: const Icon(Icons.camera_alt_outlined),
-                        label: Text(photos.isEmpty ? '촬영' : '한 장 더 촬영'),
+                        label: Text(pages.isEmpty ? '촬영' : '한 장 더 촬영'),
                       ),
                   ],
                 ),
-                if (photos.isNotEmpty) ...[
+                if (pages.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(
-                    '사진 ${photos.length}장',
+                    '사진 ${pages.length}장',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 12),
@@ -456,9 +294,9 @@ class _KeyScreenState extends State<KeyScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (var i = 0; i < photos.length; i++)
+                      for (var i = 0; i < pages.length; i++)
                         ChoiceChip(
-                          avatar: cropFailed[photos[i]] == true
+                          avatar: cropFailed[pages[i].original] == true
                               ? const Icon(
                                   Icons.warning_amber_rounded,
                                   color: _amber,
@@ -466,12 +304,12 @@ class _KeyScreenState extends State<KeyScreen> {
                                 )
                               : null,
                           label: Text('${i + 1}페이지'),
-                          selected: activePhoto == i,
-                          onSelected: (_) => change(() => activePhoto = i),
+                          selected: shown == i,
+                          onSelected: (_) => change(() => shown = i),
                         ),
                     ],
                   ),
-                  if (photos.any((p) => cropFailed[p] == true))
+                  if (pages.any((p) => cropFailed[p.original] == true))
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(top: 12),
@@ -496,8 +334,8 @@ class _KeyScreenState extends State<KeyScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (var i = 0; i < photos.length; i++)
-                                if (cropFailed[photos[i]] == true)
+                              for (var i = 0; i < pages.length; i++)
+                                if (cropFailed[pages[i].original] == true)
                                   ActionChip(
                                     avatar: const Icon(
                                       Icons.warning_amber_rounded,
@@ -505,8 +343,7 @@ class _KeyScreenState extends State<KeyScreen> {
                                       color: _amber,
                                     ),
                                     label: Text('${i + 1}페이지 확인'),
-                                    onPressed: () =>
-                                        change(() => activePhoto = i),
+                                    onPressed: () => change(() => shown = i),
                                   ),
                             ],
                           ),
@@ -517,9 +354,9 @@ class _KeyScreenState extends State<KeyScreen> {
                   SizedBox(
                     height: 240,
                     child: InteractiveViewer(
-                      key: ValueKey(photos[activePhoto]),
+                      key: ValueKey(pages[shown]),
                       maxScale: 5,
-                      child: Image.memory(photos[activePhoto]),
+                      child: Image.memory(pages[shown].prepared),
                     ),
                   ),
                   Wrap(
@@ -527,41 +364,43 @@ class _KeyScreenState extends State<KeyScreen> {
                     runSpacing: 8,
                     children: [
                       IconButton(
-                        onPressed: activePhoto > 0
-                            ? () => movePhoto(activePhoto, -1)
+                        onPressed: shown > 0
+                            ? () => movePhoto(shown, -1)
                             : null,
                         icon: const Icon(Icons.arrow_back),
                         tooltip: '이전 순서로 이동',
                       ),
                       IconButton(
-                        onPressed: activePhoto < photos.length - 1
-                            ? () => movePhoto(activePhoto, 1)
+                        onPressed: shown < pages.length - 1
+                            ? () => movePhoto(shown, 1)
                             : null,
                         icon: const Icon(Icons.arrow_forward),
                         tooltip: '다음 순서로 이동',
                       ),
                       TextButton.icon(
-                        onPressed: () => removePhoto(activePhoto),
+                        onPressed: () => removePhoto(shown),
                         icon: const Icon(Icons.delete_outline),
-                        label: Text('${activePhoto + 1}페이지 삭제'),
+                        label: Text('${shown + 1}페이지 삭제'),
                       ),
                     ],
                   ),
                   PaperCropBar(
-                    cropped: uncropped[photos[activePhoto]] != null,
-                    onAuto: () => crop(activePhoto, manual: false),
-                    onManual: () => crop(activePhoto, manual: true),
-                    onUndo: () => undoCrop(activePhoto),
+                    cropped: pages[shown].uncropped != null,
+                    onAuto: () => crop(shown, manual: false),
+                    onManual: () => crop(shown, manual: true),
+                    onUndo: () => undoCrop(shown),
                     onAutoAll:
-                        photos.length > 1 &&
-                            photos.any(
-                              (p) => uncropped[p] == null && scanned[p] != true,
+                        pages.length > 1 &&
+                            pages.any(
+                              (p) =>
+                                  p.uncropped == null &&
+                                  scanned[p.original] != true,
                             )
                         ? cropAll
                         : null,
                     onUndoAll:
-                        photos.length > 1 &&
-                            photos.any((p) => uncropped[p] != null)
+                        pages.length > 1 &&
+                            pages.any((p) => p.uncropped != null)
                         ? undoAllCrops
                         : null,
                   ),
@@ -572,7 +411,7 @@ class _KeyScreenState extends State<KeyScreen> {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: photos.isNotEmpty ? saveEdit : null,
+                          onPressed: pages.isNotEmpty ? saveEdit : null,
                           icon: const Icon(Icons.save_outlined),
                           label: const Text('변경 저장'),
                         ),
@@ -588,10 +427,10 @@ class _KeyScreenState extends State<KeyScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: ready && photos.isNotEmpty ? savePhotos : null,
+                      onPressed: ready && pages.isNotEmpty ? savePhotos : null,
                       icon: const Icon(Icons.save_outlined),
                       label: Text(
-                        photos.isEmpty ? '사진 저장' : '사진 ${photos.length}장 저장',
+                        pages.isEmpty ? '사진 저장' : '사진 ${pages.length}장 저장',
                       ),
                     ),
                   ),
@@ -682,7 +521,7 @@ class _KeyScreenState extends State<KeyScreen> {
   }
 }
 
-/// Saved answer-key photos waiting for extraction or review.
+/// Saved answer-key pages waiting for extraction or review.
 class KeySheetList extends StatelessWidget {
   final AppController controller;
 

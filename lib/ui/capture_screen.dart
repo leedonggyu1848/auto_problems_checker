@@ -1,3 +1,5 @@
+import 'crop_dialog.dart';
+import 'photo_editor.dart';
 import '../domain/limits.dart';
 
 import 'dart:io';
@@ -9,11 +11,8 @@ import '../app_controller.dart';
 import '../data/local_store.dart';
 import '../data/document_scanner.dart';
 import '../data/key_photo_picker.dart';
-import '../domain/document_crop.dart';
 import '../domain/models.dart';
 import '../domain/editor_draft.dart';
-import 'crop_dialog.dart';
-import 'camera_capture.dart';
 import 'grading_list.dart';
 import 'widgets.dart';
 
@@ -41,17 +40,20 @@ class CaptureScreen extends StatefulWidget {
   State<CaptureScreen> createState() => _CaptureScreenState();
 }
 
-class _CaptureScreenState extends State<CaptureScreen> {
+class _CaptureScreenState extends State<CaptureScreen>
+    with PhotoEditor<CaptureScreen> {
+  @override
+  AppController get editorApp => widget.controller;
+  @override
+  DocumentPhotoScanner? get editorScanner => widget.scanner;
+  @override
+  KeyPhotoPicker? get editorPicker => widget.photoPicker;
+  @override
+  int get photoLimit => maxPages;
+  @override
+  bool get keyEditor => false;
   final exam = TextEditingController();
   final student = TextEditingController();
-
-  /// Pages in send order: original bytes are stored, prepared bytes preview
-  /// exactly what is uploaded later.
-  final pages =
-      <({Uint8List original, Uint8List prepared, Uint8List? uncropped})>[];
-  var shown = 0;
-  final cropFailed = Expando<bool>();
-  final scanned = Expando<bool>();
 
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
@@ -68,7 +70,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       student.text = draft.student;
       pages.addAll(
         draft.photos.map(
-          (p) => (
+          (p) => DraftPhoto(
             original: p.original,
             prepared: p.prepared,
             uncropped: p.uncropped,
@@ -88,6 +90,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     exam.addListener(() => change(() {}));
   }
 
+  @override
   void change(VoidCallback action) {
     setState(action);
     stashDraft();
@@ -120,227 +123,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
     super.dispose();
   }
 
-  Future<void> pick(bool camera, {bool legacyCamera = false}) async {
-    if (camera &&
-        !legacyCamera &&
-        (Platform.isAndroid || widget.scanner != null)) {
-      final remaining = maxPages - pages.length;
-      if (remaining <= 0) return;
-      List<Uint8List>? images;
-      try {
-        images = await (widget.scanner ?? DocumentPhotoScanner()).scan(
-          pageLimit: remaining,
-        );
-      } on Exception {
-        // Unsupported devices and module failures use the existing camera flow.
-      }
-      if (!mounted) return;
-      if (images != null) {
-        final incoming = images;
-        if (incoming.isEmpty) return;
-        await widget.controller.run('스캔 사진 준비 중', () async {
-          if (incoming.length > remaining) {
-            throw const FormatException('사진 장수를 초과했습니다.');
-          }
-          final prepared = [
-            for (final p in incoming)
-              (
-                original: p,
-                prepared: await prepareImage(p),
-                uncropped: null as Uint8List?,
-              ),
-          ];
-          if (!mounted) return;
-          change(() {
-            shown = pages.length;
-            for (final p in prepared) {
-              scanned[p.original] = true;
-              pages.add(p);
-            }
-          });
-        });
-        return;
-      }
-    }
-    final added = await widget.controller.run('답안 사진 준비 중', () async {
-      final originals = <Uint8List>[];
-      originals.addAll(
-        await (widget.photoPicker ?? KeyPhotoPicker(prepare: false)).pick(
-          camera: camera,
-        ),
-      );
-      if (pages.length + originals.length > maxPages) {
-        throw const FormatException('학생당 최대 $maxPages장까지 저장할 수 있습니다.');
-      }
-      return [
-        for (final original in originals)
-          (
-            original: original,
-            prepared: await prepareImage(original),
-            uncropped: null,
-          ),
-      ];
-    });
-    if (added != null && added.isNotEmpty && mounted) {
-      change(() {
-        shown = pages.length;
-        pages.addAll(added);
-      });
-      if (camera &&
-          await askForNextPhoto(
-            context,
-            photo: pages[shown].prepared,
-            count: pages.length,
-            maxPhotos: maxPages,
-          ) &&
-          mounted) {
-        await pick(true, legacyCamera: true);
-      }
-    }
-  }
-
-  /// Cuts the paper out of page [index], keeping the uncut photo for undo.
-  Future<void> crop(int index, {required bool manual}) async {
-    final page = pages[index];
-    final cut = await cropToPaper(
-      context,
-      widget.controller,
-      source: page.original,
-      preview: page.prepared,
-      manual: manual,
-    );
-    if (cut == null || !mounted) return;
-    final prepared = await widget.controller.run(
-      '사진 준비 중',
-      () => prepareImage(cut),
-    );
-    if (prepared == null || !mounted || pages[index] != page) return;
-    cropFailed[page.original] = false;
-    scanned[cut] = scanned[page.original];
-    change(
-      () => pages[index] = (
-        original: cut,
-        prepared: prepared,
-        uncropped: page.uncropped ?? page.original,
-      ),
-    );
-  }
-
-  Future<void> undoCrop(int index) async {
-    final page = pages[index], uncut = page.uncropped;
-    if (uncut == null) return;
-    scanned[uncut] = scanned[page.original];
-    final prepared = await widget.controller.run(
-      '사진 준비 중',
-      () => prepareImage(uncut),
-    );
-    if (prepared == null || !mounted || pages[index] != page) return;
-    change(
-      () =>
-          pages[index] = (original: uncut, prepared: prepared, uncropped: null),
-    );
-  }
-
-  /// Automatically crops every page that has not been cropped yet, keeping
-  /// each uncut original so individual or all crops can be undone before saving.
-  Future<void> cropAll() async {
-    final snapshot = List.of(pages);
-    final targets = [
-      for (var i = 0; i < snapshot.length; i++)
-        if (snapshot[i].uncropped == null &&
-            scanned[snapshot[i].original] != true)
-          i,
-    ];
-    if (targets.isEmpty) return;
-    final result = await widget.controller.run('전체 자동 자르기 중', () async {
-      final cropped = <int, ({Uint8List original, Uint8List prepared})>{};
-      final failed = <int>[];
-      for (final i in targets) {
-        final page = snapshot[i];
-        try {
-          final corners = await detectPaper(page.original);
-          if (corners == null) {
-            failed.add(i);
-            continue;
-          }
-          final cut = await cropPaper(page.original, corners);
-          final prepared = await prepareImage(cut);
-          cropped[i] = (original: cut, prepared: prepared);
-        } on Exception {
-          failed.add(i);
-        }
-      }
-      return (cropped: cropped, failed: failed);
-    });
-    if (result == null || !mounted) return;
-    change(() {
-      for (final i in targets) {
-        cropFailed[snapshot[i].original] = result.failed.contains(i);
-      }
-      for (final entry in result.cropped.entries) {
-        final i = entry.key;
-        if (i < pages.length && pages[i] == snapshot[i]) {
-          pages[i] = (
-            original: entry.value.original,
-            prepared: entry.value.prepared,
-            uncropped: snapshot[i].original,
-          );
-        }
-      }
-    });
-    final ok = result.cropped.length, fail = result.failed.length;
-    final message = ok == 0
-        ? '자동 인식 실패 · 직접 자르기를 사용하세요'
-        : fail == 0
-        ? '$ok장 자동 자르기 완료'
-        : '$ok장 완료 · $fail장 자동 인식 실패';
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  /// Restores every cropped page back to its uncut original before saving.
-  Future<void> undoAllCrops() async {
-    final snapshot = List.of(pages);
-    final targets = [
-      for (var i = 0; i < snapshot.length; i++)
-        if (snapshot[i].uncropped != null) i,
-    ];
-    if (targets.isEmpty) return;
-    final restored = await widget.controller.run('원래대로 되돌리는 중', () async {
-      final map = <int, ({Uint8List original, Uint8List prepared})>{};
-      for (final i in targets) {
-        final uncut = snapshot[i].uncropped!;
-        map[i] = (original: uncut, prepared: await prepareImage(uncut));
-      }
-      return map;
-    });
-    if (restored == null || !mounted) return;
-    change(() {
-      for (final entry in restored.entries) {
-        final i = entry.key;
-        if (i < pages.length && pages[i] == snapshot[i]) {
-          scanned[entry.value.original] = scanned[snapshot[i].original];
-          pages[i] = (
-            original: entry.value.original,
-            prepared: entry.value.prepared,
-            uncropped: null,
-          );
-        }
-      }
-    });
-  }
-
-  void removePage(int index) => change(() {
-    pages.removeAt(index);
-    if (shown >= pages.length) shown = pages.isEmpty ? 0 : pages.length - 1;
-  });
-
-  void movePage(int index, int offset) => change(() {
-    final page = pages.removeAt(index);
-    pages.insert(index + offset, page);
-    shown = index + offset;
-  });
-
   /// Loads a saved submission's photos into the form so they can be
   /// cropped, reordered, added to or removed like new ones.
   Future<void> edit(Submission s) async {
@@ -355,7 +137,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         for (final path in s.imagePaths)
           await () async {
             final original = await File(path).readAsBytes();
-            return (
+            return DraftPhoto(
               original: original,
               prepared: await prepareImage(original),
               uncropped: null as Uint8List?,

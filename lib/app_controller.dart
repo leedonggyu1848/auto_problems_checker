@@ -901,25 +901,11 @@ class AppController extends ChangeNotifier {
   /// Deletes the chosen submissions (graded or not), any grading results with
   /// the same ids, and their unreferenced photos. Returns how many submissions
   /// were deleted.
-  Future<int> deleteSubmissions(Iterable<String> ids) async {
-    final chosen = ids.toSet();
-    _requireIdle(chosen);
-    final doomed = [
-      for (final s in submissions)
-        if (chosen.contains(s.id)) s,
-    ];
-    if (doomed.isEmpty) throw const FormatException('삭제할 수 있는 답안이 없습니다.');
-    final gone = {for (final s in doomed) s.id};
-    final doomedResults = [
-      for (final r in results)
-        if (gone.contains(r.id)) r,
-    ];
-    await _removeRecords(gone, [
-      for (final s in doomed) ...s.imagePaths,
-      for (final r in doomedResults) ...r.imagePaths,
-    ]);
-    return doomed.length;
-  }
+  Future<int> deleteSubmissions(Iterable<String> ids) => _deleteByIds(
+    ids,
+    presentIds: [for (final s in submissions) s.id],
+    emptyMessage: '삭제할 수 있는 답안이 없습니다.',
+  );
 
   /// Deletes a submission (graded or not), its grading result if any, and
   /// their unreferenced photos.
@@ -930,31 +916,38 @@ class AppController extends ChangeNotifier {
 
   /// Deletes the chosen grading results, any submissions with the same ids,
   /// and their unreferenced photos. Returns how many results were deleted.
-  Future<int> deleteResults(Iterable<String> ids) async {
-    final chosen = ids.toSet();
-    _requireIdle(chosen);
-    final doomed = [
-      for (final r in results)
-        if (chosen.contains(r.id)) r,
-    ];
-    if (doomed.isEmpty) throw const FormatException('삭제할 채점 결과가 없습니다.');
-    final gone = {for (final r in doomed) r.id};
-    final doomedSubmissions = [
-      for (final s in submissions)
-        if (gone.contains(s.id)) s,
-    ];
-    await _removeRecords(gone, [
-      for (final r in doomed) ...r.imagePaths,
-      for (final s in doomedSubmissions) ...s.imagePaths,
-    ]);
-    return doomed.length;
-  }
+  Future<int> deleteResults(Iterable<String> ids) => _deleteByIds(
+    ids,
+    presentIds: [for (final r in results) r.id],
+    emptyMessage: '삭제할 채점 결과가 없습니다.',
+  );
 
   /// Deletes a grading result, any submission with the same id, and their
   /// unreferenced photos.
   Future<void> deleteResult(String resultId) async {
     final r = results.firstWhere((r) => r.id == resultId);
     await deleteResults([r.id]);
+  }
+
+  Future<int> _deleteByIds(
+    Iterable<String> ids, {
+    required Iterable<String> presentIds,
+    required String emptyMessage,
+  }) async {
+    final chosen = ids.toSet();
+    _requireIdle(chosen);
+    final gone = {
+      for (final id in presentIds)
+        if (chosen.contains(id)) id,
+    };
+    if (gone.isEmpty) throw FormatException(emptyMessage);
+    await _removeRecords(gone, [
+      for (final s in submissions)
+        if (gone.contains(s.id)) ...s.imagePaths,
+      for (final r in results)
+        if (gone.contains(r.id)) ...r.imagePaths,
+    ]);
+    return gone.length;
   }
 
   Set<String> _referencedImagePaths() => {

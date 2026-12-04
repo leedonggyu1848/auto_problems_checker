@@ -725,6 +725,83 @@ void main() {
     await expectLater(c.deleteResults(['missing']), throwsFormatException);
   });
   test(
+    'merged delete path preserves scope, counts, and empty error messages',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-delete-path');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir));
+      final ungraded = await c.saveSubmission('Day 1', 'Ungraded', [jpeg(10)]);
+      final linked = await c.saveSubmission('Day 1', 'Linked', [jpeg(12)]);
+      await c.saveResult(
+        GradeResult(
+          id: linked.id,
+          exam: 'Day 1',
+          student: 'Linked',
+          imagePaths: linked.imagePaths,
+          date: DateTime(2026),
+          items: const [],
+        ),
+      );
+      await c.saveResult(
+        GradeResult(
+          id: 'standalone',
+          exam: 'Day 1',
+          student: 'Standalone',
+          imagePaths: const [],
+          date: DateTime(2026),
+          items: const [],
+        ),
+      );
+
+      // deleteSubmissions ignores result-only ids and keeps its empty message.
+      await expectLater(
+        c.deleteSubmissions(['standalone']),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            '삭제할 수 있는 답안이 없습니다.',
+          ),
+        ),
+      );
+      expect(c.results.map((r) => r.id), contains('standalone'));
+
+      // deleteResults ignores submission-only ids and keeps its empty message.
+      await expectLater(
+        c.deleteResults([ungraded.id]),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            '삭제할 채점 결과가 없습니다.',
+          ),
+        ),
+      );
+      expect(c.submissions.map((s) => s.id), contains(ungraded.id));
+
+      // Duplicate and non-matching ids do not inflate the deleted count or
+      // delete out-of-scope records.
+      expect(
+        await c.deleteSubmissions([
+          ungraded.id,
+          ungraded.id,
+          'standalone',
+          'missing',
+        ]),
+        1,
+      );
+      expect(c.submissions.map((s) => s.id), [linked.id]);
+      expect(
+        c.results.map((r) => r.id),
+        containsAll([linked.id, 'standalone']),
+      );
+
+      expect(await c.deleteResults([linked.id, linked.id, 'missing']), 1);
+      expect(c.submissions, isEmpty);
+      expect(c.results.map((r) => r.id), ['standalone']);
+    },
+  );
+  test(
     'pending job from the previous version becomes a linked submission',
     () async {
       final dir = await Directory.systemTemp.createTemp('wordmark-test');

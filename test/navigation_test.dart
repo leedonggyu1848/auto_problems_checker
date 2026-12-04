@@ -11,6 +11,23 @@ import 'package:wordmark/ui/app.dart';
 import 'memory_draft_store.dart';
 
 void main() {
+  testWidgets('saving answers from a key prefills its exam name', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('navigation-preset');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    c.keys = [
+      AnswerKey('key', 'Selected exam', [
+        const KeyItem(index: 1, context: 'Answer'),
+      ]),
+    ];
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Selected exam'), findsOneWidget);
+  });
+
   testWidgets('back returns to earlier screens and exits on a second press', (
     tester,
   ) async {

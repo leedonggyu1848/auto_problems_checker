@@ -49,6 +49,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int page = 0;
+  String? initialExamName;
   static const labels = ['답안지', '채점하기', '성적 추이', '사용량', '설정'];
   static const icons = [
     Icons.library_books_outlined,
@@ -158,6 +159,7 @@ class _AppShellState extends State<AppShell> {
       final screens = [
         KeyScreen(
           controller: c,
+          onGradeExam: (name) => initialExamName = name,
           onGrade: () {
             c.gradingView = false;
             go(1);
@@ -165,6 +167,7 @@ class _AppShellState extends State<AppShell> {
         ),
         CaptureScreen(
           controller: c,
+          initialExamName: initialExamName,
           onResult: () => go(resultPage),
           onSettings: () => go(4),
         ),

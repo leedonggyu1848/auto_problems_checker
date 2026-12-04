@@ -1,19 +1,23 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import 'data/api_settings.dart';
+import 'data/draft_queue.dart';
 import 'data/draft_store.dart';
-import 'domain/editor_draft.dart';
-import 'domain/grading_status.dart';
 import 'data/local_store.dart';
 import 'data/vlm_provider.dart';
 import 'domain/answer_key_draft.dart';
-import 'domain/models.dart';
+import 'domain/editor_draft.dart';
 import 'domain/grading_engine.dart';
+import 'domain/grading_queue.dart';
+import 'domain/grading_status.dart';
+import 'domain/models.dart';
+import 'domain/state_migration.dart';
+
+export 'domain/state_migration.dart' show withOrphanResults;
 
 /// One exam point on a student's first-attempt score trend.
 typedef TrendPoint = ({GradeResult result, DateTime date});
@@ -21,53 +25,17 @@ typedef TrendPoint = ({GradeResult result, DateTime date});
 class AppController extends ChangeNotifier {
   final LocalStore store;
   final DraftStore draftStore;
-  final drafts = <String, EditorDraft>{};
-  final _pendingDrafts = <String, EditorDraft>{};
-  Future<void>? _draftSaving;
-  String? draftError;
-  final _failedDrafts = <String>{};
-
-  void updateDraft(String kind, EditorDraft draft) {
-    drafts[kind] = draft;
-    _pendingDrafts[kind] = draft;
-    _draftSaving ??= _drainDrafts();
-  }
-
-  Future<void> _drainDrafts() async {
-    // Start after updateDraft has assigned _draftSaving, even for in-memory stores.
-    await Future<void>.value();
-    try {
-      while (_pendingDrafts.isNotEmpty) {
-        final kind = _pendingDrafts.keys.first;
-        final draft = _pendingDrafts.remove(kind)!;
-        try {
-          await draftStore.save(kind, draft);
-          _failedDrafts.remove(kind);
-          if (_failedDrafts.isEmpty && draftError != null) {
-            draftError = null;
-            notifyListeners();
-          }
-        } catch (_) {
-          _failedDrafts.add(kind);
-          draftError = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
-          notifyListeners();
-        }
-      }
-    } finally {
-      _draftSaving = null;
-    }
-  }
-
-  Future<void> flushDrafts() async {
-    while (_draftSaving != null) {
-      await _draftSaving;
-    }
-  }
+  late final _draftQueue = DraftQueue(draftStore, notifyListeners);
+  Map<String, EditorDraft> get drafts => _draftQueue.drafts;
+  String? get draftError => _draftQueue.error;
+  set draftError(String? value) => _draftQueue.error = value;
+  void updateDraft(String kind, EditorDraft draft) =>
+      _draftQueue.update(kind, draft);
+  Future<void> flushDrafts() => _draftQueue.flush();
 
   final ApiSettings settings;
   final VlmProvider provider;
   List<AnswerKey> keys = [];
-  String? selectedKeyId;
   List<GradeResult> results = [];
   ApiConfig? config;
   GradeResult? current;
@@ -100,16 +68,14 @@ class AppController extends ChangeNotifier {
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};
-  final _gradingStages = <String, GradingStatus>{};
+  late final _gradingQueue = GradingQueue(
+    concurrency: gradingConcurrency,
+    clock: () => clock(),
+  );
 
   /// Most grading requests sent at once, across all batches. One slow or
   /// stuck request then holds only its own slot.
   static const gradingConcurrency = 2;
-  int _activeSends = 0;
-  final _slotWaiters = Queue<Completer<void>>();
-
-  /// When each item currently sending entered [GradingStatus.sending].
-  final _sendingSince = <String, DateTime>{};
 
   /// Time source for [sendingElapsed] and [newId]; tests replace it.
   DateTime Function() clock = DateTime.now;
@@ -129,21 +95,20 @@ class AppController extends ChangeNotifier {
 
   /// How long [id] has been sending, or null when it is not sending.
   Duration? sendingElapsed(String id) {
-    final since = _sendingSince[id];
-    return since == null ? null : clock().difference(since);
+    return _gradingQueue.sendingElapsed(id);
   }
 
   Set<String> get _gradingIds => {
-    for (final entry in _gradingStages.entries)
+    for (final entry in _gradingQueue.stages.entries)
       if (entry.value == GradingStatus.waiting ||
           entry.value == GradingStatus.sending)
         entry.key,
   };
   bool isGrading(String id) =>
-      _gradingStages[id] == GradingStatus.waiting ||
-      _gradingStages[id] == GradingStatus.sending;
+      _gradingQueue.stages[id] == GradingStatus.waiting ||
+      _gradingQueue.stages[id] == GradingStatus.sending;
   GradingStatus gradingStatus(String id) {
-    if (_gradingStages[id] case final stage?) return stage;
+    if (_gradingQueue.stages[id] case final stage?) return stage;
     if (submissions.any((s) => s.id == id && s.error != null)) {
       return GradingStatus.failed;
     }
@@ -151,9 +116,9 @@ class AppController extends ChangeNotifier {
     return GradingStatus.waiting;
   }
 
-  int get gradingTotal => _gradingStages.length;
+  int get gradingTotal => _gradingQueue.stages.length;
   int gradingCount(GradingStatus status) =>
-      _gradingStages.values.where((s) => s == status).length;
+      _gradingQueue.stages.values.where((s) => s == status).length;
   int get gradingFinished =>
       gradingCount(GradingStatus.completed) +
       gradingCount(GradingStatus.failed);
@@ -211,69 +176,17 @@ class AppController extends ChangeNotifier {
           final draft = await draftStore.load(kind);
           if (draft != null) drafts[kind] = draft;
         } catch (_) {
-          _failedDrafts.add(kind);
+          _draftQueue.failed.add(kind);
           draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
         }
       }
-      keys = (state['keys'] as List? ?? [])
-          .map((j) => AnswerKey.fromJson(Map<String, dynamic>.from(j as Map)))
-          .toList();
-      results = (state['results'] as List? ?? [])
-          .map((j) => GradeResult.fromJson(Map<String, dynamic>.from(j as Map)))
-          .toList();
-      final rawSubmissions = [
-        for (final j in state['submissions'] as List? ?? [])
-          Map<String, dynamic>.from(j as Map),
-      ];
-      final interrupted = (state['gradingIds'] as List? ?? []).toSet();
-      submissions = rawSubmissions
-          .map(Submission.fromJson)
-          .map(
-            (s) => interrupted.contains(s.id)
-                ? s.copyWith(error: () => '앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
-                : s,
-          )
-          .toList();
-      examKeys = Map<String, String>.from(state['examKeys'] as Map? ?? {});
-      keySheets = [
-        for (final j in state['keySheets'] as List? ?? [])
-          KeySheet.fromJson(Map<String, dynamic>.from(j as Map)),
-      ];
-      usage = {
-        for (final e in (state['usage'] as Map? ?? {}).entries)
-          e.key as String: DailyUsage.fromJson(
-            Map<String, dynamic>.from(e.value as Map),
-          ),
-      };
-      // Earlier versions linked keys per submission; keep the newest per exam.
-      for (final j in rawSubmissions) {
-        final keyId = j['keyId'];
-        if (keyId is String) {
-          examKeys.putIfAbsent(j['exam'] as String, () => keyId);
-        }
-      }
-      final legacy = state['pending'];
-      if (legacy is Map) {
-        final job = Map<String, dynamic>.from(legacy);
-        final key = AnswerKey.fromJson(
-          Map<String, dynamic>.from(job['key'] as Map),
-        );
-        if (!keys.any((k) => k.id == key.id)) keys = [...keys, key];
-        examKeys.putIfAbsent(key.name, () => key.id);
-        submissions = [
-          Submission(
-            id: job['id'] as String,
-            exam: key.name,
-            student: job['student'] as String,
-            attempt: 1,
-            imagePaths: readImagePaths(job),
-            savedAt: DateTime.now(),
-            error: '이전 버전에서 완료하지 못한 채점입니다.',
-          ),
-          ...submissions.where((s) => s.id != job['id']),
-        ];
-      }
-      submissions = withOrphanResults(submissions, results);
+      final restored = restoreState(state, now: DateTime.now());
+      keys = restored.keys;
+      results = restored.results;
+      submissions = restored.submissions;
+      examKeys = restored.examKeys;
+      keySheets = restored.keySheets;
+      usage = restored.usage;
       try {
         config = await settings.load();
       } catch (_) {
@@ -435,7 +348,6 @@ class AppController extends ChangeNotifier {
         for (final e in examKeys.entries)
           if (e.value != id) e.key: e.value,
       };
-      if (selectedKeyId == id) selectedKeyId = null;
     });
     await _deleteUnreferenced(key.imagePaths);
   }
@@ -769,9 +681,9 @@ class AppController extends ChangeNotifier {
       throw const FormatException('답안지가 연결되지 않은 답안이 있습니다. 답안지를 연결하세요.');
     }
     final keys = [for (final s in targets) keyFor(s)!];
-    if (_gradingIds.isEmpty) _gradingStages.clear();
+    if (_gradingIds.isEmpty) _gradingQueue.stages.clear();
     for (final id in unique) {
-      _gradingStages[id] = GradingStatus.waiting;
+      _gradingQueue.stages[id] = GradingStatus.waiting;
     }
     notifyListeners();
     var failed = 0;
@@ -780,20 +692,20 @@ class AppController extends ChangeNotifier {
     var stopped = false;
     Future<void> gradeOne(int i) async {
       final s = targets[i];
-      await _acquireSendSlot();
+      await _gradingQueue.acquire();
       try {
         if (stopped) return;
-        _gradingStages[s.id] = GradingStatus.sending;
-        _sendingSince[s.id] = clock();
+        _gradingQueue.stages[s.id] = GradingStatus.sending;
+        _gradingQueue.sendingSince[s.id] = clock();
         notifyListeners();
         try {
           await _gradeSubmission(s, keys[i], config, selectResult);
-          _gradingStages[s.id] = GradingStatus.completed;
+          _gradingQueue.stages[s.id] = GradingStatus.completed;
         } catch (_) {
-          _gradingStages[s.id] = GradingStatus.failed;
+          _gradingQueue.stages[s.id] = GradingStatus.failed;
           failed++;
         } finally {
-          _sendingSince.remove(s.id);
+          _gradingQueue.sendingSince.remove(s.id);
           try {
             await _save();
           } catch (_) {
@@ -804,7 +716,7 @@ class AppController extends ChangeNotifier {
           }
         }
       } finally {
-        _releaseSendSlot();
+        _gradingQueue.release();
       }
     }
 
@@ -814,8 +726,8 @@ class AppController extends ChangeNotifier {
     } finally {
       for (final id in unique) {
         if (isGrading(id)) {
-          _gradingStages[id] = GradingStatus.failed;
-          _sendingSince.remove(id);
+          _gradingQueue.stages[id] = GradingStatus.failed;
+          _gradingQueue.sendingSince.remove(id);
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)
@@ -829,27 +741,6 @@ class AppController extends ChangeNotifier {
     }
     if (failed > 0) throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');
     return targets.length;
-  }
-
-  /// Waits for one of the [gradingConcurrency] send slots, first come first
-  /// served across batches.
-  Future<void> _acquireSendSlot() async {
-    if (_activeSends < gradingConcurrency) {
-      _activeSends++;
-      return;
-    }
-    final turn = Completer<void>();
-    _slotWaiters.add(turn);
-    await turn.future;
-  }
-
-  /// Hands the slot to the next waiting item, or frees it.
-  void _releaseSendSlot() {
-    if (_slotWaiters.isNotEmpty) {
-      _slotWaiters.removeFirst().complete();
-    } else {
-      _activeSends--;
-    }
   }
 
   /// Replaces a submission's photos with edited ones (cropped, reordered,
@@ -977,7 +868,6 @@ class _State {
   final List<KeySheet> keySheets;
   final Map<String, String> examKeys;
   final GradeResult? current;
-  final String? selectedKeyId;
 
   _State.of(AppController c)
     : keys = List.of(c.keys),
@@ -985,8 +875,7 @@ class _State {
       submissions = List.of(c.submissions),
       keySheets = List.of(c.keySheets),
       examKeys = Map.of(c.examKeys),
-      current = c.current,
-      selectedKeyId = c.selectedKeyId;
+      current = c.current;
 
   /// Turns every part [after] changed relative to this state back, but only
   /// where [c] still holds the value [after] set; anything changed since
@@ -1016,10 +905,6 @@ class _State {
     if (!identical(current, after.current) &&
         identical(c.current, after.current)) {
       c.current = current;
-    }
-    if (selectedKeyId != after.selectedKeyId &&
-        c.selectedKeyId == after.selectedKeyId) {
-      c.selectedKeyId = selectedKeyId;
     }
   }
 }
@@ -1079,37 +964,3 @@ String userMessage(Object e, String fallback) => switch (e) {
   FormatException(:final message) => message,
   _ => fallback,
 };
-
-/// [submissions] plus one for every result that has none, so results kept
-/// from versions without submissions still show in the grading list, the
-/// only place results are opened. Each gets the next attempt numbers for
-/// its exam and student, oldest first.
-List<Submission> withOrphanResults(
-  List<Submission> submissions,
-  List<GradeResult> results,
-) {
-  final ids = {for (final s in submissions) s.id};
-  final orphans = [
-    for (final r in results)
-      if (!ids.contains(r.id)) r,
-  ]..sort((a, b) => a.date.compareTo(b.date));
-  if (orphans.isEmpty) return submissions;
-  final last = <(String, String), int>{};
-  for (final s in submissions) {
-    final id = (s.exam, s.student);
-    last[id] = max(last[id] ?? 0, s.attempt);
-  }
-  return [
-    ...submissions,
-    for (final r in orphans)
-      Submission(
-        id: r.id,
-        exam: r.exam,
-        student: r.student,
-        attempt: last[(r.exam, r.student)] =
-            (last[(r.exam, r.student)] ?? 0) + 1,
-        imagePaths: r.imagePaths,
-        savedAt: r.date,
-      ),
-  ];
-}

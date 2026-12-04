@@ -1,0 +1,50 @@
+import 'draft_store.dart';
+import '../domain/editor_draft.dart';
+
+class DraftQueue {
+  final DraftStore draftStore;
+  final void Function() onChanged;
+  DraftQueue(this.draftStore, this.onChanged);
+  final drafts = <String, EditorDraft>{};
+  final _pending = <String, EditorDraft>{};
+  Future<void>? _saving;
+  String? error;
+  final failed = <String>{};
+
+  void update(String kind, EditorDraft draft) {
+    drafts[kind] = draft;
+    _pending[kind] = draft;
+    _saving ??= _drainDrafts();
+  }
+
+  Future<void> _drainDrafts() async {
+    // Start after updateDraft has assigned _saving, even for in-memory stores.
+    await Future<void>.value();
+    try {
+      while (_pending.isNotEmpty) {
+        final kind = _pending.keys.first;
+        final draft = _pending.remove(kind)!;
+        try {
+          await draftStore.save(kind, draft);
+          failed.remove(kind);
+          if (failed.isEmpty && error != null) {
+            error = null;
+            onChanged();
+          }
+        } catch (_) {
+          failed.add(kind);
+          error = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
+          onChanged();
+        }
+      }
+    } finally {
+      _saving = null;
+    }
+  }
+
+  Future<void> flush() async {
+    while (_saving != null) {
+      await _saving;
+    }
+  }
+}

@@ -256,7 +256,6 @@ Here is the reference:
       await c.addKey('Editable', [const KeyItem(index: 1, context: 'Before')]);
       await tester.pumpAndSettle();
       final id = c.keys.single.id;
-      c.selectedKeyId = id;
       for (final context in ['After', 'Edited again']) {
         await tester.tap(find.byTooltip('JSON 수정'));
         await tester.pumpAndSettle();
@@ -287,7 +286,6 @@ Here is the reference:
         expect(c.keys.single.id, id);
         expect(c.keys.single.contexts, {1: context});
         expect(c.examKeys['Editable'], id);
-        expect(c.selectedKeyId, id);
       }
       await tester.tap(find.byTooltip('JSON 수정'));
       await tester.pumpAndSettle();

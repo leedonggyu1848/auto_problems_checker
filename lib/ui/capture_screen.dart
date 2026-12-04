@@ -23,11 +23,13 @@ const maxPages = 10;
 /// grading list once the exam has an answer key.
 class CaptureScreen extends StatefulWidget {
   final AppController controller;
+  final String? initialExamName;
   final DocumentPhotoScanner? scanner;
   final KeyPhotoPicker? photoPicker;
   final VoidCallback onResult, onSettings;
   const CaptureScreen({
     required this.controller,
+    this.initialExamName,
     this.scanner,
     this.photoPicker,
     required this.onResult,
@@ -58,8 +60,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     super.initState();
     final c = widget.controller;
     exam.text = c.examNames.firstOrNull ?? '';
-    final preset = c.keys.where((k) => k.id == c.selectedKeyId).firstOrNull;
-    if (preset != null) exam.text = preset.name;
+    if (widget.initialExamName != null) exam.text = widget.initialExamName!;
     final draft = c.drafts['submission'];
     if (draft != null && !draft.isEmpty) {
       exam.text = draft.name;

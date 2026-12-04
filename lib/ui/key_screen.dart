@@ -9,7 +9,6 @@ import '../app_controller.dart';
 import '../data/key_photo_picker.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/document_crop.dart';
-import '../domain/grading_engine.dart';
 import '../data/local_store.dart';
 import '../data/document_scanner.dart';
 import '../domain/models.dart';
@@ -38,7 +37,7 @@ class KeyScreen extends StatefulWidget {
 }
 
 class _KeyScreenState extends State<KeyScreen> {
-  final name = TextEditingController(), answers = TextEditingController();
+  final name = TextEditingController();
   final photos = <Uint8List>[];
 
   /// The uncut photo behind each cropped one, for undo.
@@ -47,7 +46,6 @@ class _KeyScreenState extends State<KeyScreen> {
   final scanned = Expando<bool>();
   final originals = Expando<Uint8List>();
   int activePhoto = 0;
-  bool typedConfirmed = false;
 
   /// What the photo editor is changing: null for a new answer key, a sheet
   /// id to replace that sheet's photos, or an answer key whose photos are
@@ -60,7 +58,6 @@ class _KeyScreenState extends State<KeyScreen> {
     final draft = widget.controller.drafts[DraftKind.key];
     if (draft != null) {
       name.text = draft.name;
-      answers.text = draft.answers;
       photos.addAll(draft.photos.map((p) => p.prepared));
       for (final p in draft.photos) {
         if (p.uncropped != null) uncropped[p.prepared] = p.uncropped;
@@ -78,7 +75,6 @@ class _KeyScreenState extends State<KeyScreen> {
         editing = (sheetId: null, keyName: draft.keyName);
       }
     }
-    answers.addListener(stashDraft);
     name.addListener(() => change(() {}));
   }
 
@@ -91,7 +87,6 @@ class _KeyScreenState extends State<KeyScreen> {
     DraftKind.key,
     EditorDraft(
       name: name.text,
-      answers: answers.text,
       selected: activePhoto,
       sheetId: editing?.sheetId,
       keyName: editing?.keyName,
@@ -111,7 +106,6 @@ class _KeyScreenState extends State<KeyScreen> {
   @override
   void dispose() {
     name.dispose();
-    answers.dispose();
     super.dispose();
   }
 
@@ -319,9 +313,7 @@ class _KeyScreenState extends State<KeyScreen> {
   /// Loads saved photos into the editor so they can be cropped, reordered,
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
-    if ((photos.isNotEmpty ||
-            name.text.isNotEmpty ||
-            answers.text.isNotEmpty) &&
+    if ((photos.isNotEmpty || name.text.isNotEmpty) &&
         !await confirmReplaceDraft(context)) {
       return;
     }
@@ -398,27 +390,6 @@ class _KeyScreenState extends State<KeyScreen> {
     );
   }
 
-  /// Registers answers typed as `index,answer` lines right away.
-  Future<void> saveTyped() async {
-    final ok = await widget.controller.run('정답지 저장 중', () async {
-      if (name.text.trim().isEmpty) {
-        throw const FormatException('문제 이름을 입력하세요.');
-      }
-      await widget.controller.addKey(
-        name.text.trim(),
-        keyItems(parseAnswerKey(answers.text)),
-      );
-      return true;
-    });
-    if (ok == true && mounted) {
-      change(() {
-        name.clear();
-        answers.clear();
-        typedConfirmed = false;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -427,9 +398,7 @@ class _KeyScreenState extends State<KeyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeading('답안지'),
-        if (name.text.isNotEmpty ||
-            answers.text.isNotEmpty ||
-            photos.isNotEmpty)
+        if (name.text.isNotEmpty || photos.isNotEmpty)
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text('작성 중인 작업은 자동으로 임시 저장됩니다.'),
@@ -627,43 +596,6 @@ class _KeyScreenState extends State<KeyScreen> {
                     ),
                   ),
                 const SizedBox(height: 8),
-                if (editing == null)
-                  ExpansionTile(
-                    initiallyExpanded: answers.text.isNotEmpty,
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('텍스트로 직접 입력'),
-                    childrenPadding: const EdgeInsets.only(bottom: 8),
-                    children: [
-                      TextField(
-                        controller: answers,
-                        minLines: 6,
-                        maxLines: 16,
-                        decoration: const InputDecoration(
-                          labelText: '문항 번호,정답',
-                          hintText: '1,apple\n2,necessary\n3,environment',
-                        ),
-                        onChanged: (_) => change(() => typedConfirmed = false),
-                      ),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: typedConfirmed,
-                        onChanged: (v) => change(() => typedConfirmed = v!),
-                        title: const Text('정답 확인 완료'),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton(
-                          onPressed:
-                              ready &&
-                                  typedConfirmed &&
-                                  answers.text.trim().isNotEmpty
-                              ? saveTyped
-                              : null,
-                          child: const Text('저장'),
-                        ),
-                      ),
-                    ],
-                  ),
               ],
             ),
           ),

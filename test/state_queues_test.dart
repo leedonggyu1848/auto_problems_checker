@@ -35,8 +35,8 @@ void main() {
           'id': 'pending',
           'student': 'A',
           'imagePaths': ['page.jpg'],
-          DraftKind.key: {
-            'id': DraftKind.key,
+          'key': {
+            'id': 'key',
             'name': 'Exam',
             'items': [
               {'index': 1, 'context': 'Answer'},
@@ -44,8 +44,8 @@ void main() {
           },
         },
       }, now: now);
-      expect(state.keys.single.id, DraftKind.key);
-      expect(state.examKeys, {'Exam': DraftKind.key});
+      expect(state.keys.single.id, 'key');
+      expect(state.examKeys, {'Exam': 'key'});
       expect(state.submissions.single.savedAt, now);
       expect(state.submissions.single.imagePaths, ['page.jpg']);
       expect(state.submissions.single.error, isNotNull);

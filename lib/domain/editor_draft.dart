@@ -16,14 +16,13 @@ class DraftPhoto {
 }
 
 class EditorDraft {
-  final String name, student, answers;
+  final String name, student;
   final String? sheetId, keyName, submissionId;
   final int selected;
   final List<DraftPhoto> photos;
   const EditorDraft({
     this.name = '',
     this.student = '',
-    this.answers = '',
     this.sheetId,
     this.keyName,
     this.submissionId,
@@ -33,7 +32,6 @@ class EditorDraft {
   bool get isEmpty =>
       name.isEmpty &&
       student.isEmpty &&
-      answers.isEmpty &&
       photos.isEmpty &&
       sheetId == null &&
       keyName == null &&

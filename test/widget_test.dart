@@ -286,41 +286,6 @@ void main() {
     });
   });
   testWidgets(
-    'desktop shell supports manual key registration with explicit confirmation',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('wordmark-key');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      tester.view.physicalSize = const Size(1300, 1100);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
-      await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.enterText(find.byType(TextField).at(0), 'Day 01');
-      await tester.tap(find.text('텍스트로 직접 입력'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).at(1), '1,apple\n2,book');
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '저장'))
-            .onPressed,
-        isNull,
-      );
-      await tester.ensureVisible(find.byType(CheckboxListTile));
-      await tester.tap(find.byType(CheckboxListTile));
-      await tester.pump();
-      await tester.ensureVisible(find.widgetWithText(FilledButton, '저장'));
-      await tester.tap(find.widgetWithText(FilledButton, '저장'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pumpAndSettle();
-      expect(c.keys.single.contexts.length, 2);
-      expect(find.text('Day 01'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-  testWidgets(
     'grading list groups answers by exam with one key link per exam',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-saved');
@@ -558,35 +523,10 @@ void main() {
     await tester.tap(find.text('Day 3').last);
     await tester.pumpAndSettle();
     expect(find.text('새 문제'), findsNothing);
-    await tester.tap(find.text('텍스트로 직접 입력'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(1), '1,apple');
-    await tester.ensureVisible(find.byType(CheckboxListTile));
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pump();
-    await tester.ensureVisible(find.widgetWithText(FilledButton, '저장'));
-    await tester.tap(find.widgetWithText(FilledButton, '저장'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pumpAndSettle();
-    expect(c.keyForExam('Day 3')!.contexts, {1: 'apple'});
-    expect(find.text('1문항 · 연결: Day 3'), findsOneWidget);
+    expect(find.text('텍스트로 직접 입력'), findsNothing);
     await tester.enterText(find.byType(TextField).at(0), 'Day 4');
     await tester.pump();
     expect(find.text('새 문제'), findsOneWidget);
-    await tester.tap(find.byTooltip('답안지 삭제'));
-    await tester.pumpAndSettle();
-    expect(find.text('Day 3 삭제'), findsOneWidget);
-    expect(find.textContaining('연결된 문제(Day 3)'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pumpAndSettle();
-    expect(c.keys, isEmpty);
-    expect(find.text('등록한 답안지 없음'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
   testWidgets('a saved answer sheet opens in the form and its photos change', (
     tester,

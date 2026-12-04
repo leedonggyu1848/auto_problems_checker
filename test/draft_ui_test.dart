@@ -33,7 +33,6 @@ void main() {
         DraftKind.key,
         EditorDraft(
           name: 'Key draft',
-          answers: '1,apple',
           photos: [
             DraftPhoto(original: photo, prepared: photo, uncropped: other),
           ],
@@ -70,7 +69,7 @@ void main() {
         'Key draft',
       );
       expect(find.text('원래대로'), findsOneWidget);
-      expect(find.text('1,apple'), findsOneWidget);
+      expect(find.text('1,apple'), findsNothing);
       await tester.enterText(input('문제 이름'), 'Edited key');
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
@@ -91,7 +90,7 @@ void main() {
         tester.widget<TextField>(input('문제 이름')).controller!.text,
         'Edited key',
       );
-      expect(find.text('1,apple'), findsOneWidget);
+      expect(find.text('1,apple'), findsNothing);
       expect(find.text('원래대로'), findsOneWidget);
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();

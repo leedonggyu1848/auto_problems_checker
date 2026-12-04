@@ -5,7 +5,7 @@ import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/result_screen.dart';
 
 void main() {
-  final key = AnswerKey.plain('1', 'test', {
+  final key = plainKey('1', 'test', {
     1: 'apple',
     2: 'necessary',
     3: 'environment',
@@ -79,11 +79,6 @@ void main() {
     final broken = parseGrading(key, 'not json');
     expect(broken.every((i) => !i.correct), isTrue);
     expect(broken.first.uncertainty, '응답 형식 오류');
-  });
-  test('typed keys require explicit answers and unique positive indices', () {
-    expect(() => parseAnswerKey('1,apple\n1,book'), throwsFormatException);
-    expect(() => parseAnswerKey('1,?'), throwsFormatException);
-    expect(parseAnswerKey('2,book\n1,apple'), {2: 'book', 1: 'apple'});
   });
   test('manual correction and persisted snapshot preserve evidence', () {
     final item = parseGrading(
@@ -323,3 +318,9 @@ void main() {
     );
   });
 }
+
+AnswerKey plainKey(String id, String name, Map<int, String> answers) =>
+    AnswerKey(id, name, [
+      for (final entry in answers.entries)
+        KeyItem(index: entry.key, context: entry.value),
+    ]);

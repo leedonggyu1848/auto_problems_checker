@@ -31,7 +31,6 @@ void main() {
       DraftKind.key,
       EditorDraft(
         name: 'Draft',
-        answers: '1,apple',
         sheetId: 'sheet',
         selected: 1,
         photos: [
@@ -66,7 +65,6 @@ void main() {
     await restored.initialize();
     final key = restored.drafts[DraftKind.key]!;
     expect(key.name, 'Draft');
-    expect(key.answers, '1,apple');
     expect(key.sheetId, 'sheet');
     expect(key.selected, 1);
     expect(key.photos.first.prepared, cropped);

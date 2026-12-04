@@ -103,10 +103,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('결과'));
     await tester.pumpAndSettle();
-    expect(find.text('Day 1 · 가'), findsOneWidget);
+    expect(find.text('Day 1 · 가 · 1회차'), findsOneWidget);
     expect(tab(), 1, reason: 'the grading tab stays highlighted');
 
-    await tester.tap(find.widgetWithText(FilledButton, '채점 목록'));
+    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
     await tester.pumpAndSettle();
     expect(c.gradingView, isTrue);
     await tester.binding.handlePopRoute();

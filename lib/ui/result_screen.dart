@@ -103,6 +103,95 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  /// Unchecked results other than [r], starting after it in list order and
+  /// wrapping around, so the first is the one to check next.
+  List<GradeResult> nextUnchecked(GradeResult r) {
+    final queue = widget.controller.uncheckedResults;
+    final at = queue.indexWhere((x) => x.id == r.id);
+    return [
+      ...queue.skip(at + 1),
+      ...queue.take(at < 0 ? 0 : at),
+    ].where((x) => x.id != r.id).toList();
+  }
+
+  void open(GradeResult r) {
+    widget.controller.current = r;
+    // The controller does not announce [current]; rebuild to show it.
+    setState(() {});
+    Scrollable.maybeOf(context)?.position.jumpTo(0);
+  }
+
+  /// Marks [r] checked and moves on to the next unchecked result, if any.
+  Future<void> markChecked(GradeResult r) async {
+    final c = widget.controller;
+    final next = nextUnchecked(r).firstOrNull;
+    final ok = await c.run('확인 저장 중', () async {
+      await c.setChecked(r.id, true);
+      return true;
+    });
+    if (ok != true || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            next == null
+                ? '${r.student} 확인 완료 · 확인 전 답안 없음'
+                : '${r.student} 확인 완료 · 다음: ${next.student}',
+          ),
+        ),
+      );
+    if (next != null) {
+      open(c.results.firstWhere((x) => x.id == next.id, orElse: () => next));
+    }
+  }
+
+  Future<void> unmarkChecked(GradeResult r) => widget.controller.run(
+    '확인 취소 중',
+    () => widget.controller.setChecked(r.id, false),
+  );
+
+  /// The unchecked results after this one, to open the next straight away.
+  Widget nextList(BuildContext context, GradeResult r) {
+    final c = widget.controller, next = nextUnchecked(r);
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '다음 확인 전 답안 ${next.length}',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          if (next.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text('확인 전 답안이 없습니다.'),
+            )
+          else
+            for (final x in next)
+              ListTile(
+                key: ValueKey(('next', x.id)),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.rate_review_outlined, color: _amber),
+                title: Text(x.student),
+                subtitle: Text(
+                  [
+                    x.exam,
+                    if (c.attemptOf(x) case final n?) '$n회차',
+                  ].join(' · '),
+                ),
+                trailing: Text(
+                  '${x.score.toStringAsFixed(0)}점',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                onTap: () => open(x),
+              ),
+        ],
+      ),
+    );
+  }
+
   Widget section(BuildContext context, String title, List<GradeItem> items) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 20),
@@ -253,14 +342,41 @@ class _ResultScreenState extends State<ResultScreen> {
         wrong = r.items.where((i) => !i.correct).toList(),
         incorrect = wrong.where((i) => i.uncertainty == null).toList(),
         uncertain = wrong.where((i) => i.uncertainty != null).toList();
+    final saved = c.results.any((x) => x.id == r.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PageHeading(
-          '${r.exam} · ${r.student}',
-          action: FilledButton(
-            onPressed: widget.onNext,
-            child: const Text('채점 목록'),
+          [
+            r.exam,
+            r.student,
+            if (c.attemptOf(r) case final n?) '$n회차',
+          ].join(' · '),
+          action: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (saved && r.checked) ...[
+                const Chip(
+                  avatar: Icon(Icons.check_circle, color: green, size: 18),
+                  label: Text('확인 완료'),
+                ),
+                OutlinedButton(
+                  onPressed: () => unmarkChecked(r),
+                  child: const Text('확인 취소'),
+                ),
+              ] else if (saved)
+                FilledButton.icon(
+                  onPressed: () => markChecked(r),
+                  icon: const Icon(Icons.done),
+                  label: const Text('확인 완료'),
+                ),
+              OutlinedButton(
+                onPressed: widget.onNext,
+                child: const Text('채점 목록'),
+              ),
+            ],
           ),
         ),
         LayoutBuilder(
@@ -368,7 +484,7 @@ class _ResultScreenState extends State<ResultScreen> {
             Text(
               '정답 ${r.correctCount}개 · 오답 ${wrong.length}개 / 전체 ${r.items.length}문항',
             ),
-            if (c.results.any((x) => x.id == r.id))
+            if (saved)
               OutlinedButton.icon(
                 onPressed: () => deleteCurrent(r),
                 icon: const Icon(Icons.delete_outline),
@@ -376,6 +492,8 @@ class _ResultScreenState extends State<ResultScreen> {
               ),
           ],
         ),
+        const SizedBox(height: 16),
+        nextList(context, r),
       ],
     );
   }

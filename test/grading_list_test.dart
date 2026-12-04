@@ -105,7 +105,7 @@ void main() {
         ),
       );
       expect(find.text('채점 전 4'), findsOneWidget);
-      expect(find.text('전송 대기 0'), findsOneWidget);
+      expect(find.text('확인 전 1'), findsOneWidget);
       expect(find.textContaining('채점 전 · 사진 1장'), findsNWidgets(4));
 
       late Future<void> grading;
@@ -121,21 +121,25 @@ void main() {
       now = now.add(const Duration(minutes: 1, seconds: 20));
       await tester.pump(const Duration(seconds: 1));
 
-      for (final label in [
-        '전체 7',
-        '채점 전 1',
-        '전송 대기 1',
-        '전송 중 2',
-        '미연결 1',
-        '실패 1',
-        '완료 1',
-      ]) {
+      for (final label in ['전체 7', '채점 전 1', '확인 전 1', '더보기']) {
         expect(
           find.widgetWithText(ChoiceChip, label),
           findsOneWidget,
           reason: label,
         );
       }
+      expect(find.widgetWithText(ChoiceChip, '전송 중 2'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, '더보기'));
+      await tester.pumpAndSettle();
+      for (final label in ['전송 대기 1', '전송 중 2', '미연결 1', '실패 1', '확인 완료 0']) {
+        expect(
+          find.widgetWithText(MenuItemButton, label),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       expect(
         find.text('채점 진행 0/3 · 전송 대기 1 · 전송 중 2 · 완료 0 · 실패 0'),
         findsOneWidget,
@@ -154,8 +158,15 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(find.textContaining('전송 중 · 1분 25초'), findsNWidgets(2));
 
-      await tester.tap(find.widgetWithText(ChoiceChip, '전송 대기 1'));
+      await tester.tap(find.widgetWithText(ChoiceChip, '더보기'));
       await tester.pump();
+      await tester.tap(find.widgetWithText(MenuItemButton, '전송 대기 1'));
+      // The menu runs its action after closing.
+      await tester.pump();
+      await tester.pump();
+      // The more chip names the filter picked from it.
+      expect(find.widgetWithText(ChoiceChip, '전송 대기 1'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, '더보기'), findsNothing);
       expect(find.textContaining('전송 대기 · 사진 1장'), findsOneWidget);
       expect(find.textContaining('전송 중 ·'), findsNothing);
       expect(find.textContaining('채점 전 ·'), findsNothing);
@@ -176,8 +187,10 @@ void main() {
       });
       await tester.pump();
       expect(c.gradingCount(GradingStatus.completed), 3);
-      await tester.tap(find.widgetWithText(ChoiceChip, '완료 4'));
+      expect(find.widgetWithText(ChoiceChip, '더보기'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 4'));
       await tester.pump();
+      expect(find.textContaining('100점 · 확인 전'), findsNWidgets(4));
       expect(find.textContaining('전송 중 ·'), findsNothing);
       expect(tester.takeException(), isNull);
     },

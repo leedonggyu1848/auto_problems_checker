@@ -367,7 +367,12 @@ void main() {
       expect(find.text('Day 1'), findsWidgets);
       expect(find.text('Day 2'), findsOneWidget);
       expect(find.text('전체 3'), findsOneWidget);
+      expect(find.text('확인 전 1'), findsOneWidget);
+      await tester.tap(find.text('더보기'));
+      await tester.pumpAndSettle();
       expect(find.text('미연결 1'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       expect(find.text('전체 채점 1'), findsOneWidget);
       expect(
         find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
@@ -393,8 +398,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('1명'), findsNothing);
+      await tester.tap(find.text('더보기'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('미연결 1'));
       await tester.pumpAndSettle();
+      expect(find.text('미연결 1'), findsOneWidget, reason: 'chip shows it');
       expect(
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,

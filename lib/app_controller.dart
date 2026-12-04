@@ -67,7 +67,6 @@ class AppController extends ChangeNotifier {
   final ApiSettings settings;
   final VlmProvider provider;
   List<AnswerKey> keys = [];
-  String? selectedKeyId;
   List<GradeResult> results = [];
   ApiConfig? config;
   GradeResult? current;
@@ -435,7 +434,6 @@ class AppController extends ChangeNotifier {
         for (final e in examKeys.entries)
           if (e.value != id) e.key: e.value,
       };
-      if (selectedKeyId == id) selectedKeyId = null;
     });
     await _deleteUnreferenced(key.imagePaths);
   }
@@ -977,7 +975,6 @@ class _State {
   final List<KeySheet> keySheets;
   final Map<String, String> examKeys;
   final GradeResult? current;
-  final String? selectedKeyId;
 
   _State.of(AppController c)
     : keys = List.of(c.keys),
@@ -985,8 +982,7 @@ class _State {
       submissions = List.of(c.submissions),
       keySheets = List.of(c.keySheets),
       examKeys = Map.of(c.examKeys),
-      current = c.current,
-      selectedKeyId = c.selectedKeyId;
+      current = c.current;
 
   /// Turns every part [after] changed relative to this state back, but only
   /// where [c] still holds the value [after] set; anything changed since
@@ -1016,10 +1012,6 @@ class _State {
     if (!identical(current, after.current) &&
         identical(c.current, after.current)) {
       c.current = current;
-    }
-    if (selectedKeyId != after.selectedKeyId &&
-        c.selectedKeyId == after.selectedKeyId) {
-      c.selectedKeyId = selectedKeyId;
     }
   }
 }

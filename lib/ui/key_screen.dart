@@ -22,11 +22,13 @@ class KeyScreen extends StatefulWidget {
   final AppController controller;
   final DocumentPhotoScanner? scanner;
   final VoidCallback onGrade;
+  final ValueChanged<String>? onGradeExam;
   final KeyPhotoPicker? photoPicker;
   const KeyScreen({
     required this.controller,
     this.scanner,
     required this.onGrade,
+    this.onGradeExam,
     this.photoPicker,
     super.key,
   });
@@ -746,7 +748,7 @@ class _KeyScreenState extends State<KeyScreen> {
                           ],
                           OutlinedButton(
                             onPressed: () {
-                              c.selectedKeyId = k.id;
+                              widget.onGradeExam?.call(k.name);
                               widget.onGrade();
                             },
                             child: const Text('채점'),

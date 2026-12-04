@@ -29,3 +29,5 @@ Android setup explicitly installs supported SDK packages because the setup actio
 ## Multi-page answer keys
 
 The user confirmed that multiple photos belong to one exam. The registration widget owns the temporary ordered photo list and editable merged text. The VLM accepts multiple image blocks in one request; student grading still sends one photo. The key response includes source-page indices. Local merging never renumbers questions, preserves conflicting values as `?`, and reports identical overlap, missing pages, and malformed rows. Existing key validation blocks saving unresolved words. Photo-list edits invalidate prior confirmation. The app limits one answer-key request to 20 images and 12MB of prepared image bytes.
+
+정답지에서 답안 저장으로 전달하는 초기 문제 이름은 AppShell 탐색 상태와 CaptureScreen 인자로 관리한다.

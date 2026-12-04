@@ -1,3 +1,4 @@
+import 'domain/draft_queue.dart';
 export 'domain/state_migration.dart' show withOrphanResults;
 import 'domain/state_migration.dart';
 
@@ -23,48 +24,13 @@ typedef TrendPoint = ({GradeResult result, DateTime date});
 class AppController extends ChangeNotifier {
   final LocalStore store;
   final DraftStore draftStore;
-  final drafts = <String, EditorDraft>{};
-  final _pendingDrafts = <String, EditorDraft>{};
-  Future<void>? _draftSaving;
-  String? draftError;
-  final _failedDrafts = <String>{};
-
-  void updateDraft(String kind, EditorDraft draft) {
-    drafts[kind] = draft;
-    _pendingDrafts[kind] = draft;
-    _draftSaving ??= _drainDrafts();
-  }
-
-  Future<void> _drainDrafts() async {
-    // Start after updateDraft has assigned _draftSaving, even for in-memory stores.
-    await Future<void>.value();
-    try {
-      while (_pendingDrafts.isNotEmpty) {
-        final kind = _pendingDrafts.keys.first;
-        final draft = _pendingDrafts.remove(kind)!;
-        try {
-          await draftStore.save(kind, draft);
-          _failedDrafts.remove(kind);
-          if (_failedDrafts.isEmpty && draftError != null) {
-            draftError = null;
-            notifyListeners();
-          }
-        } catch (_) {
-          _failedDrafts.add(kind);
-          draftError = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
-          notifyListeners();
-        }
-      }
-    } finally {
-      _draftSaving = null;
-    }
-  }
-
-  Future<void> flushDrafts() async {
-    while (_draftSaving != null) {
-      await _draftSaving;
-    }
-  }
+  late final _draftQueue = DraftQueue(draftStore, notifyListeners);
+  Map<String, EditorDraft> get drafts => _draftQueue.drafts;
+  String? get draftError => _draftQueue.error;
+  set draftError(String? value) => _draftQueue.error = value;
+  void updateDraft(String kind, EditorDraft draft) =>
+      _draftQueue.update(kind, draft);
+  Future<void> flushDrafts() => _draftQueue.flush();
 
   final ApiSettings settings;
   final VlmProvider provider;
@@ -212,7 +178,7 @@ class AppController extends ChangeNotifier {
           final draft = await draftStore.load(kind);
           if (draft != null) drafts[kind] = draft;
         } catch (_) {
-          _failedDrafts.add(kind);
+          _draftQueue.failed.add(kind);
           draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
         }
       }

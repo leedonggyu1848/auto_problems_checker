@@ -125,6 +125,9 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
             : verdict == 'O' || verdict == 'X'
             ? null
             : (note?.isNotEmpty == true ? note : '판독 불확실');
+        final marked = verdict == 'O'
+            ? const <(int, int)>[]
+            : markedSpans(read, v?['marked']);
         return GradeItem(
           index: item.index,
           expected: item.context,
@@ -138,6 +141,8 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
           question: item.context,
           wrongParts: verdict == 'O'
               ? const []
+              : marked.isNotEmpty
+              ? [for (final (start, end) in marked) read.substring(start, end)]
               : [
                   for (final w in v?['wrong'] as List? ?? [])
                     if (w is String &&
@@ -145,9 +150,47 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
                         read.contains(w))
                       w,
                 ],
+          wrongSpans: marked,
         );
       }(),
   ];
+}
+
+/// The wrong parts of [read] as the grader marked them: [marked] is [read]
+/// with each wrong part wrapped in `[[` and `]]`. Positions are what tell
+/// apart repeated spellings, like the second "the" in "the the". Returns
+/// nothing when [marked] is missing, unbalanced or not [read] itself
+/// (surrounding spaces aside), and
+/// drops punctuation-only parts, which never count as wrong.
+List<(int, int)> markedSpans(String read, Object? marked) {
+  if (marked is! String) return const [];
+  final spans = <(int, int)>[];
+  final plain = StringBuffer();
+  var at = 0;
+  while (at < marked.length) {
+    final open = marked.indexOf('[[', at);
+    if (open < 0) {
+      if (marked.indexOf(']]', at) >= 0) return const [];
+      plain.write(marked.substring(at));
+      break;
+    }
+    final close = marked.indexOf(']]', open + 2);
+    if (close < 0 || marked.substring(at, open).contains(']]')) {
+      return const [];
+    }
+    final part = marked.substring(open + 2, close);
+    if (part.contains('[[')) return const [];
+    plain.write(marked.substring(at, open));
+    final start = plain.length;
+    plain.write(part);
+    if (withoutPunctuation(part).isNotEmpty) spans.add((start, plain.length));
+    at = close + 2;
+  }
+  final text = plain.toString();
+  if (text.trim() != read.trim()) return const [];
+  int lead(String s) => s.length - s.trimLeft().length;
+  final shift = lead(read) - lead(text);
+  return [for (final (start, end) in spans) (start + shift, end + shift)];
 }
 
 final _punctuation = RegExp(r'[.,!?;:"“”«»…/]');

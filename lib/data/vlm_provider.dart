@@ -144,10 +144,10 @@ Rules:
   - "verdict": "X" (wrong or blank) or "?" (handwriting is unreadable, overwritten, cut off, or you cannot tell which question it belongs to).
   - "read": exactly what the student wrote, or "[blank]" if empty.
   - "reason": a short Korean explanation.
-  - "wrong": the exact parts of "read" that are wrong or unreadable, copied character for character (for example ["goed"] or ["ie"]); the whole "read" if all of it is wrong; [] if blank.
+  - "marked": "read" copied character for character, with each part that is wrong or unreadable wrapped in [[ and ]] (for example "I [[goed]] home", "rec[[ie]]ve", or "on the [[the]] desk" when only the second "the" is wrong); the whole "read" wrapped if all of it is wrong; "" if blank. Mark the exact place: when the same spelling appears more than once, wrap only the wrong one.
 
 Return only one JSON object, no markdown:
-{"ok":[1,3],"wrong":[{"index":2,"verdict":"X","read":"...","reason":"...","wrong":["..."]}]}
+{"ok":[1,3],"wrong":[{"index":2,"verdict":"X","read":"...","reason":"...","marked":"..."}]}
 
 Reference:
 ${jsonEncode(reference)}

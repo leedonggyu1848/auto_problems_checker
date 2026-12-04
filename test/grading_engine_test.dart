@@ -179,6 +179,31 @@ void main() {
     ).single;
     expect(right.wrongParts, isEmpty);
   });
+  group('wrong positions', () {
+    final key = AnswerKey('k', 'Day', const [
+      KeyItem(index: 1, context: 'I like the book on the desk.'),
+    ]);
+    test('marked text gives the exact place of a repeated spelling', () {
+      final item = parseGrading(
+        key,
+        '{"ok":[],"wrong":[{"index":1,"verdict":"X","read":"on the the desk",'
+        '"marked":"on the [[the]] desk"}]}',
+      ).single;
+      expect(item.wrongSpans, [(7, 10)]);
+      expect(item.wrongParts, ['the']);
+      final copy = GradeItem.fromJson(item.toJson());
+      expect(copy.wrongSpans, [(7, 10)]);
+      expect(copy.corrected(false).wrongSpans, [(7, 10)]);
+    });
+    test('marks that do not reproduce the read text are ignored', () {
+      expect(markedSpans('on the the desk', 'on [[a]] the desk'), isEmpty);
+      expect(markedSpans('on the desk', 'on [[the desk'), isEmpty);
+      expect(markedSpans('on the desk', 'on the]] desk'), isEmpty);
+      expect(markedSpans('on the desk', null), isEmpty);
+      expect(markedSpans('desk.', 'desk[[.]]'), isEmpty);
+      expect(markedSpans(' goed', '[[goed]]'), [(1, 5)]);
+    });
+  });
   group('result highlighting', () {
     GradeItem item(String read, List<String> wrong, [String question = '']) =>
         GradeItem(
@@ -194,6 +219,30 @@ void main() {
       final spans = answerSpans(item('recieve', ['ie']));
       expect(spans.map((s) => s.text), ['rec', 'ie', 've']);
       expect(spans.map(red), [false, true, false]);
+    });
+    test('a grader position marks only that occurrence', () {
+      final spans = answerSpans(
+        GradeItem(
+          index: 1,
+          expected: 'on the desk',
+          read: 'on the the desk',
+          automaticCorrect: false,
+          wrongParts: const ['the'],
+          wrongSpans: const [(7, 10)],
+        ),
+      );
+      expect(spans.map((s) => s.text), ['on the ', 'the', ' desk']);
+      expect(spans.map(red), [false, true, false]);
+    });
+    test('a repeated spelling without a position is not guessed', () {
+      final whole = answerSpans(item('on the the desk', ['the']));
+      expect(whole.single.text, 'on the the desk');
+      expect(red(whole.single), isTrue);
+      final inside = answerSpans(item('I believe I recieve', ['ie']));
+      expect(inside.single.text, 'I believe I recieve');
+      final both = answerSpans(item('goed and goed', ['goed', 'goed']));
+      expect(both.map((s) => s.text), ['goed', ' and ', 'goed']);
+      expect(both.map(red), [true, false, true]);
     });
     test('unmarked or blank answers are red as a whole', () {
       expect(answerSpans(item('apple', [])).single.text, 'apple');

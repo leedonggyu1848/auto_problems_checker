@@ -109,6 +109,11 @@ class GradeItem {
 
   /// Parts of [read] the grader judged wrong or unreadable.
   final List<String> wrongParts;
+
+  /// Where in [read] the wrong parts are, as `(start, end)` character
+  /// offsets. Empty for results graded before positions were requested;
+  /// those fall back to finding [wrongParts] in [read].
+  final List<(int, int)> wrongSpans;
   final bool? override;
   const GradeItem({
     required this.index,
@@ -119,6 +124,7 @@ class GradeItem {
     this.reason,
     this.question = '',
     this.wrongParts = const [],
+    this.wrongSpans = const [],
     this.override,
   });
   bool get correct => override ?? automaticCorrect;
@@ -131,6 +137,7 @@ class GradeItem {
     reason: reason,
     question: question,
     wrongParts: wrongParts,
+    wrongSpans: wrongSpans,
     override: value,
   );
   Map<String, dynamic> toJson() => {
@@ -142,6 +149,10 @@ class GradeItem {
     if (reason != null) 'reason': reason,
     if (question.isNotEmpty) 'question': question,
     if (wrongParts.isNotEmpty) 'wrongParts': wrongParts,
+    if (wrongSpans.isNotEmpty)
+      'wrongSpans': [
+        for (final (start, end) in wrongSpans) [start, end],
+      ],
     'override': override,
   };
   factory GradeItem.fromJson(Map<String, dynamic> j) => GradeItem(
@@ -153,6 +164,10 @@ class GradeItem {
     reason: j['reason'] as String?,
     question: j['question'] as String? ?? '',
     wrongParts: (j['wrongParts'] as List? ?? []).cast<String>(),
+    wrongSpans: [
+      for (final span in j['wrongSpans'] as List? ?? [])
+        (span[0] as int, span[1] as int),
+    ],
     override: j['override'] as bool?,
   );
 }

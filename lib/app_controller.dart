@@ -15,6 +15,9 @@ import 'domain/answer_key_draft.dart';
 import 'domain/models.dart';
 import 'domain/grading_engine.dart';
 
+/// One exam point on a student's first-attempt score trend.
+typedef TrendPoint = ({GradeResult result, DateTime date});
+
 class AppController extends ChangeNotifier {
   final LocalStore store;
   final DraftStore draftStore;
@@ -634,6 +637,43 @@ class AppController extends ChangeNotifier {
   /// The attempt number of a result, from its submission.
   int? attemptOf(GradeResult r) =>
       submissions.where((s) => s.id == r.id).firstOrNull?.attempt;
+
+  /// Currently chosen student on the trend screen, kept across navigation
+  /// to a result and back.
+  String trendStudent = '';
+
+  /// Date closest to when the exam was taken: submission save time,
+  /// falling back to the grading date.
+  DateTime resultDate(GradeResult r) =>
+      submissions.where((s) => s.id == r.id).firstOrNull?.savedAt ?? r.date;
+
+  /// One first-attempt result per exam for [student], ordered oldest first
+  /// by [resultDate]. Results without a submission or from later attempts
+  /// are excluded.
+  List<TrendPoint> firstAttemptTrend(String student) {
+    String norm(String s) => s.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+    final target = norm(student);
+    if (target.isEmpty) return const [];
+    final candidates =
+        <TrendPoint>[
+          for (final r in results)
+            if (norm(r.student) == target && attemptOf(r) == 1)
+              (result: r, date: resultDate(r)),
+        ]..sort((a, b) {
+          final byDate = a.date.compareTo(b.date);
+          if (byDate != 0) return byDate;
+          final byGraded = a.result.date.compareTo(b.result.date);
+          if (byGraded != 0) return byGraded;
+          final byExam = a.result.exam.compareTo(b.result.exam);
+          if (byExam != 0) return byExam;
+          return a.result.id.compareTo(b.result.id);
+        });
+    final seenExams = <String>{};
+    return [
+      for (final point in candidates)
+        if (seenExams.add(point.result.exam.trim())) point,
+    ];
+  }
 
   /// Marks a result checked or unchecked, keeping [current] in step.
   Future<void> setChecked(String resultId, bool value) async {

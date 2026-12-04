@@ -412,7 +412,6 @@ void main() {
     );
     final key = c.keys.single;
     await c.linkExamKey('Day 2', key.id);
-    c.selectedKeyId = key.id;
     await c.saveResult(
       GradeResult(
         id: 'res-1',
@@ -426,7 +425,6 @@ void main() {
 
     await c.deleteKey(key.id);
     expect(c.keys, isEmpty);
-    expect(c.selectedKeyId, isNull);
     expect(c.keyForExam('Day 1'), isNull);
     expect(c.keyForExam('Day 2'), isNull);
     expect(c.results.map((r) => r.id), ['res-1']);

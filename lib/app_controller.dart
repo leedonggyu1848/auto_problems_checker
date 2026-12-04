@@ -1,9 +1,11 @@
+import 'dart:math';
+
+import 'domain/grading_queue.dart';
 import 'domain/draft_queue.dart';
 export 'domain/state_migration.dart' show withOrphanResults;
 import 'domain/state_migration.dart';
 
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -67,16 +69,14 @@ class AppController extends ChangeNotifier {
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};
-  final _gradingStages = <String, GradingStatus>{};
+  late final _gradingQueue = GradingQueue(
+    concurrency: gradingConcurrency,
+    clock: () => clock(),
+  );
 
   /// Most grading requests sent at once, across all batches. One slow or
   /// stuck request then holds only its own slot.
   static const gradingConcurrency = 2;
-  int _activeSends = 0;
-  final _slotWaiters = Queue<Completer<void>>();
-
-  /// When each item currently sending entered [GradingStatus.sending].
-  final _sendingSince = <String, DateTime>{};
 
   /// Time source for [sendingElapsed] and [newId]; tests replace it.
   DateTime Function() clock = DateTime.now;
@@ -96,21 +96,20 @@ class AppController extends ChangeNotifier {
 
   /// How long [id] has been sending, or null when it is not sending.
   Duration? sendingElapsed(String id) {
-    final since = _sendingSince[id];
-    return since == null ? null : clock().difference(since);
+    return _gradingQueue.sendingElapsed(id);
   }
 
   Set<String> get _gradingIds => {
-    for (final entry in _gradingStages.entries)
+    for (final entry in _gradingQueue.stages.entries)
       if (entry.value == GradingStatus.waiting ||
           entry.value == GradingStatus.sending)
         entry.key,
   };
   bool isGrading(String id) =>
-      _gradingStages[id] == GradingStatus.waiting ||
-      _gradingStages[id] == GradingStatus.sending;
+      _gradingQueue.stages[id] == GradingStatus.waiting ||
+      _gradingQueue.stages[id] == GradingStatus.sending;
   GradingStatus gradingStatus(String id) {
-    if (_gradingStages[id] case final stage?) return stage;
+    if (_gradingQueue.stages[id] case final stage?) return stage;
     if (submissions.any((s) => s.id == id && s.error != null)) {
       return GradingStatus.failed;
     }
@@ -118,9 +117,9 @@ class AppController extends ChangeNotifier {
     return GradingStatus.waiting;
   }
 
-  int get gradingTotal => _gradingStages.length;
+  int get gradingTotal => _gradingQueue.stages.length;
   int gradingCount(GradingStatus status) =>
-      _gradingStages.values.where((s) => s == status).length;
+      _gradingQueue.stages.values.where((s) => s == status).length;
   int get gradingFinished =>
       gradingCount(GradingStatus.completed) +
       gradingCount(GradingStatus.failed);
@@ -683,9 +682,9 @@ class AppController extends ChangeNotifier {
       throw const FormatException('답안지가 연결되지 않은 답안이 있습니다. 답안지를 연결하세요.');
     }
     final keys = [for (final s in targets) keyFor(s)!];
-    if (_gradingIds.isEmpty) _gradingStages.clear();
+    if (_gradingIds.isEmpty) _gradingQueue.stages.clear();
     for (final id in unique) {
-      _gradingStages[id] = GradingStatus.waiting;
+      _gradingQueue.stages[id] = GradingStatus.waiting;
     }
     notifyListeners();
     var failed = 0;
@@ -694,20 +693,20 @@ class AppController extends ChangeNotifier {
     var stopped = false;
     Future<void> gradeOne(int i) async {
       final s = targets[i];
-      await _acquireSendSlot();
+      await _gradingQueue.acquire();
       try {
         if (stopped) return;
-        _gradingStages[s.id] = GradingStatus.sending;
-        _sendingSince[s.id] = clock();
+        _gradingQueue.stages[s.id] = GradingStatus.sending;
+        _gradingQueue.sendingSince[s.id] = clock();
         notifyListeners();
         try {
           await _gradeSubmission(s, keys[i], config, selectResult);
-          _gradingStages[s.id] = GradingStatus.completed;
+          _gradingQueue.stages[s.id] = GradingStatus.completed;
         } catch (_) {
-          _gradingStages[s.id] = GradingStatus.failed;
+          _gradingQueue.stages[s.id] = GradingStatus.failed;
           failed++;
         } finally {
-          _sendingSince.remove(s.id);
+          _gradingQueue.sendingSince.remove(s.id);
           try {
             await _save();
           } catch (_) {
@@ -718,7 +717,7 @@ class AppController extends ChangeNotifier {
           }
         }
       } finally {
-        _releaseSendSlot();
+        _gradingQueue.release();
       }
     }
 
@@ -728,8 +727,8 @@ class AppController extends ChangeNotifier {
     } finally {
       for (final id in unique) {
         if (isGrading(id)) {
-          _gradingStages[id] = GradingStatus.failed;
-          _sendingSince.remove(id);
+          _gradingQueue.stages[id] = GradingStatus.failed;
+          _gradingQueue.sendingSince.remove(id);
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)
@@ -743,27 +742,6 @@ class AppController extends ChangeNotifier {
     }
     if (failed > 0) throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');
     return targets.length;
-  }
-
-  /// Waits for one of the [gradingConcurrency] send slots, first come first
-  /// served across batches.
-  Future<void> _acquireSendSlot() async {
-    if (_activeSends < gradingConcurrency) {
-      _activeSends++;
-      return;
-    }
-    final turn = Completer<void>();
-    _slotWaiters.add(turn);
-    await turn.future;
-  }
-
-  /// Hands the slot to the next waiting item, or frees it.
-  void _releaseSendSlot() {
-    if (_slotWaiters.isNotEmpty) {
-      _slotWaiters.removeFirst().complete();
-    } else {
-      _activeSends--;
-    }
   }
 
   /// Replaces a submission's photos with edited ones (cropped, reordered,

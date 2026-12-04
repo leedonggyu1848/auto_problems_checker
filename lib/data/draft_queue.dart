@@ -1,5 +1,5 @@
-import '../data/draft_store.dart';
-import 'editor_draft.dart';
+import 'draft_store.dart';
+import '../domain/editor_draft.dart';
 
 class DraftQueue {
   final DraftStore draftStore;

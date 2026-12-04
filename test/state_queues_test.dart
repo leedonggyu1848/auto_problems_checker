@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wordmark/domain/state_migration.dart';
-import 'package:wordmark/domain/draft_queue.dart';
+import 'package:wordmark/data/draft_queue.dart';
 import 'package:wordmark/domain/grading_queue.dart';
 import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/editor_draft.dart';

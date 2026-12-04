@@ -129,6 +129,11 @@ void main() {
       expect(c.drafts['submission']!.photos, isEmpty);
       expect(c.drafts['submission']!.student, isEmpty);
       expect(c.drafts['key']!.photos, hasLength(1));
+      // The saved notice offers a shortcut yet still goes away by itself.
+      expect(find.textContaining('회차 저장됨'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('회차 저장됨'), findsNothing);
       await tester.tap(find.text('채점 이력').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('채점하기').last);

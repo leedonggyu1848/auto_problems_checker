@@ -1,3 +1,5 @@
+import '../domain/limits.dart';
+
 import 'dart:typed_data';
 import 'dart:io';
 
@@ -118,7 +120,7 @@ class _KeyScreenState extends State<KeyScreen> {
     if (camera &&
         !legacyCamera &&
         (Platform.isAndroid || widget.scanner != null)) {
-      final remaining = VlmProvider.maxKeyPhotos - photos.length;
+      final remaining = maxKeyPhotos - photos.length;
       if (remaining <= 0) return;
       List<Uint8List>? images;
       try {
@@ -169,7 +171,7 @@ class _KeyScreenState extends State<KeyScreen> {
             context,
             photo: photos[activePhoto],
             count: photos.length,
-            maxPhotos: VlmProvider.maxKeyPhotos,
+            maxPhotos: maxKeyPhotos,
           ) &&
           mounted) {
         await pick(true, true);
@@ -489,7 +491,7 @@ class _KeyScreenState extends State<KeyScreen> {
                     ),
                     if (Platform.isAndroid || widget.scanner != null)
                       OutlinedButton.icon(
-                        onPressed: photos.length < VlmProvider.maxKeyPhotos
+                        onPressed: photos.length < maxKeyPhotos
                             ? () => pick(true)
                             : null,
                         icon: const Icon(Icons.camera_alt_outlined),

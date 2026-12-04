@@ -1,3 +1,5 @@
+import '../domain/limits.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,7 +19,6 @@ import 'widgets.dart';
 
 /// Upper bound on photos per student, keeping one request within provider
 /// image and payload limits.
-const maxPages = 10;
 
 /// Saves student answer photos locally; grading is sent later from the
 /// grading list once the exam has an answer key.

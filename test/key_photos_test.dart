@@ -1,3 +1,5 @@
+import 'package:auto_problems_checker/domain/limits.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -198,9 +200,7 @@ Here is the reference:
       throwsA(isA<ApiFailure>()),
     );
     expect(
-      () => provider.readKey(config, [
-        Uint8List(VlmProvider.maxKeyPhotoBytes + 1),
-      ]),
+      () => provider.readKey(config, [Uint8List(maxKeyPhotoBytes + 1)]),
       throwsA(isA<ApiFailure>()),
     );
     expect(adapter.request, isNull);

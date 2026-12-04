@@ -1,10 +1,10 @@
-import 'dart:typed_data';
 import 'dart:io';
 import 'dart:async';
 
 import 'memory_draft_store.dart';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
@@ -97,7 +97,8 @@ void main() {
       );
       expect(added, isNotNull);
     });
-    await tester.tap(find.text('답안지').last);
+    // The grading list also labels each exam's 답안지; use the tab icon.
+    await tester.tap(find.byIcon(Icons.library_books_outlined));
     await tester.pumpAndSettle();
     expect(find.text('새 답안지'), findsOneWidget);
     provider.response.complete('{"ok":[1],"wrong":[]}');
@@ -115,9 +116,9 @@ void main() {
       findsOneWidget,
       reason: 'completion keeps the current screen',
     );
-    await tester.tap(find.text('채점 이력').last);
+    await tester.tap(find.text('채점하기').last);
     await tester.pumpAndSettle();
-    expect(find.text('결과 보기'), findsOneWidget);
+    expect(find.text('결과'), findsOneWidget);
     expect(find.textContaining('전송 중 ·'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -132,30 +133,35 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
-      c.current = GradeResult(
-        id: 'r',
-        exam: 'Exam',
-        student: 'Student',
-        imagePaths: const ['missing.jpg'],
-        date: DateTime(2026),
-        items: [
-          const GradeItem(
-            index: 1,
-            expected: 'apple',
-            read: 'apple',
-            automaticCorrect: true,
-          ),
-          const GradeItem(
-            index: 7,
-            expected: 'book',
-            read: '?',
-            automaticCorrect: false,
-            uncertainty: '판독 불확실',
-          ),
-        ],
+      showResult(
+        c,
+        GradeResult(
+          id: 'r',
+          exam: 'Exam',
+          student: 'Student',
+          imagePaths: const ['missing.jpg'],
+          date: DateTime(2026),
+          items: [
+            const GradeItem(
+              index: 1,
+              expected: 'apple',
+              read: 'apple',
+              automaticCorrect: true,
+            ),
+            const GradeItem(
+              index: 7,
+              expected: 'book',
+              read: '?',
+              automaticCorrect: false,
+              uncertainty: '판독 불확실',
+            ),
+          ],
+        ),
       );
       await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('채점 결과'));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('결과'));
       await tester.pumpAndSettle();
       expect(find.text('7번'), findsOneWidget);
       expect(find.text('1번'), findsNothing);
@@ -191,29 +197,34 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
-      c.current = GradeResult(
-        id: 'r',
-        exam: 'Exam',
-        student: 'Student',
-        imagePaths: const ['missing.jpg'],
-        date: DateTime(2026),
-        items: const [
-          GradeItem(
-            index: 1,
-            expected: 'apple',
-            read: '',
-            automaticCorrect: true,
-          ),
-          GradeItem(
-            index: 2,
-            expected: 'book',
-            read: 'bok',
-            automaticCorrect: false,
-          ),
-        ],
+      showResult(
+        c,
+        GradeResult(
+          id: 'r',
+          exam: 'Exam',
+          student: 'Student',
+          imagePaths: const ['missing.jpg'],
+          date: DateTime(2026),
+          items: const [
+            GradeItem(
+              index: 1,
+              expected: 'apple',
+              read: '',
+              automaticCorrect: true,
+            ),
+            GradeItem(
+              index: 2,
+              expected: 'book',
+              read: 'bok',
+              automaticCorrect: false,
+            ),
+          ],
+        ),
       );
       await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('채점 결과'));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('결과'));
       await tester.pumpAndSettle();
       return c;
     }
@@ -704,10 +715,7 @@ void main() {
     await waitIdle();
     expect(c.error, isNull);
     expect({for (final r in c.results) r.student}, {'가', '다'});
-    await tester.tap(find.text('채점하기').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('라 선택'));
-    await tester.pumpAndSettle();
+    // Sending keeps the list open; 라 had no key and stays checked.
     expect(find.text('선택 채점 0'), findsOneWidget);
     expect(find.text('선택 삭제 1'), findsOneWidget);
 
@@ -727,9 +735,34 @@ void main() {
       findsOneWidget,
       reason: 'graded 가 can also be deleted',
     );
+    // Only checked answers with a result go into the CSV.
+    expect(find.text('CSV 추출 1'), findsOneWidget);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.tap(find.text('CSV 추출 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('클립보드에 복사'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('"가"'));
+    expect(copied, isNot(contains('"나"')));
+    expect(find.text('채점 결과 1건 복사됨'), findsOneWidget);
     await tester.tap(find.text('선택 삭제 2'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('채점 이력 1건도 함께 삭제합니다'), findsOneWidget);
+    expect(find.textContaining('채점 결과 1건도 함께 삭제합니다'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '삭제'));
     await tester.pump();
     await waitIdle();
@@ -738,7 +771,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-    'graded records can be deleted from grading list, history screen, and result screen',
+    'graded records can be deleted from grading list and result screen',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-del-history');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -794,35 +827,18 @@ void main() {
       expect(find.text('삭제'), findsOneWidget);
       await tester.tap(find.text('삭제'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('채점 이력과 사진 1장도 함께 삭제합니다'), findsOneWidget);
+      expect(find.textContaining('채점 결과와 사진 1장도 함께 삭제합니다'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, '삭제'));
       await tester.pump();
       await waitIdle();
       expect(c.results.length, 3);
       expect(c.submissions.length, 3);
 
-      // 2. Delete one item and then bulk-delete from history screen.
-      await tester.tap(find.text('채점 이력').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('삭제').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      // 2. Bulk-delete checked items from the grading list.
+      await tester.tap(find.bySemanticsLabel('${c.submissions[0].student} 선택'));
+      await tester.tap(find.bySemanticsLabel('${c.submissions[1].student} 선택'));
       await tester.pump();
-      await waitIdle();
-      expect(c.results.length, 2);
-      expect(c.submissions.length, 2);
-
-      final remaining = c.results.first;
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Checkbox &&
-              w.semanticLabel == '${remaining.student} · ${remaining.exam} 선택',
-        ),
-      );
-      await tester.pump();
-      expect(find.text('선택 삭제 1'), findsOneWidget);
-      await tester.tap(find.text('선택 삭제 1'));
+      await tester.tap(find.text('선택 삭제 2'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '삭제'));
       await tester.pump();
@@ -830,11 +846,12 @@ void main() {
       expect(c.results.length, 1);
       expect(c.submissions.length, 1);
 
-      // 3. Open the last record and delete it from result screen.
-      await tester.tap(find.text('결과 보기'));
+      // 3. Open the last record and delete it from the result screen,
+      // which returns to the grading list.
+      await tester.tap(find.text('결과'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('이력 삭제'));
-      await tester.tap(find.text('이력 삭제'));
+      await tester.ensureVisible(find.text('결과 삭제'));
+      await tester.tap(find.text('결과 삭제'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '삭제'));
       await tester.pump();
@@ -842,8 +859,26 @@ void main() {
       expect(c.results, isEmpty);
       expect(c.submissions, isEmpty);
       expect(c.current, isNull);
-      expect(find.text('채점 결과 없음'), findsOneWidget);
+      expect(c.gradingView, isTrue);
+      expect(find.text('답안 없음'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+/// Puts [r] in the grading list as a graded submission, shown on open, so
+/// the test can open it with the list's 결과 button.
+void showResult(AppController c, GradeResult r) {
+  c.submissions = [
+    Submission(
+      id: r.id,
+      exam: r.exam,
+      student: r.student,
+      attempt: 1,
+      imagePaths: r.imagePaths,
+      savedAt: r.date,
+    ),
+  ];
+  c.results = [r];
+  c.gradingView = true;
 }

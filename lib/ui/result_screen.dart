@@ -72,7 +72,7 @@ class _ResultScreenState extends State<ResultScreen> {
         ? '연결된 답안도 함께 삭제합니다.'
         : photos.isNotEmpty
         ? '사진 ${photos.length}장도 함께 삭제합니다.'
-        : '이 채점 이력을 삭제합니다.';
+        : '이 채점 결과를 삭제합니다.';
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -98,6 +98,8 @@ class _ResultScreenState extends State<ResultScreen> {
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('삭제됨')));
+      // Nothing is left to show here; results open from the grading list.
+      widget.onNext();
     }
   }
 
@@ -370,7 +372,7 @@ class _ResultScreenState extends State<ResultScreen> {
               OutlinedButton.icon(
                 onPressed: () => deleteCurrent(r),
                 icon: const Icon(Icons.delete_outline),
-                label: const Text('이력 삭제'),
+                label: const Text('결과 삭제'),
               ),
           ],
         ),

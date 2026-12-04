@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
 
 import 'memory_draft_store.dart';
@@ -54,7 +55,7 @@ void main() {
     await back();
     expect((tab(), c.gradingView), (1, false), reason: 'list -> save form');
     await back();
-    expect(tab(), 4, reason: 'grading tab -> usage');
+    expect(tab(), 2, reason: 'grading tab -> usage');
     await back();
     expect(tab(), 0);
     expect(exits.where((m) => m == 'SystemNavigator.pop'), isEmpty);
@@ -64,5 +65,91 @@ void main() {
     expect(exits.where((m) => m == 'SystemNavigator.pop'), isEmpty);
     await back();
     expect(exits.where((m) => m == 'SystemNavigator.pop'), hasLength(1));
+  });
+
+  testWidgets('results open from the grading list and lead back to it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('navigation-result');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    c.results = [
+      GradeResult(
+        id: 'old',
+        exam: 'Day 1',
+        student: '가',
+        imagePaths: const [],
+        date: DateTime(2025),
+        items: const [
+          GradeItem(index: 1, expected: 'a', read: 'a', automaticCorrect: true),
+        ],
+      ),
+    ];
+    c.submissions = withOrphanResults(c.submissions, c.results);
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    expect(find.text('채점 결과'), findsNothing, reason: 'no result tab');
+    expect(find.text('채점 이력'), findsNothing, reason: 'no history tab');
+    int tab() => tester
+        .widget<NavigationRail>(find.byType(NavigationRail))
+        .selectedIndex!;
+
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('채점 목록').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('결과'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 1 · 가'), findsOneWidget);
+    expect(tab(), 1, reason: 'the grading tab stays highlighted');
+
+    await tester.tap(find.widgetWithText(FilledButton, '채점 목록'));
+    await tester.pumpAndSettle();
+    expect(c.gradingView, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      (tab(), c.gradingView),
+      (1, false),
+      reason: 'the list was not stacked again behind the result',
+    );
+  });
+
+  test('results without a submission get one with later attempts', () {
+    final existing = Submission(
+      id: 's',
+      exam: 'Day 1',
+      student: '가',
+      attempt: 2,
+      imagePaths: const [],
+      savedAt: DateTime(2026),
+    );
+    GradeResult result(String id, DateTime date) => GradeResult(
+      id: id,
+      exam: 'Day 1',
+      student: '가',
+      imagePaths: const ['p.jpg'],
+      date: date,
+      items: const [],
+    );
+    final merged = withOrphanResults(
+      [existing],
+      [
+        result('s', DateTime(2026)),
+        result('b', DateTime(2025, 2)),
+        result('a', DateTime(2025, 1)),
+      ],
+    );
+    expect(
+      [for (final s in merged) (s.id, s.attempt)],
+      [('s', 2), ('a', 3), ('b', 4)],
+    );
+    expect(merged.last.imagePaths, ['p.jpg']);
+    expect(withOrphanResults([existing], [result('s', DateTime(2026))]), [
+      existing,
+    ]);
   });
 }

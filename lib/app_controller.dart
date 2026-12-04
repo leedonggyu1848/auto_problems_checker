@@ -151,11 +151,7 @@ class AppController extends ChangeNotifier {
     error = null;
     unawaited(
       gradeSubmissions(ids, selectResult: false).catchError((Object e) {
-        error = e is ApiFailure
-            ? e.message
-            : e is FormatException
-            ? e.message
-            : '채점을 완료하지 못했습니다. 채점 목록을 확인하세요.';
+        error = userMessage(e, '채점을 완료하지 못했습니다. 채점 목록을 확인하세요.');
         notifyListeners();
         return 0;
       }),
@@ -354,11 +350,7 @@ class AppController extends ChangeNotifier {
     try {
       return await action();
     } catch (e) {
-      error = e is ApiFailure
-          ? e.message
-          : e is FormatException
-          ? e.message
-          : '작업을 완료하지 못했습니다. 사진·저장 공간·권한을 확인하세요.';
+      error = userMessage(e, '작업을 완료하지 못했습니다. 사진·저장 공간·권한을 확인하세요.');
       return null;
     } finally {
       busy = false;
@@ -492,13 +484,7 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       await _updateSheet(
         id,
-        (k) => k.copyWith(
-          error: () => e is ApiFailure
-              ? e.message
-              : e is FormatException
-              ? e.message
-              : '저장된 사진을 읽지 못했습니다.',
-        ),
+        (k) => k.copyWith(error: () => userMessage(e, '저장된 사진을 읽지 못했습니다.')),
       );
       rethrow;
     }
@@ -767,13 +753,7 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       await _update(
         s.id,
-        (s) => s.withError(
-          e is ApiFailure
-              ? e.message
-              : e is FormatException
-              ? e.message
-              : '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.',
-        ),
+        (s) => s.withError(userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.')),
       );
       rethrow;
     }
@@ -1132,6 +1112,14 @@ List<T> restoreById<T>(
   }
   return result;
 }
+
+/// Turns a known failure into its user-facing message, falling back to
+/// [fallback] for unexpected errors.
+String userMessage(Object e, String fallback) => switch (e) {
+  ApiFailure(:final message) => message,
+  FormatException(:final message) => message,
+  _ => fallback,
+};
 
 /// [submissions] plus one for every result that has none, so results kept
 /// from versions without submissions still show in the grading list, the

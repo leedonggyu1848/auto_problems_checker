@@ -58,6 +58,16 @@ class AnswerKey {
   const AnswerKey(this.id, this.name, this.items, {this.imagePaths = const []});
   AnswerKey.plain(String id, String name, Map<int, String> answers)
     : this(id, name, keyItems(answers));
+  AnswerKey copyWith({
+    String? name,
+    List<KeyItem>? items,
+    List<String>? imagePaths,
+  }) => AnswerKey(
+    id,
+    name ?? this.name,
+    items ?? this.items,
+    imagePaths: imagePaths ?? this.imagePaths,
+  );
 
   /// Each question's context by index.
   Map<int, String> get contexts => {for (final i in items) i.index: i.context};
@@ -194,23 +204,21 @@ class GradeResult {
   });
   int get correctCount => items.where((i) => i.correct).length;
   double get score => items.isEmpty ? 0 : correctCount / items.length * 100;
-  GradeResult withItems(List<GradeItem> value) => GradeResult(
+  GradeResult copyWith({
+    String? exam,
+    String? student,
+    List<String>? imagePaths,
+    DateTime? date,
+    List<GradeItem>? items,
+    bool? checked,
+  }) => GradeResult(
     id: id,
-    exam: exam,
-    student: student,
-    imagePaths: imagePaths,
-    date: date,
-    items: value,
-    checked: checked,
-  );
-  GradeResult withChecked(bool value) => GradeResult(
-    id: id,
-    exam: exam,
-    student: student,
-    imagePaths: imagePaths,
-    date: date,
-    items: items,
-    checked: value,
+    exam: exam ?? this.exam,
+    student: student ?? this.student,
+    imagePaths: imagePaths ?? this.imagePaths,
+    date: date ?? this.date,
+    items: items ?? this.items,
+    checked: checked ?? this.checked,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -265,14 +273,21 @@ class Submission {
     required this.savedAt,
     this.error,
   });
-  Submission withError(String? value) => Submission(
+  Submission copyWith({
+    String? exam,
+    String? student,
+    int? attempt,
+    List<String>? imagePaths,
+    DateTime? savedAt,
+    String? Function()? error,
+  }) => Submission(
     id: id,
-    exam: exam,
-    student: student,
-    attempt: attempt,
-    imagePaths: imagePaths,
-    savedAt: savedAt,
-    error: value,
+    exam: exam ?? this.exam,
+    student: student ?? this.student,
+    attempt: attempt ?? this.attempt,
+    imagePaths: imagePaths ?? this.imagePaths,
+    savedAt: savedAt ?? this.savedAt,
+    error: error == null ? this.error : error(),
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -318,13 +333,16 @@ class KeySheet {
     this.error,
   });
   KeySheet copyWith({
+    String? exam,
+    List<String>? imagePaths,
+    DateTime? savedAt,
     List<KeyItem>? Function()? items,
     String? Function()? error,
   }) => KeySheet(
     id: id,
-    exam: exam,
-    imagePaths: imagePaths,
-    savedAt: savedAt,
+    exam: exam ?? this.exam,
+    imagePaths: imagePaths ?? this.imagePaths,
+    savedAt: savedAt ?? this.savedAt,
     items: items == null ? this.items : items(),
     error: error == null ? this.error : error(),
   );

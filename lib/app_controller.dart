@@ -111,8 +111,21 @@ class AppController extends ChangeNotifier {
   /// When each item currently sending entered [GradingStatus.sending].
   final _sendingSince = <String, DateTime>{};
 
-  /// Time source for [sendingElapsed]; tests replace it.
+  /// Time source for [sendingElapsed] and [newId]; tests replace it.
   DateTime Function() clock = DateTime.now;
+
+  int? _lastId;
+
+  /// Generates a unique record id for keys, sheets, and submissions; tests
+  /// may replace it like [clock].
+  late String Function() newId = _nextId;
+
+  String _nextId() {
+    final now = clock().microsecondsSinceEpoch;
+    final next = _lastId != null && now <= _lastId! ? _lastId! + 1 : now;
+    _lastId = next;
+    return next.toString();
+  }
 
   /// How long [id] has been sending, or null when it is not sending.
   Duration? sendingElapsed(String id) {
@@ -151,11 +164,7 @@ class AppController extends ChangeNotifier {
     error = null;
     unawaited(
       gradeSubmissions(ids, selectResult: false).catchError((Object e) {
-        error = e is ApiFailure
-            ? e.message
-            : e is FormatException
-            ? e.message
-            : '채점을 완료하지 못했습니다. 채점 목록을 확인하세요.';
+        error = userMessage(e, '채점을 완료하지 못했습니다. 채점 목록을 확인하세요.');
         notifyListeners();
         return 0;
       }),
@@ -221,7 +230,7 @@ class AppController extends ChangeNotifier {
           .map(Submission.fromJson)
           .map(
             (s) => interrupted.contains(s.id)
-                ? s.withError('앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
+                ? s.copyWith(error: () => '앱이 종료되어 채점이 중단되었습니다. 다시 채점하세요.')
                 : s,
           )
           .toList();
@@ -354,11 +363,7 @@ class AppController extends ChangeNotifier {
     try {
       return await action();
     } catch (e) {
-      error = e is ApiFailure
-          ? e.message
-          : e is FormatException
-          ? e.message
-          : '작업을 완료하지 못했습니다. 사진·저장 공간·권한을 확인하세요.';
+      error = userMessage(e, '작업을 완료하지 못했습니다. 사진·저장 공간·권한을 확인하세요.');
       return null;
     } finally {
       busy = false;
@@ -392,12 +397,7 @@ class AppController extends ChangeNotifier {
     final paths = photos.isEmpty
         ? imagePaths
         : await store.saveKeyPages(name, photos);
-    final key = AnswerKey(
-      DateTime.now().microsecondsSinceEpoch.toString(),
-      name,
-      List.of(items),
-      imagePaths: paths,
-    );
+    final key = AnswerKey(newId(), name, List.of(items), imagePaths: paths);
     try {
       await _commit(() {
         keys = [...keys, key];
@@ -413,19 +413,11 @@ class AppController extends ChangeNotifier {
     if (items.isEmpty || items.any((i) => i.needsReview)) {
       throw const FormatException('문항 내용을 모두 확인한 뒤 저장하세요.');
     }
-    final key = keys.firstWhere((k) => k.id == id);
+    keys.firstWhere((k) => k.id == id);
     await _commit(
       () => keys = [
         for (final k in keys)
-          if (k.id == id)
-            AnswerKey(
-              key.id,
-              key.name,
-              List.of(items),
-              imagePaths: key.imagePaths,
-            )
-          else
-            k,
+          if (k.id == id) k.copyWith(items: List.of(items)) else k,
       ],
     );
   }
@@ -445,14 +437,7 @@ class AppController extends ChangeNotifier {
       };
       if (selectedKeyId == id) selectedKeyId = null;
     });
-    final inUse = _referencedImagePaths();
-    final orphanPaths = {
-      for (final p in key.imagePaths)
-        if (!inUse.contains(p)) p,
-    }.toList();
-    if (orphanPaths.isNotEmpty) {
-      await store.deletePages(orphanPaths);
-    }
+    await _deleteUnreferenced(key.imagePaths);
   }
 
   Future<String> extractKey(List<Uint8List> images) =>
@@ -464,7 +449,7 @@ class AppController extends ChangeNotifier {
     if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
     final paths = await store.saveKeyPages(exam.trim(), photos);
     final sheet = KeySheet(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: newId(),
       exam: exam.trim(),
       imagePaths: paths,
       savedAt: DateTime.now(),
@@ -492,13 +477,7 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       await _updateSheet(
         id,
-        (k) => k.copyWith(
-          error: () => e is ApiFailure
-              ? e.message
-              : e is FormatException
-              ? e.message
-              : '저장된 사진을 읽지 못했습니다.',
-        ),
+        (k) => k.copyWith(error: () => userMessage(e, '저장된 사진을 읽지 못했습니다.')),
       );
       rethrow;
     }
@@ -553,17 +532,11 @@ class AppController extends ChangeNotifier {
     final sheet = keySheets.firstWhere((k) => k.id == id);
     final paths = await store.saveKeyPages(sheet.exam, photos);
     try {
-      await _replaceSheets([
-        for (final k in keySheets)
-          k.id == id
-              ? KeySheet(
-                  id: k.id,
-                  exam: k.exam,
-                  imagePaths: paths,
-                  savedAt: k.savedAt,
-                )
-              : k,
-      ]);
+      await _updateSheet(
+        id,
+        (k) =>
+            k.copyWith(imagePaths: paths, items: () => null, error: () => null),
+      );
     } catch (_) {
       await store.deletePages(paths);
       rethrow;
@@ -679,9 +652,10 @@ class AppController extends ChangeNotifier {
   Future<void> setChecked(String resultId, bool value) async {
     await _commit(() {
       results = [
-        for (final r in results) r.id == resultId ? r.withChecked(value) : r,
+        for (final r in results)
+          r.id == resultId ? r.copyWith(checked: value) : r,
       ];
-      if (current?.id == resultId) current = current!.withChecked(value);
+      if (current?.id == resultId) current = current!.copyWith(checked: value);
     });
   }
 
@@ -719,7 +693,7 @@ class AppController extends ChangeNotifier {
         .where((s) => s.exam == exam && s.student == student)
         .fold(0, (n, s) => max(n, s.attempt));
     final submission = Submission(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: newId(),
       exam: exam,
       student: student,
       attempt: max(saved.attempt, taken + 1),
@@ -728,12 +702,6 @@ class AppController extends ChangeNotifier {
     );
     await _replaceSubmissions([submission, ...submissions]);
     return submission;
-  }
-
-  /// Sends the saved photos once and stores the result under the
-  /// submission id. A failed call keeps the submission with its error.
-  Future<void> gradeSubmission(String submissionId) async {
-    await gradeSubmissions([submissionId]);
   }
 
   Future<void> _gradeSubmission(
@@ -763,16 +731,12 @@ class AppController extends ChangeNotifier {
         ),
         select: selectResult,
       );
-      await _update(s.id, (s) => s.withError(null));
+      await _update(s.id, (s) => s.copyWith(error: () => null));
     } catch (e) {
       await _update(
         s.id,
-        (s) => s.withError(
-          e is ApiFailure
-              ? e.message
-              : e is FormatException
-              ? e.message
-              : '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.',
+        (s) => s.copyWith(
+          error: () => userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.'),
         ),
       );
       rethrow;
@@ -855,7 +819,9 @@ class AppController extends ChangeNotifier {
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)
-              s.id == id ? s.withError('채점 작업이 중단되었습니다. 다시 채점하세요.') : s,
+              s.id == id
+                  ? s.copyWith(error: () => '채점 작업이 중단되었습니다. 다시 채점하세요.')
+                  : s,
           ];
         }
       }
@@ -901,82 +867,51 @@ class AppController extends ChangeNotifier {
     try {
       await _update(
         s.id,
-        (s) => Submission(
-          id: s.id,
-          exam: s.exam,
-          student: s.student,
-          attempt: s.attempt,
-          imagePaths: paths,
-          savedAt: s.savedAt,
-        ),
+        (s) => s.copyWith(imagePaths: paths, error: () => null),
       );
     } catch (_) {
       await store.deletePages(paths);
       rethrow;
     }
-    final referenced = _referencedImagePaths();
-    await store.deletePages(
-      s.imagePaths.where((path) => !referenced.contains(path)).toList(),
-    );
+    await _deleteUnreferenced(s.imagePaths);
   }
 
   /// Deletes the chosen submissions (graded or not), any grading results with
   /// the same ids, and their unreferenced photos. Returns how many submissions
   /// were deleted.
-  Future<int> deleteSubmissions(Iterable<String> ids) async {
-    final chosen = ids.toSet();
-    _requireIdle(chosen);
-    final doomed = [
-      for (final s in submissions)
-        if (chosen.contains(s.id)) s,
-    ];
-    if (doomed.isEmpty) throw const FormatException('삭제할 수 있는 답안이 없습니다.');
-    final gone = {for (final s in doomed) s.id};
-    final doomedResults = [
-      for (final r in results)
-        if (gone.contains(r.id)) r,
-    ];
-    await _removeRecords(gone, [
-      for (final s in doomed) ...s.imagePaths,
-      for (final r in doomedResults) ...r.imagePaths,
-    ]);
-    return doomed.length;
-  }
-
-  /// Deletes a submission (graded or not), its grading result if any, and
-  /// their unreferenced photos.
-  Future<void> deleteSubmission(String submissionId) async {
-    final s = submissions.firstWhere((s) => s.id == submissionId);
-    await deleteSubmissions([s.id]);
-  }
+  Future<int> deleteSubmissions(Iterable<String> ids) => _deleteByIds(
+    ids,
+    presentIds: [for (final s in submissions) s.id],
+    emptyMessage: '삭제할 수 있는 답안이 없습니다.',
+  );
 
   /// Deletes the chosen grading results, any submissions with the same ids,
   /// and their unreferenced photos. Returns how many results were deleted.
-  Future<int> deleteResults(Iterable<String> ids) async {
+  Future<int> deleteResults(Iterable<String> ids) => _deleteByIds(
+    ids,
+    presentIds: [for (final r in results) r.id],
+    emptyMessage: '삭제할 채점 결과가 없습니다.',
+  );
+
+  Future<int> _deleteByIds(
+    Iterable<String> ids, {
+    required Iterable<String> presentIds,
+    required String emptyMessage,
+  }) async {
     final chosen = ids.toSet();
     _requireIdle(chosen);
-    final doomed = [
-      for (final r in results)
-        if (chosen.contains(r.id)) r,
-    ];
-    if (doomed.isEmpty) throw const FormatException('삭제할 채점 결과가 없습니다.');
-    final gone = {for (final r in doomed) r.id};
-    final doomedSubmissions = [
-      for (final s in submissions)
-        if (gone.contains(s.id)) s,
-    ];
+    final gone = {
+      for (final id in presentIds)
+        if (chosen.contains(id)) id,
+    };
+    if (gone.isEmpty) throw FormatException(emptyMessage);
     await _removeRecords(gone, [
-      for (final r in doomed) ...r.imagePaths,
-      for (final s in doomedSubmissions) ...s.imagePaths,
+      for (final s in submissions)
+        if (gone.contains(s.id)) ...s.imagePaths,
+      for (final r in results)
+        if (gone.contains(r.id)) ...r.imagePaths,
     ]);
-    return doomed.length;
-  }
-
-  /// Deletes a grading result, any submission with the same id, and their
-  /// unreferenced photos.
-  Future<void> deleteResult(String resultId) async {
-    final r = results.firstWhere((r) => r.id == resultId);
-    await deleteResults([r.id]);
+    return gone.length;
   }
 
   Set<String> _referencedImagePaths() => {
@@ -985,6 +920,17 @@ class AppController extends ChangeNotifier {
     for (final k in keys) ...k.imagePaths,
     for (final s in keySheets) ...s.imagePaths,
   };
+
+  Future<void> _deleteUnreferenced(Iterable<String> paths) async {
+    final inUse = _referencedImagePaths();
+    final orphanPaths = {
+      for (final p in paths)
+        if (!inUse.contains(p)) p,
+    }.toList();
+    if (orphanPaths.isNotEmpty) {
+      await store.deletePages(orphanPaths);
+    }
+  }
 
   Future<void> _removeRecords(Set<String> ids, List<String> imagePaths) async {
     await _commit(() {
@@ -1000,14 +946,7 @@ class AppController extends ChangeNotifier {
         current = null;
       }
     });
-    final inUse = _referencedImagePaths();
-    final orphanPaths = {
-      for (final p in imagePaths)
-        if (!inUse.contains(p)) p,
-    }.toList();
-    if (orphanPaths.isNotEmpty) {
-      await store.deletePages(orphanPaths);
-    }
+    await _deleteUnreferenced(imagePaths);
   }
 
   Future<void> _update(String id, Submission Function(Submission) change) =>
@@ -1132,6 +1071,14 @@ List<T> restoreById<T>(
   }
   return result;
 }
+
+/// Turns a known failure into its user-facing message, falling back to
+/// [fallback] for unexpected errors.
+String userMessage(Object e, String fallback) => switch (e) {
+  ApiFailure(:final message) => message,
+  FormatException(:final message) => message,
+  _ => fallback,
+};
 
 /// [submissions] plus one for every result that has none, so results kept
 /// from versions without submissions still show in the grading list, the

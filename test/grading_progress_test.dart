@@ -106,7 +106,7 @@ void main() {
     expect(c.gradingStatus(b.id), GradingStatus.sending);
     expect(c.gradingStatus(d.id), GradingStatus.waiting);
     expect(c.gradingSummary, '채점 진행 0/3 · 전송 대기 1 · 전송 중 2 · 완료 0 · 실패 0');
-    await expectLater(c.gradeSubmission(d.id), throwsFormatException);
+    await expectLater(c.gradeSubmissions([d.id]), throwsFormatException);
     provider.call(11).complete(okJson);
     await provider.started(3);
     expect(c.gradingStatus(a.id), GradingStatus.completed);
@@ -124,7 +124,7 @@ void main() {
     expect(restarted.gradingStatus(a.id), GradingStatus.completed);
     expect(restarted.gradingStatus(b.id), GradingStatus.failed);
     expect(restarted.gradingStatus(d.id), GradingStatus.completed);
-    final retry = c.gradeSubmission(b.id);
+    final retry = c.gradeSubmissions([b.id]);
     expect(c.gradingTotal, 1);
     expect(c.gradingFinished, 0);
     await provider.started(4);

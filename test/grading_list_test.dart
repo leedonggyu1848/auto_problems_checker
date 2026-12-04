@@ -83,7 +83,7 @@ void main() {
         );
         c.submissions = [
           for (final s in c.submissions)
-            s.id == failed.id ? s.withError('사진을 읽지 못했습니다.') : s,
+            s.id == failed.id ? s.copyWith(error: () => '사진을 읽지 못했습니다.') : s,
         ];
       });
       addTearDown(() => root.deleteSync(recursive: true));

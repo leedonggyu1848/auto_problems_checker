@@ -80,11 +80,11 @@ void main() {
     expect(provider.started, isTrue);
     await tester.runAsync(() async {
       await expectLater(
-        c.gradeSubmission(submission.id),
+        c.gradeSubmissions([submission.id]),
         throwsFormatException,
       );
       await expectLater(
-        c.deleteSubmission(submission.id),
+        c.deleteSubmissions([submission.id]),
         throwsFormatException,
       );
       await expectLater(

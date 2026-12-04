@@ -30,8 +30,8 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<void> apply(bool? value) async {
     final c = widget.controller;
     final before = c.current!;
-    final updated = before.withItems(
-      before.items
+    final updated = before.copyWith(
+      items: before.items
           .map(
             (i) => selected.contains(i.index) && changes(i, value)
                 ? i.corrected(value)
@@ -92,7 +92,7 @@ class _ResultScreenState extends State<ResultScreen> {
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
-      await c.deleteResult(r.id);
+      await c.deleteResults([r.id]);
       return true;
     });
     if (ok == true && mounted) {

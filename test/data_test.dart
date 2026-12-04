@@ -248,14 +248,14 @@ void main() {
       '${dir.path}/answers/Day 1/Student/1/p2.jpg',
     ]);
     expect(c.readySubmissions, isEmpty);
-    await c.run('grade', () => c.gradeSubmission(saved.id));
+    await c.run('grade', () => c.gradeSubmissions([saved.id]));
     expect(c.error, contains('답안지를 연결'));
     expect(adapter.request, isNull);
     await c.addKey('Key', keyItems({1: 'apple', 2: 'book'}));
     expect(c.readySubmissions, isEmpty);
     await c.linkExamKey('Day 1', c.keys.single.id);
     expect(c.readySubmissions.single.id, saved.id);
-    await c.run('grade', () => c.gradeSubmission(saved.id));
+    await c.run('grade', () => c.gradeSubmissions([saved.id]));
     expect(c.error, isNull);
     expect(c.current!.id, saved.id);
     expect(c.current!.exam, 'Day 1');
@@ -634,7 +634,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final c = AppController(LocalStore(dir));
     final saved = await c.saveSubmission('Exam', 'Student', [jpeg(10)]);
-    await c.deleteSubmission(saved.id);
+    await c.deleteSubmissions([saved.id]);
     expect(c.submissions, isEmpty);
     expect(File(saved.imagePaths.single).existsSync(), isFalse);
     expect(
@@ -653,7 +653,7 @@ void main() {
         items: const [],
       ),
     );
-    await c.deleteSubmission(graded.id);
+    await c.deleteSubmissions([graded.id]);
     expect(c.submissions, isEmpty);
     expect(c.results, isEmpty);
     expect(c.current, isNull);
@@ -692,7 +692,7 @@ void main() {
     );
     expect(c.current?.id, 'standalone');
 
-    await c.deleteResult('standalone');
+    await c.deleteResults(['standalone']);
     expect(c.current, isNull);
     expect(c.results.map((r) => r.id), [linked.id]);
     expect(
@@ -724,6 +724,83 @@ void main() {
     );
     await expectLater(c.deleteResults(['missing']), throwsFormatException);
   });
+  test(
+    'merged delete path preserves scope, counts, and empty error messages',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-delete-path');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir));
+      final ungraded = await c.saveSubmission('Day 1', 'Ungraded', [jpeg(10)]);
+      final linked = await c.saveSubmission('Day 1', 'Linked', [jpeg(12)]);
+      await c.saveResult(
+        GradeResult(
+          id: linked.id,
+          exam: 'Day 1',
+          student: 'Linked',
+          imagePaths: linked.imagePaths,
+          date: DateTime(2026),
+          items: const [],
+        ),
+      );
+      await c.saveResult(
+        GradeResult(
+          id: 'standalone',
+          exam: 'Day 1',
+          student: 'Standalone',
+          imagePaths: const [],
+          date: DateTime(2026),
+          items: const [],
+        ),
+      );
+
+      // deleteSubmissions ignores result-only ids and keeps its empty message.
+      await expectLater(
+        c.deleteSubmissions(['standalone']),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            '삭제할 수 있는 답안이 없습니다.',
+          ),
+        ),
+      );
+      expect(c.results.map((r) => r.id), contains('standalone'));
+
+      // deleteResults ignores submission-only ids and keeps its empty message.
+      await expectLater(
+        c.deleteResults([ungraded.id]),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            '삭제할 채점 결과가 없습니다.',
+          ),
+        ),
+      );
+      expect(c.submissions.map((s) => s.id), contains(ungraded.id));
+
+      // Duplicate and non-matching ids do not inflate the deleted count or
+      // delete out-of-scope records.
+      expect(
+        await c.deleteSubmissions([
+          ungraded.id,
+          ungraded.id,
+          'standalone',
+          'missing',
+        ]),
+        1,
+      );
+      expect(c.submissions.map((s) => s.id), [linked.id]);
+      expect(
+        c.results.map((r) => r.id),
+        containsAll([linked.id, 'standalone']),
+      );
+
+      expect(await c.deleteResults([linked.id, linked.id, 'missing']), 1);
+      expect(c.submissions, isEmpty);
+      expect(c.results.map((r) => r.id), ['standalone']);
+    },
+  );
   test(
     'pending job from the previous version becomes a linked submission',
     () async {
@@ -860,6 +937,126 @@ void main() {
       expect(after.iccProfile, isNull);
     },
   );
+  test(
+    'newId never repeats across consecutive calls and can be overridden',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-id');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir));
+
+      final rapid = [for (var i = 0; i < 100; i++) c.newId()];
+      expect(rapid.toSet().length, 100);
+
+      final fixed = DateTime(2026, 12, 5);
+      final frozen = AppController(LocalStore(dir))..clock = () => fixed;
+      final first = frozen.newId();
+      final second = frozen.newId();
+      // Even if the clock moves backwards, ids keep advancing without repeats.
+      frozen.clock = () => fixed.subtract(const Duration(seconds: 5));
+      final third = frozen.newId();
+      expect(first, fixed.microsecondsSinceEpoch.toString());
+      expect(second, (fixed.microsecondsSinceEpoch + 1).toString());
+      expect(third, (fixed.microsecondsSinceEpoch + 2).toString());
+
+      var seq = 0;
+      frozen.newId = () => 'custom-${++seq}';
+      await frozen.addKey('Day 1', keyItems({1: 'apple'}));
+      final sheet = await frozen.saveKeySheet('Day 2', [jpeg(10)]);
+      final sub = await frozen.saveSubmission('Day 1', 'A', [jpeg(10)]);
+      expect(frozen.keys.single.id, 'custom-1');
+      expect(sheet.id, 'custom-2');
+      expect(sub.id, 'custom-3');
+    },
+  );
+  test('model copyWith preserves untouched fields and clears nullable fields via callbacks', () {
+    final savedAt = DateTime(2026, 12, 5, 9);
+    final later = DateTime(2026, 12, 5, 10);
+
+    final sub = Submission(
+      id: 's1',
+      exam: 'Day 1',
+      student: 'Kim',
+      attempt: 1,
+      imagePaths: const ['/p1.jpg'],
+      savedAt: savedAt,
+      error: '전송 실패',
+    );
+    final subKept = sub.copyWith(imagePaths: const ['/p2.jpg']);
+    expect(subKept.id, 's1');
+    expect(subKept.exam, 'Day 1');
+    expect(subKept.student, 'Kim');
+    expect(subKept.attempt, 1);
+    expect(subKept.imagePaths, ['/p2.jpg']);
+    expect(subKept.savedAt, savedAt);
+    expect(subKept.error, '전송 실패');
+
+    final subCleared = sub.copyWith(
+      exam: 'Day 2',
+      student: 'Lee',
+      attempt: 2,
+      savedAt: later,
+      error: () => null,
+    );
+    expect(subCleared.id, 's1');
+    expect(subCleared.exam, 'Day 2');
+    expect(subCleared.student, 'Lee');
+    expect(subCleared.attempt, 2);
+    expect(subCleared.imagePaths, ['/p1.jpg']);
+    expect(subCleared.savedAt, later);
+    expect(subCleared.error, isNull);
+
+    final items = keyItems({1: 'apple'});
+    final sheet = KeySheet(
+      id: 'k1',
+      exam: 'Day 1',
+      imagePaths: const ['/k1.jpg'],
+      savedAt: savedAt,
+      items: items,
+      error: '추출 실패',
+    );
+    final sheetKept = sheet.copyWith(imagePaths: const ['/k2.jpg']);
+    expect(sheetKept.id, 'k1');
+    expect(sheetKept.exam, 'Day 1');
+    expect(sheetKept.imagePaths, ['/k2.jpg']);
+    expect(sheetKept.savedAt, savedAt);
+    expect(sheetKept.items, items);
+    expect(sheetKept.error, '추출 실패');
+
+    final sheetCleared = sheet.copyWith(
+      exam: 'Day 2',
+      savedAt: later,
+      items: () => null,
+      error: () => null,
+    );
+    expect(sheetCleared.id, 'k1');
+    expect(sheetCleared.exam, 'Day 2');
+    expect(sheetCleared.imagePaths, ['/k1.jpg']);
+    expect(sheetCleared.savedAt, later);
+    expect(sheetCleared.items, isNull);
+    expect(sheetCleared.error, isNull);
+
+    final key = AnswerKey('a1', 'Day 1', items, imagePaths: const ['/a1.jpg']);
+    final nextItems = keyItems({1: 'banana'});
+    final keyUpdated = key.copyWith(items: nextItems);
+    expect(keyUpdated.id, 'a1');
+    expect(keyUpdated.name, 'Day 1');
+    expect(keyUpdated.items, nextItems);
+    expect(keyUpdated.imagePaths, ['/a1.jpg']);
+
+    final result = GradeResult(
+      id: 'r1',
+      exam: 'Day 1',
+      student: 'Kim',
+      imagePaths: const ['/p1.jpg'],
+      date: savedAt,
+      items: const [],
+    );
+    final checked = result.copyWith(checked: true);
+    expect(checked.id, 'r1');
+    expect(checked.exam, 'Day 1');
+    expect(checked.checked, isTrue);
+    expect(checked.copyWith(exam: 'Day 2').checked, isTrue);
+  });
 }
 
 class _KeyProvider extends VlmProvider {

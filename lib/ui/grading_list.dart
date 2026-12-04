@@ -278,7 +278,7 @@ class _GradingListState extends State<GradingList> {
       ),
     );
     if (yes != true) return;
-    await c.run('삭제 중', () => c.deleteSubmission(s.id));
+    await c.run('삭제 중', () => c.deleteSubmissions([s.id]));
   }
 
   @override

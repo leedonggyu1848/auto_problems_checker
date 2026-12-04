@@ -248,14 +248,14 @@ void main() {
       '${dir.path}/answers/Day 1/Student/1/p2.jpg',
     ]);
     expect(c.readySubmissions, isEmpty);
-    await c.run('grade', () => c.gradeSubmission(saved.id));
+    await c.run('grade', () => c.gradeSubmissions([saved.id]));
     expect(c.error, contains('답안지를 연결'));
     expect(adapter.request, isNull);
     await c.addKey('Key', keyItems({1: 'apple', 2: 'book'}));
     expect(c.readySubmissions, isEmpty);
     await c.linkExamKey('Day 1', c.keys.single.id);
     expect(c.readySubmissions.single.id, saved.id);
-    await c.run('grade', () => c.gradeSubmission(saved.id));
+    await c.run('grade', () => c.gradeSubmissions([saved.id]));
     expect(c.error, isNull);
     expect(c.current!.id, saved.id);
     expect(c.current!.exam, 'Day 1');
@@ -634,7 +634,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final c = AppController(LocalStore(dir));
     final saved = await c.saveSubmission('Exam', 'Student', [jpeg(10)]);
-    await c.deleteSubmission(saved.id);
+    await c.deleteSubmissions([saved.id]);
     expect(c.submissions, isEmpty);
     expect(File(saved.imagePaths.single).existsSync(), isFalse);
     expect(
@@ -653,7 +653,7 @@ void main() {
         items: const [],
       ),
     );
-    await c.deleteSubmission(graded.id);
+    await c.deleteSubmissions([graded.id]);
     expect(c.submissions, isEmpty);
     expect(c.results, isEmpty);
     expect(c.current, isNull);
@@ -692,7 +692,7 @@ void main() {
     );
     expect(c.current?.id, 'standalone');
 
-    await c.deleteResult('standalone');
+    await c.deleteResults(['standalone']);
     expect(c.current, isNull);
     expect(c.results.map((r) => r.id), [linked.id]);
     expect(

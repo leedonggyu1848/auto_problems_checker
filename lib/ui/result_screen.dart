@@ -92,7 +92,7 @@ class _ResultScreenState extends State<ResultScreen> {
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
-      await c.deleteResult(r.id);
+      await c.deleteResults([r.id]);
       return true;
     });
     if (ok == true && mounted) {

@@ -717,12 +717,6 @@ class AppController extends ChangeNotifier {
     return submission;
   }
 
-  /// Sends the saved photos once and stores the result under the
-  /// submission id. A failed call keeps the submission with its error.
-  Future<void> gradeSubmission(String submissionId) async {
-    await gradeSubmissions([submissionId]);
-  }
-
   Future<void> _gradeSubmission(
     Submission s,
     AnswerKey key,
@@ -907,13 +901,6 @@ class AppController extends ChangeNotifier {
     emptyMessage: '삭제할 수 있는 답안이 없습니다.',
   );
 
-  /// Deletes a submission (graded or not), its grading result if any, and
-  /// their unreferenced photos.
-  Future<void> deleteSubmission(String submissionId) async {
-    final s = submissions.firstWhere((s) => s.id == submissionId);
-    await deleteSubmissions([s.id]);
-  }
-
   /// Deletes the chosen grading results, any submissions with the same ids,
   /// and their unreferenced photos. Returns how many results were deleted.
   Future<int> deleteResults(Iterable<String> ids) => _deleteByIds(
@@ -921,13 +908,6 @@ class AppController extends ChangeNotifier {
     presentIds: [for (final r in results) r.id],
     emptyMessage: '삭제할 채점 결과가 없습니다.',
   );
-
-  /// Deletes a grading result, any submission with the same id, and their
-  /// unreferenced photos.
-  Future<void> deleteResult(String resultId) async {
-    final r = results.firstWhere((r) => r.id == resultId);
-    await deleteResults([r.id]);
-  }
 
   Future<int> _deleteByIds(
     Iterable<String> ids, {

@@ -157,7 +157,7 @@ void main() {
   test(
     'grading payloads carry the reference and images, never the API key',
     () async {
-      final reference = AnswerKey.plain('k', 'Exam', {
+      final reference = plainKey('k', 'Exam', {
         1: 'apple',
         2: 'book',
       }).gradingReference();
@@ -301,8 +301,8 @@ void main() {
       };
       await store.save({
         'keys': [
-          AnswerKey.plain('k1', 'Key 1', {1: 'a'}).toJson(),
-          AnswerKey.plain('k2', 'Key 2', {1: 'b'}).toJson(),
+          plainKey('k1', 'Key 1', {1: 'a'}).toJson(),
+          plainKey('k2', 'Key 2', {1: 'b'}).toJson(),
         ],
         'results': [],
         'submissions': [row('new', 'Day 1', 'k2'), row('old', 'Day 1', 'k1')],
@@ -810,7 +810,7 @@ void main() {
         'results': [],
         'pending': {
           'id': 'old',
-          'key': AnswerKey.plain('k', 'Exam', {1: 'apple'}).toJson(),
+          'key': plainKey('k', 'Exam', {1: 'apple'}).toJson(),
           'student': 'Student',
           'imagePath': '/old.image',
         },
@@ -1068,3 +1068,9 @@ class _KeyProvider extends VlmProvider {
         '{"index":2,"context":"I have a ___.","review":"가려짐"}]}';
   }
 }
+
+AnswerKey plainKey(String id, String name, Map<int, String> answers) =>
+    AnswerKey(id, name, [
+      for (final entry in answers.entries)
+        KeyItem(index: entry.key, context: entry.value),
+    ]);

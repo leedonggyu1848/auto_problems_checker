@@ -1,3 +1,5 @@
+import '../domain/limits.dart';
+
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -21,8 +23,8 @@ class KeyPhotoPicker {
       type: FileType.custom,
       allowedExtensions: ['jpg', 'jpeg', 'png'],
     );
-    if (prepare && files.length > VlmProvider.maxKeyPhotos) {
-      throw const ApiFailure('정답지 사진은 최대 20장 선택하세요.');
+    if (prepare && files.length > maxKeyPhotos) {
+      throw const ApiFailure('정답지 사진은 최대 $maxKeyPhotos장 선택하세요.');
     }
     final photos = <Uint8List>[];
     for (final file in files) {
@@ -34,11 +36,12 @@ class KeyPhotoPicker {
 }
 
 void validateKeyPhotos(List<Uint8List> photos) {
-  if (photos.length > VlmProvider.maxKeyPhotos) {
-    throw const ApiFailure('정답지 사진은 최대 20장 선택하세요.');
+  if (photos.length > maxKeyPhotos) {
+    throw const ApiFailure('정답지 사진은 최대 $maxKeyPhotos장 선택하세요.');
   }
-  if (photos.fold<int>(0, (sum, p) => sum + p.length) >
-      VlmProvider.maxKeyPhotoBytes) {
-    throw const ApiFailure('전송 사진의 합계가 12MB를 넘습니다. 사진 수를 줄이세요.');
+  if (photos.fold<int>(0, (sum, p) => sum + p.length) > maxKeyPhotoBytes) {
+    throw const ApiFailure(
+      '전송 사진의 합계가 ${maxKeyPhotoMegabytes}MB를 넘습니다. 사진 수를 줄이세요.',
+    );
   }
 }

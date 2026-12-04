@@ -297,21 +297,35 @@ class _OriginalViewerState extends State<OriginalViewer> {
 }
 
 Future<bool> confirmReplaceDraft(BuildContext context) async =>
+    await confirm(
+      context,
+      title: '작성 중인 작업을 바꿀까요?',
+      body: '현재 임시 작업의 사진과 입력 내용이 새로 여는 작업으로 바뀝니다. 보관하려면 먼저 저장하세요.',
+      action: '작업 바꾸기',
+      cancel: '계속 작성',
+    ) ==
+    true;
+
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String action,
+  String cancel = '취소',
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('작성 중인 작업을 바꿀까요?'),
-        content: const Text(
-          '현재 임시 작업의 사진과 입력 내용이 새로 여는 작업으로 바뀝니다. 보관하려면 먼저 저장하세요.',
-        ),
+        title: Text(title),
+        content: Text(body),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('계속 작성'),
+            child: Text(cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('작업 바꾸기'),
+            child: Text(action),
           ),
         ],
       ),

@@ -56,8 +56,6 @@ class AnswerKey {
   /// Saved answer-key photos in page order; empty for typed keys.
   final List<String> imagePaths;
   const AnswerKey(this.id, this.name, this.items, {this.imagePaths = const []});
-  AnswerKey.plain(String id, String name, Map<int, String> answers)
-    : this(id, name, keyItems(answers));
   AnswerKey copyWith({
     String? name,
     List<KeyItem>? items,

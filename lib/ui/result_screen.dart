@@ -73,22 +73,11 @@ class _ResultScreenState extends State<ResultScreen> {
         : photos.isNotEmpty
         ? '사진 ${photos.length}장도 함께 삭제합니다.'
         : '이 채점 결과를 삭제합니다.';
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${r.student} · ${r.exam} 삭제'),
-        content: Text(notice),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
+    final yes = await confirm(
+      context,
+      title: '${r.student} · ${r.exam} 삭제',
+      body: notice,
+      action: '삭제',
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
@@ -346,116 +335,9 @@ class _ResultScreenState extends State<ResultScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PageHeading(
-          [
-            r.exam,
-            r.student,
-            if (c.attemptOf(r) case final n?) '$n회차',
-          ].join(' · '),
-          action: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (saved && r.checked) ...[
-                const Chip(
-                  avatar: Icon(Icons.check_circle, color: green, size: 18),
-                  label: Text('확인 완료'),
-                ),
-                OutlinedButton(
-                  onPressed: () => unmarkChecked(r),
-                  child: const Text('확인 취소'),
-                ),
-              ] else if (saved)
-                FilledButton.icon(
-                  onPressed: () => markChecked(r),
-                  icon: const Icon(Icons.done),
-                  label: const Text('확인 완료'),
-                ),
-              OutlinedButton(
-                onPressed: widget.onNext,
-                child: const Text('채점 목록'),
-              ),
-            ],
-          ),
-        ),
-        LayoutBuilder(
-          builder: (_, size) {
-            final values = [
-              ('현재 점수 / 100점', r.score.toStringAsFixed(0)),
-              ('O 정답', '${r.correctCount}'),
-              ('X 오답', '${incorrect.length}'),
-              ('확인 필요', '${uncertain.length}'),
-            ];
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: values
-                  .map(
-                    (v) => SizedBox(
-                      width:
-                          (size.maxWidth - (size.maxWidth < 650 ? 12 : 36)) /
-                          (size.maxWidth < 650 ? 2 : 4),
-                      child: Panel(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(v.$1, style: const TextStyle(fontSize: 12)),
-                            const SizedBox(height: 14),
-                            Text(v.$2, style: const TextStyle(fontSize: 32)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            );
-          },
-        ),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (wrong.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('모든 문항이 정답입니다.'),
-                )
-              else ...[
-                if (incorrect.isNotEmpty)
-                  section(context, '오답 ${incorrect.length}', incorrect),
-                if (uncertain.isNotEmpty)
-                  section(context, '확인 필요 ${uncertain.length}', uncertain),
-              ],
-              if (right.isNotEmpty) correctSection(context, right),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (selected.isNotEmpty) Text('${selected.length}개 선택됨'),
-                  OutlinedButton(
-                    onPressed: previous == null ? null : undo,
-                    child: const Text('수정 취소'),
-                  ),
-                  OutlinedButton(
-                    onPressed: pick(r, true) ? () => apply(true) : null,
-                    child: const Text('선택 문항을 정답으로'),
-                  ),
-                  OutlinedButton(
-                    onPressed: pick(r, false) ? () => apply(false) : null,
-                    child: const Text('선택 문항을 오답으로'),
-                  ),
-                  OutlinedButton(
-                    onPressed: pick(r, null) ? () => apply(null) : null,
-                    child: const Text('자동 판정으로'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+        _resultHeading(r, c, saved),
+        _scoreSummary(r, incorrect, uncertain),
+        _questionGroups(wrong, incorrect, context, uncertain, right, r),
         Panel(
           child: Wrap(
             spacing: 24,
@@ -497,6 +379,125 @@ class _ResultScreenState extends State<ResultScreen> {
       ],
     );
   }
+
+  Widget _questionGroups(
+    List<GradeItem> wrong,
+    List<GradeItem> incorrect,
+    BuildContext context,
+    List<GradeItem> uncertain,
+    List<GradeItem> right,
+    GradeResult r,
+  ) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (wrong.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('모든 문항이 정답입니다.'),
+          )
+        else ...[
+          if (incorrect.isNotEmpty)
+            section(context, '오답 ${incorrect.length}', incorrect),
+          if (uncertain.isNotEmpty)
+            section(context, '확인 필요 ${uncertain.length}', uncertain),
+        ],
+        if (right.isNotEmpty) correctSection(context, right),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (selected.isNotEmpty) Text('${selected.length}개 선택됨'),
+            OutlinedButton(
+              onPressed: previous == null ? null : undo,
+              child: const Text('수정 취소'),
+            ),
+            OutlinedButton(
+              onPressed: pick(r, true) ? () => apply(true) : null,
+              child: const Text('선택 문항을 정답으로'),
+            ),
+            OutlinedButton(
+              onPressed: pick(r, false) ? () => apply(false) : null,
+              child: const Text('선택 문항을 오답으로'),
+            ),
+            OutlinedButton(
+              onPressed: pick(r, null) ? () => apply(null) : null,
+              child: const Text('자동 판정으로'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+  Widget _scoreSummary(
+    GradeResult r,
+    List<GradeItem> incorrect,
+    List<GradeItem> uncertain,
+  ) => LayoutBuilder(
+    builder: (_, size) {
+      final values = [
+        ('현재 점수 / 100점', r.score.toStringAsFixed(0)),
+        ('O 정답', '${r.correctCount}'),
+        ('X 오답', '${incorrect.length}'),
+        ('확인 필요', '${uncertain.length}'),
+      ];
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: values
+            .map(
+              (v) => SizedBox(
+                width:
+                    (size.maxWidth - (size.maxWidth < 650 ? 12 : 36)) /
+                    (size.maxWidth < 650 ? 2 : 4),
+                child: Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(v.$1, style: const TextStyle(fontSize: 12)),
+                      const SizedBox(height: 14),
+                      Text(v.$2, style: const TextStyle(fontSize: 32)),
+                    ],
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      );
+    },
+  );
+  Widget _resultHeading(
+    GradeResult r,
+    AppController c,
+    bool saved,
+  ) => PageHeading(
+    [r.exam, r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
+    action: Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (saved && r.checked) ...[
+          const Chip(
+            avatar: Icon(Icons.check_circle, color: green, size: 18),
+            label: Text('확인 완료'),
+          ),
+          OutlinedButton(
+            onPressed: () => unmarkChecked(r),
+            child: const Text('확인 취소'),
+          ),
+        ] else if (saved)
+          FilledButton.icon(
+            onPressed: () => markChecked(r),
+            icon: const Icon(Icons.done),
+            label: const Text('확인 완료'),
+          ),
+        OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
+      ],
+    ),
+  );
 }
 
 const _red = Color(0xffc62828), _amber = Color(0xff976422);

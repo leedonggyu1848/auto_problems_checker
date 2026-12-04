@@ -175,7 +175,7 @@ void main() {
       img.encodeJpg(img.Image(width: 10, height: 10)),
     );
     c.updateDraft(
-      'submission',
+      DraftKind.submission,
       EditorDraft(
         name: '새 시험',
         photos: [DraftPhoto(original: photo, prepared: photo)],
@@ -191,16 +191,16 @@ void main() {
     await t.tap(find.text('김 민수'));
     await t.pump();
     expect(t.widget<TextField>(field).controller!.text, '김 민수');
-    expect(c.drafts['submission']!.student, '김 민수');
+    expect(c.drafts[DraftKind.submission]!.student, '김 민수');
     await t.enterText(field, '새 학생');
     await t.pump();
-    expect(c.drafts['submission']!.student, '새 학생');
+    expect(c.drafts[DraftKind.submission]!.student, '새 학생');
     await t.runAsync(() async {
       await t.tap(find.text('저장'));
       await Future<void>.delayed(const Duration(seconds: 1));
     });
     await t.pumpAndSettle();
     expect(c.submissions.any((s) => s.student == '새 학생'), isTrue);
-    expect(c.drafts['submission']?.student ?? '', isEmpty);
+    expect(c.drafts[DraftKind.submission]?.student ?? '', isEmpty);
   });
 }

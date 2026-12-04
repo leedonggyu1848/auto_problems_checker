@@ -82,89 +82,8 @@ class _TrendScreenState extends State<TrendScreen> {
             },
           ),
         ),
-        if (points.isNotEmpty)
-          LayoutBuilder(
-            builder: (_, box) {
-              final narrow = box.maxWidth < 650;
-              final width =
-                  (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final (label, value, note) in [
-                    ('1회차 시험', '${points.length}회', null),
-                    ('평균 점수', '${average.toStringAsFixed(0)}%', null),
-                    (
-                      '최근 점수',
-                      '${points.last.result.score.toStringAsFixed(0)}%',
-                      points.last.result.exam,
-                    ),
-                    ('최고 점수', '${best.toStringAsFixed(0)}%', null),
-                  ])
-                    SizedBox(
-                      width: width,
-                      child: Panel(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(label, style: const TextStyle(fontSize: 12)),
-                            const SizedBox(height: 10),
-                            Text(value, style: const TextStyle(fontSize: 26)),
-                            if (note != null)
-                              Text(
-                                note,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: _muted,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('1회차 성적 추이', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              if (picked.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Center(
-                    child: Text(
-                      c.studentNames.isEmpty
-                          ? '채점된 학생 기록이 없습니다.'
-                          : '학생을 선택하면 1회차 성적 추이를 볼 수 있습니다.',
-                    ),
-                  ),
-                )
-              else if (points.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: Text('1회차 채점 결과가 없습니다.')),
-                )
-              else ...[
-                const Text(
-                  '점을 누르면 해당 채점 결과를 봅니다.',
-                  style: TextStyle(fontSize: 12, color: _muted),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 280,
-                  child: TrendChart(points: points, onSelect: _openResult),
-                ),
-              ],
-            ],
-          ),
-        ),
+        if (points.isNotEmpty) _trendSummary(points, average, best),
+        _studentTrend(context, picked, c, points),
         if (points.isNotEmpty)
           Panel(
             child: Column(
@@ -202,6 +121,94 @@ class _TrendScreenState extends State<TrendScreen> {
       ],
     );
   }
+
+  Widget _trendSummary(
+    List<({DateTime date, GradeResult result})> points,
+    double average,
+    double best,
+  ) => LayoutBuilder(
+    builder: (_, box) {
+      final narrow = box.maxWidth < 650;
+      final width = (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (final (label, value, note) in [
+            ('1회차 시험', '${points.length}회', null),
+            ('평균 점수', '${average.toStringAsFixed(0)}%', null),
+            (
+              '최근 점수',
+              '${points.last.result.score.toStringAsFixed(0)}%',
+              points.last.result.exam,
+            ),
+            ('최고 점수', '${best.toStringAsFixed(0)}%', null),
+          ])
+            SizedBox(
+              width: width,
+              child: Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 10),
+                    Text(value, style: const TextStyle(fontSize: 26)),
+                    if (note != null)
+                      Text(
+                        note,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: _muted),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+  Widget _studentTrend(
+    BuildContext context,
+    String picked,
+    AppController c,
+    List<({DateTime date, GradeResult result})> points,
+  ) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('1회차 성적 추이', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        if (picked.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+              child: Text(
+                c.studentNames.isEmpty
+                    ? '채점된 학생 기록이 없습니다.'
+                    : '학생을 선택하면 1회차 성적 추이를 볼 수 있습니다.',
+              ),
+            ),
+          )
+        else if (points.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(child: Text('1회차 채점 결과가 없습니다.')),
+          )
+        else ...[
+          const Text(
+            '점을 누르면 해당 채점 결과를 봅니다.',
+            style: TextStyle(fontSize: 12, color: _muted),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 280,
+            child: TrendChart(points: points, onSelect: _openResult),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 /// Line chart of a student's first-attempt scores over time; hovering previews

@@ -214,66 +214,7 @@ class _AppShellState extends State<AppShell> {
                         selectedIndex: tab,
                         onDestinationSelected: c.busy ? null : go,
                       ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          if (c.busy)
-                            LinearProgressIndicator(semanticsLabel: c.phase),
-                          if (c.busy)
-                            Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Text(c.phase),
-                            ),
-                          if (c.draftError != null)
-                            MaterialBanner(
-                              content: Text(c.draftError!),
-                              actions: [
-                                TextButton(
-                                  onPressed: () async {
-                                    for (final entry in Map.of(
-                                      c.drafts,
-                                    ).entries) {
-                                      c.updateDraft(entry.key, entry.value);
-                                    }
-                                    await c.flushDrafts();
-                                  },
-                                  child: const Text('임시 저장 재시도'),
-                                ),
-                              ],
-                            ),
-                          if (c.error != null || c.startupError != null)
-                            MaterialBanner(
-                              content: Text(c.error ?? c.startupError!),
-                              actions: [
-                                TextButton(
-                                  onPressed: () {
-                                    c.error = null;
-                                    c.startupError = null;
-                                    setState(() {});
-                                  },
-                                  child: const Text('닫기'),
-                                ),
-                              ],
-                            ),
-                          Expanded(
-                            child: AbsorbPointer(
-                              absorbing: c.busy,
-                              child: SingleChildScrollView(
-                                padding: EdgeInsets.all(wide ? 32 : 16),
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 1200,
-                                    ),
-                                    child: screens[page],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _screenContent(c, wide, screens),
                   ],
                 ),
               ),
@@ -295,6 +236,62 @@ class _AppShellState extends State<AppShell> {
         },
       );
     },
+  );
+  Widget _screenContent(
+    AppController c,
+    bool wide,
+    List<StatefulWidget> screens,
+  ) => Expanded(
+    child: Column(
+      children: [
+        if (c.busy) LinearProgressIndicator(semanticsLabel: c.phase),
+        if (c.busy)
+          Padding(padding: const EdgeInsets.all(10), child: Text(c.phase)),
+        if (c.draftError != null)
+          MaterialBanner(
+            content: Text(c.draftError!),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  for (final entry in Map.of(c.drafts).entries) {
+                    c.updateDraft(entry.key, entry.value);
+                  }
+                  await c.flushDrafts();
+                },
+                child: const Text('임시 저장 재시도'),
+              ),
+            ],
+          ),
+        if (c.error != null || c.startupError != null)
+          MaterialBanner(
+            content: Text(c.error ?? c.startupError!),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  c.error = null;
+                  c.startupError = null;
+                  setState(() {});
+                },
+                child: const Text('닫기'),
+              ),
+            ],
+          ),
+        Expanded(
+          child: AbsorbPointer(
+            absorbing: c.busy,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(wide ? 32 : 16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: screens[page],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }
 

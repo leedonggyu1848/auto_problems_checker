@@ -11,12 +11,11 @@ class DraftStore {
   var _sequence = 0;
   DraftStore(this.root);
 
-  Directory _directory(String kind) {
-    if (kind != 'key' && kind != 'submission') throw ArgumentError.value(kind);
-    return Directory('${root.path}/drafts/$kind');
+  Directory _directory(DraftKind kind) {
+    return Directory('${root.path}/drafts/${kind.name}');
   }
 
-  Future<void> save(String kind, EditorDraft draft) async {
+  Future<void> save(DraftKind kind, EditorDraft draft) async {
     final dir = _directory(kind);
     await dir.create(recursive: true);
     final used = <String>{};
@@ -34,7 +33,6 @@ class DraftStore {
     final manifest = {
       'name': draft.name,
       'student': draft.student,
-      'answers': draft.answers,
       'sheetId': draft.sheetId,
       'keyName': draft.keyName,
       'submissionId': draft.submissionId,
@@ -60,7 +58,7 @@ class DraftStore {
     }
   }
 
-  Future<EditorDraft?> load(String kind) async {
+  Future<EditorDraft?> load(DraftKind kind) async {
     final dir = _directory(kind),
         manifest = File('${_directory(kind).path}/draft.json');
     if (!await manifest.exists()) return null;
@@ -92,7 +90,6 @@ class DraftStore {
     return EditorDraft(
       name: data['name'] as String,
       student: data['student'] as String,
-      answers: data['answers'] as String,
       sheetId: data['sheetId'] as String?,
       keyName: data['keyName'] as String?,
       submissionId: data['submissionId'] as String?,

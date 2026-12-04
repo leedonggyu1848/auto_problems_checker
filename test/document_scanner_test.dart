@@ -84,7 +84,7 @@ void main() {
 
   for (final key in [false, true]) {
     for (final outcome in ['success', 'cancel', 'failure']) {
-      testWidgets('${key ? 'key' : 'student'} scanner $outcome', (
+      testWidgets('${key ? DraftKind.key : 'student'} scanner $outcome', (
         tester,
       ) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -104,7 +104,7 @@ void main() {
         );
         paperDetector = (_) async => (usedModel: true, corners: null);
         addTearDown(() => paperDetector = null);
-        final kind = key ? 'key' : 'submission';
+        final kind = key ? DraftKind.key : DraftKind.submission;
         c.updateDraft(
           kind,
           EditorDraft(

@@ -4,27 +4,6 @@ import 'models.dart';
 
 String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
 
-Map<int, String> parseAnswerKey(String text) {
-  final result = <int, String>{};
-  for (final line in text.split('\n').where((s) => s.trim().isNotEmpty)) {
-    final cells = line.split(',');
-    final n = int.tryParse(cells.first.trim());
-    if (cells.length != 2 ||
-        n == null ||
-        n <= 0 ||
-        cells[1].trim().isEmpty ||
-        cells[1].trim() == '?' ||
-        result.containsKey(n)) {
-      throw const FormatException(
-        '번호와 정답을 한 줄에 하나씩 입력하세요. 중복 번호와 미확인 정답은 저장할 수 없습니다.',
-      );
-    }
-    result[n] = cells[1].trim();
-  }
-  if (result.isEmpty) throw const FormatException('정답을 하나 이상 입력하세요.');
-  return result;
-}
-
 /// Decodes the JSON object a model returned, tolerating code fences and
 /// text around it.
 Map<String, dynamic> decodeModelJson(String response) {

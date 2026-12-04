@@ -1,0 +1,168 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app_controller.dart';
+import '../domain/models.dart';
+import 'key_review_dialog.dart';
+import 'widgets.dart';
+
+/// Saved answer-key pages waiting for extraction or review.
+class KeySheetList extends StatelessWidget {
+  final AppController controller;
+
+  /// The sheet whose photos are open in the editor, if any.
+  final String? editing;
+  final void Function(KeySheet) onEdit;
+  const KeySheetList({
+    required this.controller,
+    required this.onEdit,
+    this.editing,
+    super.key,
+  });
+
+  Future<bool> confirmSend(BuildContext context, int photos) async =>
+      await confirm(
+        context,
+        title: '정답 추출',
+        body: '사진 $photos장을 외부 API로 전송합니다.',
+        action: '전송',
+      ) ==
+      true;
+
+  Future<void> extract(BuildContext context, KeySheet sheet) async {
+    if (!await confirmSend(context, sheet.imagePaths.length)) return;
+    await controller.run('정답 추출 중', () => controller.extractSheet(sheet.id));
+    if (!context.mounted || controller.error != null) return;
+    final done = controller.keySheets
+        .where((k) => k.id == sheet.id)
+        .firstOrNull;
+    if (done != null) await review(context, done);
+  }
+
+  Future<void> extractAll(BuildContext context) async {
+    final waiting = controller.sheetsToExtract;
+    final photos = waiting.fold<int>(0, (n, k) => n + k.imagePaths.length);
+    if (!await confirmSend(context, photos)) return;
+    final n = await controller.run('정답 추출 중', controller.extractAllSheets);
+    if (n != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n건 추출 완료')));
+    }
+  }
+
+  Future<void> review(BuildContext context, KeySheet sheet) => showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => KeyReviewDialog(controller: controller, sheet: sheet),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller, waiting = c.sheetsToExtract.length;
+    if (c.keySheets.isEmpty) return const SizedBox.shrink();
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '저장된 사진 ${c.keySheets.length}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (waiting > 0)
+                FilledButton.icon(
+                  onPressed: c.config == null
+                      ? null
+                      : () => extractAll(context),
+                  icon: const Icon(Icons.send),
+                  label: Text('모두 추출 $waiting'),
+                ),
+            ],
+          ),
+          if (c.config == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('API 미연결'),
+            ),
+          const SizedBox(height: 8),
+          for (final k in c.keySheets) _sheetTile(k, context, c),
+        ],
+      ),
+    );
+  }
+
+  Widget _sheetTile(
+    KeySheet k,
+    BuildContext context,
+    AppController c,
+  ) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    selected: k.id == editing,
+    onTap: () => onEdit(k),
+    leading: Icon(
+      k.items != null
+          ? Icons.rate_review_outlined
+          : k.error != null
+          ? Icons.error_outline
+          : Icons.schedule,
+      color: k.items != null
+          ? _amber
+          : k.error != null
+          ? const Color(0xffad5547)
+          : ink,
+    ),
+    title: Text(k.exam),
+    subtitle: Text(
+      k.items != null
+          ? '검수 필요${k.pendingReview > 0 ? ' · 확인 필요 ${k.pendingReview}' : ''} · ${k.items!.length}문항'
+          : k.error ?? '추출 대기 · 사진 ${k.imagePaths.length}장',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: k.items == null && k.error != null
+            ? const Color(0xffad5547)
+            : null,
+      ),
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (k.items != null)
+          FilledButton(
+            onPressed: () => review(context, k),
+            child: const Text('검수'),
+          )
+        else
+          FilledButton(
+            onPressed: c.config == null ? null : () => extract(context, k),
+            child: Text(k.error != null ? '다시 추출' : '정답 추출'),
+          ),
+        PopupMenuButton<String>(
+          tooltip: '더 보기',
+          onSelected: (v) => switch (v) {
+            'photos' => showDialog<void>(
+              context: context,
+              builder: (_) => OriginalViewer(k.imagePaths),
+            ),
+            'edit' => onEdit(k),
+            'again' => extract(context, k),
+            'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
+            _ => null,
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+            const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+            if (k.items != null && c.config != null)
+              const PopupMenuItem(value: 'again', child: Text('다시 추출')),
+            const PopupMenuItem(value: 'delete', child: Text('삭제')),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+const _amber = Color(0xff976422);

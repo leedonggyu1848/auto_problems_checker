@@ -1,3 +1,5 @@
+import '../domain/limits.dart';
+
 import 'dart:io' show HttpDate, HttpException;
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -106,8 +108,6 @@ class VlmProvider {
        _sleep = sleep ?? Future<void>.delayed,
        _now = now ?? DateTime.now,
        _random = random ?? Random();
-  static const maxKeyPhotos = 20;
-  static const maxKeyPhotoBytes = 12 * 1024 * 1024;
 
   /// Builds an answer-key reference that a grader model will later receive
   /// together with a student's answer sheet.
@@ -117,10 +117,12 @@ class VlmProvider {
 
   Future<String> readKey(ApiConfig config, List<Uint8List> photos) {
     if (photos.isEmpty || photos.length > maxKeyPhotos) {
-      throw const ApiFailure('정답지 사진은 1~20장 선택하세요.');
+      throw const ApiFailure('정답지 사진은 1~$maxKeyPhotos장 선택하세요.');
     }
     if (photos.fold<int>(0, (sum, p) => sum + p.length) > maxKeyPhotoBytes) {
-      throw const ApiFailure('전송 사진의 합계가 12MB를 넘습니다. 사진 수를 줄이세요.');
+      throw const ApiFailure(
+        '전송 사진의 합계가 ${maxKeyPhotoMegabytes}MB를 넘습니다. 사진 수를 줄이세요.',
+      );
     }
     return _generate(config, keyPrompt, photos);
   }

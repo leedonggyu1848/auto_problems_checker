@@ -11,8 +11,10 @@ class FailingDraftStore extends DraftStore {
   bool fail = true;
   FailingDraftStore(super.root);
   @override
-  Future<void> save(String kind, EditorDraft draft) async {
-    if (fail && kind == 'key') throw const FileSystemException('disk full');
+  Future<void> save(DraftKind kind, EditorDraft draft) async {
+    if (fail && kind == DraftKind.key) {
+      throw const FileSystemException('disk full');
+    }
     await super.save(kind, draft);
   }
 }
@@ -26,10 +28,9 @@ void main() {
     final cropped = Uint8List.fromList([4, 5]);
     final other = Uint8List.fromList([6, 7]);
     c.updateDraft(
-      'key',
+      DraftKind.key,
       EditorDraft(
         name: 'Draft',
-        answers: '1,apple',
         sheetId: 'sheet',
         selected: 1,
         photos: [
@@ -44,7 +45,7 @@ void main() {
       ),
     );
     c.updateDraft(
-      'submission',
+      DraftKind.submission,
       EditorDraft(
         name: 'Exam',
         student: 'Student',
@@ -62,9 +63,8 @@ void main() {
     await c.flushDrafts();
     final restored = AppController(LocalStore(root));
     await restored.initialize();
-    final key = restored.drafts['key']!;
+    final key = restored.drafts[DraftKind.key]!;
     expect(key.name, 'Draft');
-    expect(key.answers, '1,apple');
     expect(key.sheetId, 'sheet');
     expect(key.selected, 1);
     expect(key.photos.first.prepared, cropped);
@@ -72,7 +72,7 @@ void main() {
     expect(key.photos.last.prepared, other);
     expect(key.photos.last.cropFailed, isTrue);
     expect(key.photos.last.scanned, isTrue);
-    final submission = restored.drafts['submission']!;
+    final submission = restored.drafts[DraftKind.submission]!;
     expect(submission.student, 'Student');
     expect(submission.photos.single.scanned, isTrue);
     expect(submission.submissionId, 'attempt');
@@ -80,15 +80,18 @@ void main() {
     expect(submission.photos.single.prepared, cropped);
     expect(submission.photos.single.uncropped, other);
     // Subsequent edits and clearing only affect the matching editor's files.
-    restored.updateDraft('key', const EditorDraft());
+    restored.updateDraft(DraftKind.key, const EditorDraft());
     await restored.flushDrafts();
     final files = await Directory('${root.path}/drafts/key').list().toList();
     expect(files.where((f) => f.path.endsWith('.bin')), isEmpty);
     expect(
-      (await DraftStore(root).load('submission'))!.photos.single.original,
+      (await DraftStore(root).load(DraftKind.submission))!
+          .photos
+          .single
+          .original,
       original,
     );
-    expect((await DraftStore(root).load('key'))!.isEmpty, isTrue);
+    expect((await DraftStore(root).load(DraftKind.key))!.isEmpty, isTrue);
   });
 
   test(
@@ -98,21 +101,24 @@ void main() {
       addTearDown(() => root.delete(recursive: true));
       final store = FailingDraftStore(root);
       final c = AppController(LocalStore(root), draftStore: store);
-      c.updateDraft('key', const EditorDraft(name: 'first'));
-      c.updateDraft('key', const EditorDraft(name: 'latest'));
-      c.updateDraft('submission', const EditorDraft(student: 'Student'));
+      c.updateDraft(DraftKind.key, const EditorDraft(name: 'first'));
+      c.updateDraft(DraftKind.key, const EditorDraft(name: 'latest'));
+      c.updateDraft(
+        DraftKind.submission,
+        const EditorDraft(student: 'Student'),
+      );
       await c.flushDrafts();
-      expect(c.drafts['key']!.name, 'latest');
+      expect(c.drafts[DraftKind.key]!.name, 'latest');
       expect(
         c.draftError,
         isNotNull,
         reason: 'another editor saving must not hide a failed draft',
       );
       store.fail = false;
-      c.updateDraft('key', c.drafts['key']!);
+      c.updateDraft(DraftKind.key, c.drafts[DraftKind.key]!);
       await c.flushDrafts();
       expect(c.draftError, isNull);
-      expect((await DraftStore(root).load('key'))!.name, 'latest');
+      expect((await DraftStore(root).load(DraftKind.key))!.name, 'latest');
     },
   );
 }

@@ -860,6 +860,37 @@ void main() {
       expect(after.iccProfile, isNull);
     },
   );
+  test(
+    'newId never repeats across consecutive calls and can be overridden',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-id');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = AppController(LocalStore(dir));
+
+      final rapid = [for (var i = 0; i < 100; i++) c.newId()];
+      expect(rapid.toSet().length, 100);
+
+      final fixed = DateTime(2026, 12, 5);
+      final frozen = AppController(LocalStore(dir))..clock = () => fixed;
+      final first = frozen.newId();
+      final second = frozen.newId();
+      // Even if the clock moves backwards, ids keep advancing without repeats.
+      frozen.clock = () => fixed.subtract(const Duration(seconds: 5));
+      final third = frozen.newId();
+      expect(first, fixed.microsecondsSinceEpoch.toString());
+      expect(second, (fixed.microsecondsSinceEpoch + 1).toString());
+      expect(third, (fixed.microsecondsSinceEpoch + 2).toString());
+
+      var seq = 0;
+      frozen.newId = () => 'custom-${++seq}';
+      await frozen.addKey('Day 1', keyItems({1: 'apple'}));
+      final sheet = await frozen.saveKeySheet('Day 2', [jpeg(10)]);
+      final sub = await frozen.saveSubmission('Day 1', 'A', [jpeg(10)]);
+      expect(frozen.keys.single.id, 'custom-1');
+      expect(sheet.id, 'custom-2');
+      expect(sub.id, 'custom-3');
+    },
+  );
 }
 
 class _KeyProvider extends VlmProvider {

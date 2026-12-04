@@ -111,8 +111,21 @@ class AppController extends ChangeNotifier {
   /// When each item currently sending entered [GradingStatus.sending].
   final _sendingSince = <String, DateTime>{};
 
-  /// Time source for [sendingElapsed]; tests replace it.
+  /// Time source for [sendingElapsed] and [newId]; tests replace it.
   DateTime Function() clock = DateTime.now;
+
+  int? _lastId;
+
+  /// Generates a unique record id for keys, sheets, and submissions; tests
+  /// may replace it like [clock].
+  late String Function() newId = _nextId;
+
+  String _nextId() {
+    final now = clock().microsecondsSinceEpoch;
+    final next = _lastId != null && now <= _lastId! ? _lastId! + 1 : now;
+    _lastId = next;
+    return next.toString();
+  }
 
   /// How long [id] has been sending, or null when it is not sending.
   Duration? sendingElapsed(String id) {
@@ -384,12 +397,7 @@ class AppController extends ChangeNotifier {
     final paths = photos.isEmpty
         ? imagePaths
         : await store.saveKeyPages(name, photos);
-    final key = AnswerKey(
-      DateTime.now().microsecondsSinceEpoch.toString(),
-      name,
-      List.of(items),
-      imagePaths: paths,
-    );
+    final key = AnswerKey(newId(), name, List.of(items), imagePaths: paths);
     try {
       await _commit(() {
         keys = [...keys, key];
@@ -456,7 +464,7 @@ class AppController extends ChangeNotifier {
     if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
     final paths = await store.saveKeyPages(exam.trim(), photos);
     final sheet = KeySheet(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: newId(),
       exam: exam.trim(),
       imagePaths: paths,
       savedAt: DateTime.now(),
@@ -705,7 +713,7 @@ class AppController extends ChangeNotifier {
         .where((s) => s.exam == exam && s.student == student)
         .fold(0, (n, s) => max(n, s.attempt));
     final submission = Submission(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: newId(),
       exam: exam,
       student: student,
       attempt: max(saved.attempt, taken + 1),

@@ -2,11 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../app_controller.dart';
 import '../data/local_store.dart';
+import '../data/document_scanner.dart';
+import '../data/key_photo_picker.dart';
 import '../domain/document_crop.dart';
 import '../domain/models.dart';
 import '../domain/editor_draft.dart';
@@ -23,9 +23,13 @@ const maxPages = 10;
 /// grading list once the exam has an answer key.
 class CaptureScreen extends StatefulWidget {
   final AppController controller;
+  final DocumentPhotoScanner? scanner;
+  final KeyPhotoPicker? photoPicker;
   final VoidCallback onResult, onSettings;
   const CaptureScreen({
     required this.controller,
+    this.scanner,
+    this.photoPicker,
     required this.onResult,
     required this.onSettings,
     super.key,
@@ -44,6 +48,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       <({Uint8List original, Uint8List prepared, Uint8List? uncropped})>[];
   var shown = 0;
   final cropFailed = Expando<bool>();
+  final scanned = Expando<bool>();
 
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
@@ -70,6 +75,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       );
       for (final p in draft.photos) {
         cropFailed[p.original] = p.cropFailed;
+        scanned[p.original] = p.scanned;
       }
       shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
       editing = c.submissions
@@ -99,6 +105,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             prepared: p.prepared,
             uncropped: p.uncropped,
             cropFailed: cropFailed[p.original] == true,
+            scanned: scanned[p.original] == true,
           ),
       ],
     ),
@@ -111,21 +118,55 @@ class _CaptureScreenState extends State<CaptureScreen> {
     super.dispose();
   }
 
-  Future<void> pick(bool camera) async {
+  Future<void> pick(bool camera, {bool legacyCamera = false}) async {
+    if (camera &&
+        !legacyCamera &&
+        (Platform.isAndroid || widget.scanner != null)) {
+      final remaining = maxPages - pages.length;
+      if (remaining <= 0) return;
+      List<Uint8List>? images;
+      try {
+        images = await (widget.scanner ?? DocumentPhotoScanner()).scan(
+          pageLimit: remaining,
+        );
+      } on Exception {
+        // Unsupported devices and module failures use the existing camera flow.
+      }
+      if (!mounted) return;
+      if (images != null) {
+        final incoming = images;
+        if (incoming.isEmpty) return;
+        await widget.controller.run('스캔 사진 준비 중', () async {
+          if (incoming.length > remaining) {
+            throw const FormatException('사진 장수를 초과했습니다.');
+          }
+          final prepared = [
+            for (final p in incoming)
+              (
+                original: p,
+                prepared: await prepareImage(p),
+                uncropped: null as Uint8List?,
+              ),
+          ];
+          if (!mounted) return;
+          change(() {
+            shown = pages.length;
+            for (final p in prepared) {
+              scanned[p.original] = true;
+              pages.add(p);
+            }
+          });
+        });
+        return;
+      }
+    }
     final added = await widget.controller.run('답안 사진 준비 중', () async {
       final originals = <Uint8List>[];
-      if (camera) {
-        final image = await ImagePicker().pickImage(source: ImageSource.camera);
-        if (image != null) originals.add(await image.readAsBytes());
-      } else {
-        final files = await FilePicker.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['jpg', 'jpeg', 'png'],
-        );
-        for (final file in files) {
-          originals.add(await file.readAsBytes());
-        }
-      }
+      originals.addAll(
+        await (widget.photoPicker ?? KeyPhotoPicker(prepare: false)).pick(
+          camera: camera,
+        ),
+      );
       if (pages.length + originals.length > maxPages) {
         throw const FormatException('학생당 최대 $maxPages장까지 저장할 수 있습니다.');
       }
@@ -151,7 +192,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             maxPhotos: maxPages,
           ) &&
           mounted) {
-        await pick(true);
+        await pick(true, legacyCamera: true);
       }
     }
   }
@@ -173,6 +214,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     );
     if (prepared == null || !mounted || pages[index] != page) return;
     cropFailed[page.original] = false;
+    scanned[cut] = scanned[page.original];
     change(
       () => pages[index] = (
         original: cut,
@@ -185,6 +227,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> undoCrop(int index) async {
     final page = pages[index], uncut = page.uncropped;
     if (uncut == null) return;
+    scanned[uncut] = scanned[page.original];
     final prepared = await widget.controller.run(
       '사진 준비 중',
       () => prepareImage(uncut),
@@ -202,7 +245,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
     final snapshot = List.of(pages);
     final targets = [
       for (var i = 0; i < snapshot.length; i++)
-        if (snapshot[i].uncropped == null) i,
+        if (snapshot[i].uncropped == null &&
+            scanned[snapshot[i].original] != true)
+          i,
     ];
     if (targets.isEmpty) return;
     final result = await widget.controller.run('전체 자동 자르기 중', () async {
@@ -272,6 +317,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       for (final entry in restored.entries) {
         final i = entry.key;
         if (i < pages.length && pages[i] == snapshot[i]) {
+          scanned[entry.value.original] = scanned[snapshot[i].original];
           pages[i] = (
             original: entry.value.original,
             prepared: entry.value.prepared,
@@ -482,7 +528,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                   icon: const Icon(Icons.upload_file),
                   label: Text(pages.isEmpty ? '사진 선택' : '사진 추가'),
                 ),
-                if (Platform.isAndroid)
+                if (Platform.isAndroid || widget.scanner != null)
                   OutlinedButton.icon(
                     onPressed: pages.length < maxPages
                         ? () => pick(true)
@@ -581,7 +627,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 onManual: () => crop(shown, manual: true),
                 onUndo: () => undoCrop(shown),
                 onAutoAll:
-                    pages.length > 1 && pages.any((p) => p.uncropped == null)
+                    pages.length > 1 &&
+                        pages.any(
+                          (p) =>
+                              p.uncropped == null &&
+                              scanned[p.original] != true,
+                        )
                     ? cropAll
                     : null,
                 onUndoAll:

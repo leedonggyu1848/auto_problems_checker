@@ -47,6 +47,7 @@ class DraftStore {
             if (photo.uncropped != null)
               'uncropped': await blob(photo.uncropped!),
             'cropFailed': photo.cropFailed,
+            'scanned': photo.scanned,
           },
       ],
     };
@@ -85,6 +86,7 @@ class DraftStore {
               ? null
               : await blob(row['uncropped'] as String),
           cropFailed: row['cropFailed'] == true,
+          scanned: row['scanned'] == true,
         ),
     ];
     return EditorDraft(

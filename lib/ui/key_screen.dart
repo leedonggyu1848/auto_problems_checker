@@ -10,6 +10,7 @@ import '../domain/answer_key_draft.dart';
 import '../domain/document_crop.dart';
 import '../domain/grading_engine.dart';
 import '../data/local_store.dart';
+import '../data/document_scanner.dart';
 import '../domain/models.dart';
 import '../domain/editor_draft.dart';
 import 'crop_dialog.dart';
@@ -19,10 +20,12 @@ import 'widgets.dart';
 
 class KeyScreen extends StatefulWidget {
   final AppController controller;
+  final DocumentPhotoScanner? scanner;
   final VoidCallback onGrade;
   final KeyPhotoPicker? photoPicker;
   const KeyScreen({
     required this.controller,
+    this.scanner,
     required this.onGrade,
     this.photoPicker,
     super.key,
@@ -38,6 +41,8 @@ class _KeyScreenState extends State<KeyScreen> {
   /// The uncut photo behind each cropped one, for undo.
   final uncropped = Expando<Uint8List>();
   final cropFailed = Expando<bool>();
+  final scanned = Expando<bool>();
+  final originals = Expando<Uint8List>();
   int activePhoto = 0;
   bool typedConfirmed = false;
 
@@ -57,6 +62,8 @@ class _KeyScreenState extends State<KeyScreen> {
       for (final p in draft.photos) {
         if (p.uncropped != null) uncropped[p.prepared] = p.uncropped;
         cropFailed[p.prepared] = p.cropFailed;
+        scanned[p.prepared] = p.scanned;
+        originals[p.prepared] = p.original;
       }
       activePhoto = photos.isEmpty
           ? 0
@@ -88,10 +95,11 @@ class _KeyScreenState extends State<KeyScreen> {
       photos: [
         for (final p in photos)
           DraftPhoto(
-            original: p,
+            original: originals[p] ?? p,
             prepared: p,
             uncropped: uncropped[p],
             cropFailed: cropFailed[p] == true,
+            scanned: scanned[p] == true,
           ),
       ],
     ),
@@ -104,7 +112,44 @@ class _KeyScreenState extends State<KeyScreen> {
     super.dispose();
   }
 
-  Future<void> pick([bool camera = false]) async {
+  Future<void> pick([bool camera = false, bool legacyCamera = false]) async {
+    if (camera &&
+        !legacyCamera &&
+        (Platform.isAndroid || widget.scanner != null)) {
+      final remaining = VlmProvider.maxKeyPhotos - photos.length;
+      if (remaining <= 0) return;
+      List<Uint8List>? images;
+      try {
+        images = await (widget.scanner ?? DocumentPhotoScanner()).scan(
+          pageLimit: remaining,
+        );
+      } on Exception {
+        // Unsupported devices and module failures use the existing camera flow.
+      }
+      if (!mounted) return;
+      if (images != null) {
+        final incoming = images;
+        if (incoming.isEmpty) return;
+        await widget.controller.run('스캔 사진 준비 중', () async {
+          if (incoming.length > remaining) {
+            throw const FormatException('사진 장수를 초과했습니다.');
+          }
+          final prepared = [for (final p in incoming) await prepareImage(p)];
+          validateKeyPhotos([...photos, ...prepared]);
+          if (!mounted) return;
+          change(() {
+            activePhoto = photos.length;
+            for (var i = 0; i < prepared.length; i++) {
+              final p = prepared[i];
+              originals[p] = incoming[i];
+              scanned[p] = true;
+              photos.add(p);
+            }
+          });
+        });
+        return;
+      }
+    }
     final added = await widget.controller.run('정답지 사진 준비 중', () async {
       final incoming = await (widget.photoPicker ?? KeyPhotoPicker()).pick(
         camera: camera,
@@ -125,7 +170,7 @@ class _KeyScreenState extends State<KeyScreen> {
             maxPhotos: VlmProvider.maxKeyPhotos,
           ) &&
           mounted) {
-        await pick(true);
+        await pick(true, true);
       }
     }
   }
@@ -146,13 +191,17 @@ class _KeyScreenState extends State<KeyScreen> {
     );
     if (prepared == null || !mounted || photos[index] != photo) return;
     cropFailed[photo] = false;
+    scanned[prepared] = scanned[photo];
     uncropped[prepared] = uncropped[photo] ?? photo;
     change(() => photos[index] = prepared);
   }
 
   void undoCrop(int index) {
     final uncut = uncropped[photos[index]];
-    if (uncut != null) change(() => photos[index] = uncut);
+    if (uncut != null) {
+      scanned[uncut] = scanned[photos[index]];
+      change(() => photos[index] = uncut);
+    }
   }
 
   /// Automatically crops every uncropped key photo, keeping each original in
@@ -161,7 +210,7 @@ class _KeyScreenState extends State<KeyScreen> {
     final snapshot = List.of(photos);
     final targets = [
       for (var i = 0; i < snapshot.length; i++)
-        if (uncropped[snapshot[i]] == null) i,
+        if (uncropped[snapshot[i]] == null && scanned[snapshot[i]] != true) i,
     ];
     if (targets.isEmpty) return;
     final result = await widget.controller.run('전체 자동 자르기 중', () async {
@@ -210,7 +259,10 @@ class _KeyScreenState extends State<KeyScreen> {
     change(() {
       for (var i = 0; i < photos.length; i++) {
         final uncut = uncropped[photos[i]];
-        if (uncut != null) photos[i] = uncut;
+        if (uncut != null) {
+          scanned[uncut] = scanned[photos[i]];
+          photos[i] = uncut;
+        }
       }
     });
   }
@@ -433,7 +485,7 @@ class _KeyScreenState extends State<KeyScreen> {
                       icon: const Icon(Icons.add_photo_alternate_outlined),
                       label: const Text('사진 추가'),
                     ),
-                    if (Platform.isAndroid)
+                    if (Platform.isAndroid || widget.scanner != null)
                       OutlinedButton.icon(
                         onPressed: photos.length < VlmProvider.maxKeyPhotos
                             ? () => pick(true)
@@ -552,7 +604,9 @@ class _KeyScreenState extends State<KeyScreen> {
                     onUndo: () => undoCrop(activePhoto),
                     onAutoAll:
                         photos.length > 1 &&
-                            photos.any((p) => uncropped[p] == null)
+                            photos.any(
+                              (p) => uncropped[p] == null && scanned[p] != true,
+                            )
                         ? cropAll
                         : null,
                     onUndoAll:

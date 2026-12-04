@@ -3,12 +3,13 @@ import 'dart:typed_data';
 class DraftPhoto {
   final Uint8List original, prepared;
   final Uint8List? uncropped;
-  final bool cropFailed;
+  final bool cropFailed, scanned;
   const DraftPhoto({
     required this.original,
     required this.prepared,
     this.uncropped,
     this.cropFailed = false,
+    this.scanned = false,
   });
 }
 

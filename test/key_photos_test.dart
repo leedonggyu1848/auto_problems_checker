@@ -1,5 +1,6 @@
 import 'package:wordmark/domain/limits.dart';
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -35,8 +36,11 @@ class CountingAdapter extends Adapter {
 
 class MemoryStore extends LocalStore {
   MemoryStore() : super(Directory.systemTemp.createTempSync('wordmark-keys'));
+
+  /// When set, saves wait for it to complete.
+  Completer<void>? gate;
   @override
-  Future<void> save(Map<String, dynamic> state) async {}
+  Future<void> save(Map<String, dynamic> state) async => gate?.future;
 }
 
 class PhotoPicker extends KeyPhotoPicker {
@@ -218,14 +222,15 @@ Here is the reference:
   Future<AppController> openKeys(
     WidgetTester tester,
     PhotoProvider provider,
-    List<Uint8List> photos,
-  ) async {
+    List<Uint8List> photos, {
+    MemoryStore? store,
+  }) async {
     tester.view.physicalSize = const Size(1300, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final c = AppController(
-      MemoryStore(),
+      store ?? MemoryStore(),
       draftStore: MemoryDraftStore(),
       provider: provider,
     )..config = const ApiConfig(Vendor.openai, 'vision', 'test');
@@ -342,6 +347,93 @@ Here is the reference:
     await tester.pumpAndSettle();
     expect(dialog, findsNothing);
     expect(c.keys.single.contexts, {1: 'Before'});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('X and back wait while closing keeps or saves slowly', (
+    tester,
+  ) async {
+    final image = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 20)),
+    );
+    final store = MemoryStore();
+    final c = await openKeys(tester, PhotoProvider(), [image], store: store);
+    await tester.enterText(find.byType(TextField).first, 'Day 13');
+    await tester.tap(find.text('사진 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사진 1장 저장'));
+    await settle(tester, () => c.keySheets.isNotEmpty);
+    await tester.tap(find.text('정답 추출'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전송'));
+    final dialog = find.byType(KeyReviewDialog);
+    await settle(tester, () => dialog.evaluate().isNotEmpty);
+    final editor = find.descendant(
+      of: dialog,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(
+      editor,
+      referenceJson([const KeyItem(index: 1, context: 'Slow')]),
+    );
+    await tester.pump();
+
+    store.gate = Completer<void>();
+    await tester.tap(find.byTooltip('닫기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('보관하고 닫기'));
+    await tester.pump(const Duration(seconds: 1));
+    // Still saving: X is disabled and back does not ask again.
+    expect(dialog, findsOneWidget);
+    await tester.tap(find.byTooltip('닫기').last, warnIfMissed: false);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('변경 내용이 있습니다'), findsNothing);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.descendant(of: dialog, matching: find.byType(OutlinedButton)),
+          )
+          .onPressed,
+      isNull,
+    );
+    store.gate!.complete();
+    store.gate = null;
+    await settle(tester, () => dialog.evaluate().isEmpty);
+    expect(dialog, findsNothing);
+    expect(find.text('변경 내용이 있습니다'), findsNothing);
+    expect(c.keySheets.single.items!.single.context, 'Slow');
+
+    // A registered key's JSON can be saved from the close confirmation.
+    await c.addKey('Saved', [const KeyItem(index: 1, context: 'Before')]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('JSON 수정'));
+    await tester.pumpAndSettle();
+    await tester.enterText(editor, '{bad');
+    await tester.pump();
+    await tester.tap(find.byTooltip('닫기').last);
+    await tester.pumpAndSettle();
+    final saveAndClose = find.widgetWithText(FilledButton, '저장하고 닫기');
+    expect(tester.widget<FilledButton>(saveAndClose).onPressed, isNull);
+    await tester.tap(find.text('계속 편집'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      editor,
+      referenceJson([const KeyItem(index: 1, context: 'After')]),
+    );
+    await tester.pump();
+    store.gate = Completer<void>();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(saveAndClose);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('변경 내용이 있습니다'), findsNothing);
+    expect(dialog, findsOneWidget);
+    store.gate!.complete();
+    await settle(tester, () => dialog.evaluate().isEmpty);
+    expect(c.keys.single.contexts, {1: 'After'});
     expect(tester.takeException(), isNull);
   });
 

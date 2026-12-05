@@ -10,6 +10,7 @@ import 'data/draft_store.dart';
 import 'data/local_store.dart';
 import 'data/vlm_provider.dart';
 import 'domain/answer_key_draft.dart';
+import 'domain/capture_method.dart';
 import 'domain/editor_draft.dart';
 import 'domain/grading_engine.dart';
 import 'domain/grading_queue.dart';
@@ -34,6 +35,8 @@ class AppController extends ChangeNotifier {
   Future<void> flushDrafts() => _draftQueue.flush();
 
   final ApiSettings settings;
+  CaptureMethod _captureMethod = CaptureMethod.documentScanner;
+  CaptureMethod get captureMethod => _captureMethod;
   final VlmProvider provider;
   List<AnswerKey> keys = [];
   List<GradeResult> results = [];
@@ -190,6 +193,9 @@ class AppController extends ChangeNotifier {
       examKeys = restored.examKeys;
       keySheets = restored.keySheets;
       usage = restored.usage;
+      _captureMethod = state['captureMethod'] == CaptureMethod.camera.name
+          ? CaptureMethod.camera
+          : CaptureMethod.documentScanner;
       try {
         config = await settings.load();
       } catch (_) {
@@ -229,6 +235,7 @@ class AppController extends ChangeNotifier {
     // Future.sync also turns a synchronous throw into this save's failure.
     final run = Future.sync(
       () => store.save({
+        'captureMethod': _captureMethod.name,
         'keys': keys.map((k) => k.toJson()).toList(),
         'results': results.map((r) => r.toJson()).toList(),
         'gradingIds': _gradingIds.toList(),
@@ -295,6 +302,15 @@ class AppController extends ChangeNotifier {
     await provider.validate(c);
     await settings.save(c);
     config = c;
+  }
+
+  Future<void> setCaptureMethod(CaptureMethod method) async {
+    if (method == _captureMethod) return;
+    await run('촬영 방식 저장 중', () async {
+      final previous = _captureMethod;
+      _captureMethod = method;
+      await _save(undo: () => _captureMethod = previous);
+    });
   }
 
   /// Saves an answer key named after its exam, with its photos if any, and

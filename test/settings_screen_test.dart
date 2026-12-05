@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -14,6 +16,8 @@ class FakeSettings extends ApiSettings {
   ApiConfig? saved;
   @override
   bool get injected => false;
+  @override
+  Future<ApiConfig?> load() async => saved;
   @override
   Future<void> save(ApiConfig c) async {
     saved = c;
@@ -49,6 +53,47 @@ class FakeProvider extends VlmProvider {
 }
 
 void main() {
+  testWidgets('Android settings persists the default shooting method', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = LocalStore(dir);
+    final c = AppController(store, settings: FakeSettings());
+    addTearDown(c.dispose);
+
+    Future<void> openSettings(AppController controller) async {
+      await tester.pumpWidget(
+        WordmarkApp(key: ObjectKey(controller), controller: controller),
+      );
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
+    }
+
+    await openSettings(c);
+    expect(find.text('Google 문서 스캐너'), findsOneWidget);
+    final restarted = AppController(store, settings: FakeSettings());
+    addTearDown(restarted.dispose);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('기본 촬영 방식'));
+      await tester.pumpAndSettle();
+      final saved = Completer<void>();
+      void onChange() {
+        if (!c.busy && !saved.isCompleted) saved.complete();
+      }
+
+      c.addListener(onChange);
+      await tester.tap(find.text('일반 카메라'));
+      await saved.future;
+      c.removeListener(onChange);
+      await restarted.initialize();
+    });
+    await openSettings(restarted);
+    expect(find.text('일반 카메라'), findsOneWidget);
+  });
+
   testWidgets('settings shows the build version and opens saved API settings', (
     tester,
   ) async {

@@ -1,0 +1,1 @@
+enum CaptureMethod { documentScanner, camera }

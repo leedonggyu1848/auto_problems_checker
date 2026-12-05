@@ -7,6 +7,7 @@ import '../app_controller.dart';
 import '../data/document_scanner.dart';
 import '../data/key_photo_picker.dart';
 import '../data/local_store.dart';
+import '../domain/capture_method.dart';
 import '../domain/document_crop.dart';
 import '../domain/editor_draft.dart';
 import '../domain/photo_editor_controller.dart';
@@ -33,9 +34,9 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
 
   final cropFailed = Expando<bool>();
   final scanned = Expando<bool>();
-  Future<void> pick(bool camera, {bool legacyCamera = false}) async {
+  Future<void> pick(bool camera) async {
     if (camera &&
-        !legacyCamera &&
+        editorApp.captureMethod == CaptureMethod.documentScanner &&
         (Platform.isAndroid || editorScanner != null)) {
       final remaining = photoLimit - pages.length;
       if (remaining <= 0) return;
@@ -45,7 +46,11 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
           pageLimit: remaining,
         );
       } on Exception {
-        // Unsupported devices and module failures use the existing camera flow.
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.')),
+        );
+        await WidgetsBinding.instance.endOfFrame;
       }
       if (!mounted) return;
       if (images != null) {
@@ -123,7 +128,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
             maxPhotos: photoLimit,
           ) &&
           mounted) {
-        await pick(true, legacyCamera: true);
+        await pick(true);
       }
     }
   }

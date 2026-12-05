@@ -9,6 +9,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/document_scanner.dart';
 import 'package:wordmark/data/key_photo_picker.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/capture_method.dart';
 import 'package:wordmark/domain/editor_draft.dart';
 import 'package:wordmark/domain/document_crop.dart';
 import 'package:wordmark/ui/capture_screen.dart';
@@ -19,11 +20,11 @@ import 'memory_draft_store.dart';
 class FakeScanner extends DocumentPhotoScanner {
   final List<Uint8List> images;
   final bool fail;
-  int? limit;
+  final limits = <int>[];
   FakeScanner(this.images, {this.fail = false});
   @override
   Future<List<Uint8List>> scan({required int pageLimit}) async {
-    limit = pageLimit;
+    limits.add(pageLimit);
     if (fail) throw const FileSystemException('module unavailable');
     return images;
   }
@@ -105,14 +106,17 @@ void main() {
         paperDetector = (_) async => (usedModel: true, corners: null);
         addTearDown(() => paperDetector = null);
         final kind = key ? DraftKind.key : DraftKind.submission;
-        c.updateDraft(
-          kind,
-          EditorDraft(
-            photos: [
-              DraftPhoto(original: photo, prepared: photo, scanned: true),
-            ],
-          ),
-        );
+        final existing = outcome == 'success' ? 1 : 0;
+        if (existing > 0) {
+          c.updateDraft(
+            kind,
+            EditorDraft(
+              photos: [
+                DraftPhoto(original: photo, prepared: photo, scanned: true),
+              ],
+            ),
+          );
+        }
         final scanner = FakeScanner(
           outcome == 'success' ? [photo, photo] : [],
           fail: outcome == 'failure',
@@ -139,19 +143,21 @@ void main() {
           ),
         );
         await tester.runAsync(() async {
-          await tester.tap(find.byIcon(Icons.camera_alt_outlined).first);
+          await tester.tap(find.text(existing == 0 ? '촬영' : '한 장 더 촬영'));
+          await tester.pump();
           await Future<void>.delayed(const Duration(milliseconds: 500));
         });
         await tester.pumpAndSettle();
-        expect(scanner.limit, key ? 19 : 9);
+        final max = key ? 20 : 10;
+        expect(scanner.limits, [max - existing]);
         expect(picker.calls, outcome == 'failure' ? 1 : 0);
         expect(
-          c.drafts[kind]!.photos.length,
+          c.drafts[kind]?.photos.length ?? 0,
           outcome == 'success'
               ? 3
               : outcome == 'failure'
-              ? 2
-              : 1,
+              ? 1
+              : 0,
         );
         if (outcome == 'success') {
           expect(
@@ -179,12 +185,80 @@ void main() {
           );
         }
         if (outcome == 'failure') {
+          expect(find.text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.'), findsOneWidget);
+          expect(find.text('사진 1장 추가됨'), findsOneWidget);
+          await tester.runAsync(() async {
+            await tester.tap(find.text('한 장 더 촬영').last);
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          });
+          await tester.pumpAndSettle();
+          expect(scanner.limits, [max, max - 1]);
+          expect(picker.calls, 2);
+          expect(c.captureMethod, CaptureMethod.documentScanner);
           expect(find.text('사진 2장 추가됨'), findsOneWidget);
           await tester.tap(find.text('촬영 완료'));
           await tester.pumpAndSettle();
         }
+        if (outcome == 'cancel') {
+          expect(find.byType(SnackBar), findsNothing);
+          expect(find.textContaining('장 추가됨'), findsNothing);
+        }
         await tester.pumpWidget(const SizedBox());
       });
     }
+    testWidgets(
+      '${key ? DraftKind.key : 'student'} uses the camera preference',
+      (tester) async {
+        tester.view.physicalSize = const Size(1300, 1800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final dir = Directory.systemTemp.createTempSync();
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final c = AppController(
+          LocalStore(dir),
+          draftStore: MemoryDraftStore(),
+        );
+        addTearDown(c.dispose);
+        await tester.runAsync(() => c.setCaptureMethod(CaptureMethod.camera));
+        final photo = Uint8List.fromList(
+          img.encodeJpg(img.Image(width: 20, height: 30)),
+        );
+        final scanner = FakeScanner([]);
+        final picker = FakePicker(photo);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: key
+                  ? KeyScreen(
+                      controller: c,
+                      onGrade: () {},
+                      scanner: scanner,
+                      photoPicker: picker,
+                    )
+                  : CaptureScreen(
+                      controller: c,
+                      onResult: () {},
+                      onSettings: () {},
+                      scanner: scanner,
+                      photoPicker: picker,
+                    ),
+            ),
+          ),
+        );
+        for (final label in ['촬영', '한 장 더 촬영']) {
+          await tester.runAsync(() async {
+            await tester.tap(find.text(label).last);
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          });
+          await tester.pumpAndSettle();
+        }
+        expect(scanner.limits, isEmpty);
+        expect(picker.calls, 2);
+        expect(find.text('사진 2장 추가됨'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+      },
+    );
   }
 }

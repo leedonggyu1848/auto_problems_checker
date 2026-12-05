@@ -181,7 +181,10 @@ class _AppShellState extends State<AppShell> {
             ),
             TrendScreen(controller: c, onResult: () => go(resultPage)),
             UsageScreen(controller: c),
-            SettingsScreen(onApiSettings: () => go(apiSettingsPage)),
+            SettingsScreen(
+              controller: c,
+              onApiSettings: () => go(apiSettingsPage),
+            ),
             ResultScreen(
               controller: c,
               onNext: toList,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../domain/models.dart';
+import 'format_date.dart';
 import 'widgets.dart';
 
 /// Color used for retake points in the trend chart and its legend.
@@ -109,7 +110,7 @@ class _TrendScreenState extends State<TrendScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(p.result.exam),
                     subtitle: Text(
-                      '${dayKey(p.date)} · 정답 ${p.result.correctCount}/${p.result.items.length}',
+                      '${formatDate(p.date)} · 정답 ${p.result.correctCount}/${p.result.items.length}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -318,7 +319,7 @@ class _TrendChartState extends State<TrendChart> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${d.month}월 ${d.day}일 · ${p.attempt}회차 · ${formatTrendScore(p.result.score)}',
+                    '${formatDate(d)} · ${p.attempt}회차 · ${formatTrendScore(p.result.score)}',
                   ),
                   Text(
                     '정답 ${p.result.correctCount}/${p.result.items.length} · 눌러서 결과 보기',
@@ -562,7 +563,7 @@ class _TrendChartPainter extends CustomPainter {
                 button: true,
                 textDirection: TextDirection.ltr,
                 label:
-                    '${p.result.exam}, ${d.month}월 ${d.day}일, ${p.attempt}회차, ${formatTrendScore(p.result.score)}, 결과 보기',
+                    '${p.result.exam}, ${formatDate(d)}, ${p.attempt}회차, ${formatTrendScore(p.result.score)}, 결과 보기',
                 onTap: () => onSelect(p.result),
               ),
             );

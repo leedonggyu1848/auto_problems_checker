@@ -13,6 +13,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/result_screen.dart' show ResultScreen;
 import 'package:wordmark/ui/widgets.dart' show Panel;
 
@@ -83,7 +84,7 @@ void main() {
     await tester.enterText(field, '2026. 12. 4.');
     await tester.tap(find.text('선택'));
     await tester.pumpAndSettle();
-    expect(find.text('12월 4일 결과'), findsOneWidget);
+    expect(find.text(formatDate(DateTime(2026, 12, 4))), findsOneWidget);
   });
 
   testWidgets('grading runs in history while other work remains available', (

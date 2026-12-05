@@ -611,21 +611,21 @@ void main() {
             exam: 'Day 1',
             student: '민수',
             attempt: 1,
-            savedAt: DateTime(2026, 12, 1),
+            savedAt: DateTime(DateTime.now().year, 12, 1),
           ),
           _submission(
             id: 'd1-a2',
             exam: 'Day 1',
             student: '민수',
             attempt: 2,
-            savedAt: DateTime(2026, 12, 2),
+            savedAt: DateTime(DateTime.now().year, 12, 2),
           ),
           _submission(
             id: 'd2-a1',
             exam: 'Day 2',
             student: '민수',
             attempt: 1,
-            savedAt: DateTime(2026, 12, 3),
+            savedAt: DateTime(DateTime.now().year, 12, 3),
           ),
         ];
         c.results = [
@@ -633,7 +633,7 @@ void main() {
             id: 'd1-a1',
             exam: 'Day 1',
             student: '민수',
-            date: DateTime(2026, 12, 1),
+            date: DateTime(DateTime.now().year, 12, 1),
             correct: 17,
             total: 20, // 85.0 -> 85점
           ),
@@ -641,7 +641,7 @@ void main() {
             id: 'd1-a2',
             exam: 'Day 1',
             student: '민수',
-            date: DateTime(2026, 12, 2),
+            date: DateTime(DateTime.now().year, 12, 2),
             correct: 19,
             total: 20, // 95.0 -> 95점 (retake)
           ),
@@ -649,7 +649,7 @@ void main() {
             id: 'd2-a1',
             exam: 'Day 2',
             student: '민수',
-            date: DateTime(2026, 12, 3),
+            date: DateTime(DateTime.now().year, 12, 3),
             correct: 2,
             total: 3, // 66.666... -> 67점
           ),

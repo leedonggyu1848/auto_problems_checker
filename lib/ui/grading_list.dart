@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../domain/grading_engine.dart';
 import '../domain/models.dart';
+import 'format_date.dart';
 import 'widgets.dart';
 import 'grading_progress.dart';
 import '../domain/grading_status.dart';
@@ -330,8 +331,7 @@ class _GradingListState extends State<GradingList> {
     final conditions = [
       if (filter != GradingListFilter.all) filter.label,
       if (hasSearch) '학생 이름 “${search.text.trim()}”',
-      if (pickedDate != null)
-        '${pickedDate.year}년 ${pickedDate.month}월 ${pickedDate.day}일',
+      if (pickedDate != null) formatDate(pickedDate),
     ];
     final registered = c.submissions.isNotEmpty;
     final message = !registered
@@ -370,9 +370,7 @@ class _GradingListState extends State<GradingList> {
     children: [
       OutlinedButton.icon(
         icon: const Icon(Icons.calendar_today),
-        label: Text(
-          date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
-        ),
+        label: Text(date == null ? '날짜 선택' : formatDate(date!)),
         onPressed: () async {
           final picked = await showDatePicker(
             context: context,
@@ -796,7 +794,7 @@ class _SubmissionTile extends StatelessWidget {
             ink,
             GradingListFilter.notRequested.label,
           );
-    final date = s.savedAt.toLocal().toString().substring(5, 16);
+    final date = formatDate(s.savedAt, includeTime: true);
     void openResult() {
       c.current = result;
       onResult();

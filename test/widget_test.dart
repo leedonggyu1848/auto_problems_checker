@@ -13,6 +13,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/widgets.dart' show Panel;
 
 import 'data_test.dart' show Adapter;
 
@@ -124,7 +125,7 @@ void main() {
   });
 
   testWidgets(
-    'mobile result shows wrong numbers, uncertain counts wrong and correction can undo',
+    'mobile result summaries agree and explain how pending review affects the score',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-widget');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -155,6 +156,18 @@ void main() {
               automaticCorrect: false,
               uncertainty: '판독 불확실',
             ),
+            const GradeItem(
+              index: 8,
+              expected: 'cat',
+              read: 'dog',
+              automaticCorrect: false,
+            ),
+            const GradeItem(
+              index: 9,
+              expected: 'red',
+              read: 'blue',
+              automaticCorrect: false,
+            ),
           ],
         ),
       );
@@ -167,7 +180,20 @@ void main() {
       expect(find.text('1번'), findsNothing);
       expect(find.text('확인 필요 1'), findsOneWidget);
       expect(find.text('판독 불확실'), findsOneWidget);
-      expect(find.text('50'), findsOneWidget);
+      const summary = '정답 1개 · 오답 2개 · 확인 필요 1개 / 전체 4문항';
+      expect(find.text(summary), findsOneWidget);
+      Finder inCard(String label, String value) => find.descendant(
+        of: find.ancestor(of: find.text(label), matching: find.byType(Panel)),
+        matching: find.text(value),
+      );
+      const scoreLabel = '현재 점수 / 100점';
+      const scoreNote = '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.';
+      expect(inCard('O 정답', '1'), findsOneWidget);
+      expect(inCard('X 오답', '2'), findsOneWidget);
+      expect(inCard('확인 필요', '1'), findsOneWidget);
+      expect(inCard(scoreLabel, '25'), findsOneWidget);
+      expect(inCard(scoreLabel, scoreNote), findsOneWidget);
+      await tester.ensureVisible(find.text('7번'));
       await tester.tap(find.text('7번'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('선택 문항을 정답으로'));
@@ -176,15 +202,19 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
-      expect(c.current!.score, 100);
+      expect(find.text('정답 2개 · 오답 2개 · 확인 필요 0개 / 전체 4문항'), findsOneWidget);
+      expect(inCard('확인 필요', '0'), findsOneWidget);
+      expect(find.text(scoreNote), findsNothing);
+      expect(c.current!.score, 50);
       await tester.ensureVisible(find.text('수정 취소'));
       await tester.tap(find.text('수정 취소'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(c.current!.score, 50);
+      expect(find.text(summary), findsOneWidget);
+      expect(inCard(scoreLabel, scoreNote), findsOneWidget);
+      expect(c.current!.score, 25);
       expect(tester.takeException(), isNull);
     },
   );

@@ -331,12 +331,17 @@ class _ResultScreenState extends State<ResultScreen> {
         wrong = r.items.where((i) => !i.correct).toList(),
         incorrect = wrong.where((i) => i.uncertainty == null).toList(),
         uncertain = wrong.where((i) => i.uncertainty != null).toList();
+    final counts = (
+      correct: right.length,
+      incorrect: incorrect.length,
+      uncertain: uncertain.length,
+    );
     final saved = c.results.any((x) => x.id == r.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _resultHeading(r, c, saved),
-        _scoreSummary(r, incorrect, uncertain),
+        _scoreSummary(r, counts),
         _questionGroups(wrong, incorrect, context, uncertain, right, r),
         Panel(
           child: Wrap(
@@ -364,7 +369,8 @@ class _ResultScreenState extends State<ResultScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              '정답 ${r.correctCount}개 · 오답 ${wrong.length}개 / 전체 ${r.items.length}문항',
+              '정답 ${counts.correct}개 · 오답 ${counts.incorrect}개 · '
+              '확인 필요 ${counts.uncertain}개 / 전체 ${r.items.length}문항',
             ),
             if (saved)
               OutlinedButton.icon(
@@ -433,38 +439,44 @@ class _ResultScreenState extends State<ResultScreen> {
   );
   Widget _scoreSummary(
     GradeResult r,
-    List<GradeItem> incorrect,
-    List<GradeItem> uncertain,
+    ({int correct, int incorrect, int uncertain}) counts,
   ) => LayoutBuilder(
     builder: (_, size) {
-      final values = [
-        ('현재 점수 / 100점', r.score.toStringAsFixed(0)),
-        ('O 정답', '${r.correctCount}'),
-        ('X 오답', '${incorrect.length}'),
-        ('확인 필요', '${uncertain.length}'),
+      final values = <(String, String, String?)>[
+        (
+          '현재 점수 / 100점',
+          r.score.toStringAsFixed(0),
+          counts.uncertain > 0
+              ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
+              : null,
+        ),
+        ('O 정답', '${counts.correct}', null),
+        ('X 오답', '${counts.incorrect}', null),
+        ('확인 필요', '${counts.uncertain}', null),
       ];
       return Wrap(
         spacing: 12,
         runSpacing: 12,
-        children: values
-            .map(
-              (v) => SizedBox(
-                width:
-                    (size.maxWidth - (size.maxWidth < 650 ? 12 : 36)) /
-                    (size.maxWidth < 650 ? 2 : 4),
-                child: Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(v.$1, style: const TextStyle(fontSize: 12)),
-                      const SizedBox(height: 14),
-                      Text(v.$2, style: const TextStyle(fontSize: 32)),
-                    ],
-                  ),
+        children: [
+          for (final (label, number, note) in values)
+            SizedBox(
+              width:
+                  (size.maxWidth - (size.maxWidth < 650 ? 12 : 36)) /
+                  (size.maxWidth < 650 ? 2 : 4),
+              child: Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 14),
+                    Text(number, style: const TextStyle(fontSize: 32)),
+                    if (note != null)
+                      Text(note, style: const TextStyle(fontSize: 12)),
+                  ],
                 ),
               ),
-            )
-            .toList(),
+            ),
+        ],
       );
     },
   );

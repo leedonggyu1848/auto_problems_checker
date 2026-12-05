@@ -407,7 +407,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _resultHeading(r, c),
+        _resultHeading(r, c, saved: saved),
         _scoreSummary(r, counts),
         _questionGroups(
           wrong,
@@ -418,25 +418,9 @@ class _ResultScreenState extends State<ResultScreen> {
           r,
           check: saved ? _checkActions(r, next.firstOrNull) : null,
         ),
-        Wrap(
-          spacing: 18,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '정답 ${counts.correct}개 · 오답 ${counts.incorrect}개 · '
-              '확인 필요 ${counts.uncertain}개 / 전체 ${r.items.length}문항',
-            ),
-            if (r.items.isEmpty && r.imagePaths.isNotEmpty)
-              _originalButton(context, r.imagePaths),
-            if (saved)
-              OutlinedButton.icon(
-                onPressed: () => deleteCurrent(r),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('결과 삭제'),
-              ),
-          ],
-        ),
+        // Without questions there is no tile to open the photos from.
+        if (r.items.isEmpty && r.imagePaths.isNotEmpty)
+          _originalButton(context, r.imagePaths),
         const SizedBox(height: 16),
         nextList(context, next),
       ],
@@ -595,11 +579,36 @@ class _ResultScreenState extends State<ResultScreen> {
       );
     },
   );
-  Widget _resultHeading(GradeResult r, AppController c) => PageHeading(
+
+  /// The title with the way back and, for a saved result, a menu holding
+  /// 결과 삭제, kept away from the questions being reviewed.
+  Widget _resultHeading(
+    GradeResult r,
+    AppController c, {
+    required bool saved,
+  }) => PageHeading(
     [r.exam, r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
-    action: OutlinedButton(
-      onPressed: widget.onNext,
-      child: const Text('채점 목록'),
+    action: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
+        if (saved)
+          PopupMenuButton<String>(
+            tooltip: '더 보기',
+            onSelected: (v) {
+              if (v == 'delete') deleteCurrent(r);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'delete',
+                child: ListTile(
+                  leading: Icon(Icons.delete_outline),
+                  title: Text('결과 삭제'),
+                ),
+              ),
+            ],
+          ),
+      ],
     ),
   );
 

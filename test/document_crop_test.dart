@@ -44,6 +44,26 @@ img.Image photo(List<(int, int)> sheet, {int w = 1200, int h = 900}) {
   return image;
 }
 
+Future<void> waitForCropControl(
+  WidgetTester tester,
+  String label, {
+  bool visible = true,
+}) async {
+  final control = find.text(label);
+  final elapsed = Stopwatch()..start();
+  while (control.evaluate().isNotEmpty != visible) {
+    if (elapsed.elapsed >= const Duration(seconds: 30)) {
+      fail(
+        'Timed out waiting for "$label" to ${visible ? "appear" : "disappear"}.',
+      );
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+}
+
 void main() {
   test('finds the corners of a tilted sheet', () {
     const sheet = [(260, 110), (930, 160), (880, 820), (190, 760)];
@@ -298,12 +318,7 @@ void main() {
     expect(find.text('자동 자르기'), findsNothing);
     expect(find.text('직접 자르기'), findsOneWidget);
     await tester.tap(find.text('전체 자동 자르기'));
-    for (var i = 0; i < 200 && find.text('원래대로').evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
+    await waitForCropControl(tester, '원래대로');
     expect(find.text('원래대로'), findsOneWidget);
     expect(find.text('전체 자동 자르기'), findsNothing);
     expect(c.error, isNull);
@@ -312,10 +327,8 @@ void main() {
     final cropped = img.decodeImage(shown.bytes)!;
     expect(cropped.width, closeTo(693, 20));
     expect(cropped.height, closeTo(662, 20));
-    await tester.runAsync(() async {
-      await tester.tap(find.text('원래대로'));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
+    await tester.tap(find.text('원래대로'));
+    await waitForCropControl(tester, '원래대로', visible: false);
     await tester.pumpAndSettle();
     final restored =
         tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
@@ -380,16 +393,7 @@ void main() {
       );
       expect(find.text('자동 자르기'), findsNothing);
       await tester.tap(find.text('전체 자동 자르기'));
-      for (
-        var i = 0;
-        i < 300 && find.text('자동 자르기 실패').evaluate().isEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
+      await waitForCropControl(tester, '자동 자르기 실패');
       await tester.pumpAndSettle();
       expect(find.text('1장 완료 · 1장 자동 인식 실패'), findsOneWidget);
       expect(find.text('2페이지 확인'), findsOneWidget);
@@ -465,12 +469,7 @@ void main() {
       expect(find.text('전체 원래대로'), findsNothing);
 
       await tester.tap(find.text('전체 자동 자르기'));
-      for (var i = 0; i < 300 && find.text('전체 원래대로').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
+      await waitForCropControl(tester, '전체 원래대로');
       await tester.pumpAndSettle();
 
       expect(find.text('2장 완료 · 1장 자동 인식 실패'), findsOneWidget);
@@ -493,10 +492,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Undo all restores all cropped pages before saving.
-      await tester.runAsync(() async {
-        await tester.tap(find.text('전체 원래대로'));
-        await Future<void>.delayed(const Duration(seconds: 1));
-      });
+      await tester.tap(find.text('전체 원래대로'));
+      await waitForCropControl(tester, '전체 원래대로', visible: false);
       await tester.pumpAndSettle();
       expect(find.text('전체 원래대로'), findsNothing);
       final restoredA =

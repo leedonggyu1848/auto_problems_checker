@@ -177,6 +177,12 @@ void main() {
       'd3-a1',
     ]);
     expect(c.firstAttemptTrend(''), isEmpty);
+    expect(c.scoreTrend('민 수').map((p) => (p.result.id, p.attempt)), [
+      ('d1-a1', 1),
+      ('d1-a2', 2),
+      ('d2-a1', 1),
+      ('d3-a1', 1),
+    ]);
   });
 
   test(
@@ -196,6 +202,7 @@ void main() {
           correct: 7,
         ),
         date: DateTime(2026, 12, 1),
+        attempt: 1,
       );
       final single = TrendChartGeometry([singlePoint], size);
       expect(single.hitTest(single.pointOf(0)), 0);
@@ -212,6 +219,7 @@ void main() {
             correct: 10,
           ),
           date: DateTime(2026, 12, 2),
+          attempt: 1,
         ),
         (
           result: _result(
@@ -222,6 +230,7 @@ void main() {
             correct: 0,
           ),
           date: DateTime(2026, 12, 3),
+          attempt: 1,
         ),
       ], size);
       expect(triple.hitTest(triple.pointOf(0)), 0);
@@ -232,61 +241,86 @@ void main() {
     },
   );
 
+  testWidgets('retake-only chart plots every retake and opens its result', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = makeController();
+    c.submissions = [
+      // Attempt 1 is ungraded.
+      _submission(
+        id: 'u1',
+        exam: 'Day 1',
+        student: '민수',
+        attempt: 1,
+        savedAt: DateTime(2026, 12, 1),
+      ),
+      _submission(
+        id: 'g2',
+        exam: 'Day 1',
+        student: '민수',
+        attempt: 2,
+        savedAt: DateTime(2026, 12, 2),
+      ),
+      _submission(
+        id: 'g3',
+        exam: 'Day 1',
+        student: '민수',
+        attempt: 3,
+        savedAt: DateTime(2026, 12, 3),
+      ),
+    ];
+    c.results = [
+      _result(
+        id: 'g2',
+        exam: 'Day 1',
+        student: '민수',
+        date: DateTime(2026, 12, 2),
+        correct: 9,
+      ),
+      _result(
+        id: 'g3',
+        exam: 'Day 1',
+        student: '민수',
+        date: DateTime(2026, 12, 3),
+        correct: 9,
+      ),
+    ];
+
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('성적 추이').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('학생을 선택하면 성적 추이를 볼 수 있습니다.'), findsOneWidget);
+    expect(find.byType(TrendChart), findsNothing);
+
+    await tester.tap(find.byTooltip('학생 선택'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('민수').last);
+    await tester.pumpAndSettle();
+
+    final chartFinder = find.byType(TrendChart);
+    final chart = tester.widget<TrendChart>(chartFinder);
+    expect(chart.points.map((p) => p.attempt), [2, 3]);
+    expect(find.text('1회차 시험 목록'), findsNothing);
+    expect(chartFinder, paintsExactlyCountTimes(#drawPath, 0));
+    expect(chartFinder, paintsExactlyCountTimes(#drawCircle, 4));
+
+    final rect = tester.getRect(chartFinder);
+    final g = TrendChartGeometry(chart.points, rect.size);
+    await tester.tapAt(rect.topLeft + g.pointOf(1));
+    await tester.pumpAndSettle();
+
+    expect(c.current?.id, 'g3');
+    expect(find.text('Day 1 · 민수 · 3회차'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'empty state shows prompts for no selection and 0 attempt-1 results',
-    (tester) async {
-      tester.view.physicalSize = const Size(1300, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final c = makeController();
-      c.submissions = [
-        // Attempt 1 is ungraded; only attempt 2 is graded.
-        _submission(
-          id: 'u1',
-          exam: 'Day 1',
-          student: '민수',
-          attempt: 1,
-          savedAt: DateTime(2026, 12, 1),
-        ),
-        _submission(
-          id: 'g2',
-          exam: 'Day 1',
-          student: '민수',
-          attempt: 2,
-          savedAt: DateTime(2026, 12, 2),
-        ),
-      ];
-      c.results = [
-        _result(
-          id: 'g2',
-          exam: 'Day 1',
-          student: '민수',
-          date: DateTime(2026, 12, 2),
-          correct: 9,
-        ),
-      ];
-
-      await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('성적 추이').last);
-      await tester.pumpAndSettle();
-
-      expect(find.text('학생을 선택하면 1회차 성적 추이를 볼 수 있습니다.'), findsOneWidget);
-      expect(find.byType(TrendChart), findsNothing);
-
-      await tester.tap(find.byTooltip('학생 선택'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('민수').last);
-      await tester.pumpAndSettle();
-
-      expect(find.text('1회차 채점 결과가 없습니다.'), findsOneWidget);
-      expect(find.byType(TrendChart), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'single-point state renders cleanly and tapping opens the result',
+    'one first attempt stays unconnected and opens its result',
     (tester) async {
       tester.view.physicalSize = const Size(1300, 1400);
       tester.view.devicePixelRatio = 1;
@@ -343,7 +377,8 @@ void main() {
       final chartFinder = find.byType(TrendChart);
       expect(chartFinder, findsOneWidget);
       final chart = tester.widget<TrendChart>(chartFinder);
-      expect(chart.points.map((p) => p.result.id), ['only-1']);
+      expect(chart.points.map((p) => p.result.id), ['only-1', 'only-2']);
+      expect(chartFinder, paintsExactlyCountTimes(#drawPath, 0));
       expect(find.text('1회'), findsOneWidget);
 
       final rect = tester.getRect(chartFinder);
@@ -358,7 +393,7 @@ void main() {
   );
 
   testWidgets(
-    'chart plots attempt 1 in date order, tap opens result, and back keeps student',
+    'line skips the intervening retake, dot opens result, and back keeps student',
     (tester) async {
       tester.view.physicalSize = const Size(1300, 1600);
       tester.view.devicePixelRatio = 1;
@@ -454,18 +489,34 @@ void main() {
       final chart = tester.widget<TrendChart>(chartFinder);
       expect(
         chart.points.map((p) => (p.result.id, p.result.exam, p.result.score)),
-        [('d1', 'Day 1', 50.0), ('d2', 'Day 2', 80.0), ('d3', 'Day 3', 90.0)],
+        [
+          ('d1', 'Day 1', 50.0),
+          ('d1-retake', 'Day 1', 100.0),
+          ('d2', 'Day 2', 80.0),
+          ('d3', 'Day 3', 90.0),
+        ],
       );
       expect(find.text('3회'), findsOneWidget);
 
-      // Tap the second point (Day 2) directly on the chart.
       final rect = tester.getRect(chartFinder);
       final g = TrendChartGeometry(chart.points, rect.size);
+      final retakeX = g.centerOf(1);
+      // The straight first-attempt segment crosses the retake column at 65%.
+      expect(
+        chartFinder,
+        paints
+          ..path(
+            includes: [Offset(retakeX, g.yOf(64))],
+            excludes: [Offset(retakeX, g.yOf(66))],
+            style: PaintingStyle.fill,
+          )
+          ..path(style: PaintingStyle.stroke),
+      );
       await tester.tapAt(rect.topLeft + g.pointOf(1));
       await tester.pumpAndSettle();
 
-      expect(c.current?.id, 'd2');
-      expect(find.text('Day 2 · 민수 · 1회차'), findsOneWidget);
+      expect(c.current?.id, 'd1-retake');
+      expect(find.text('Day 1 · 민수 · 2회차'), findsOneWidget);
       expect(
         tester
             .widget<NavigationRail>(find.byType(NavigationRail))

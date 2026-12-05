@@ -19,8 +19,8 @@ import 'domain/state_migration.dart';
 
 export 'domain/state_migration.dart' show withOrphanResults;
 
-/// One exam point on a student's first-attempt score trend.
-typedef TrendPoint = ({GradeResult result, DateTime date});
+/// One graded attempt on a student's score trend.
+typedef TrendPoint = ({GradeResult result, DateTime date, int attempt});
 
 class AppController extends ChangeNotifier {
   final LocalStore store;
@@ -535,31 +535,46 @@ class AppController extends ChangeNotifier {
   DateTime resultDate(GradeResult r) =>
       submissions.where((s) => s.id == r.id).firstOrNull?.savedAt ?? r.date;
 
-  /// One first-attempt result per exam for [student], ordered oldest first
-  /// by [resultDate]. Results without a submission or from later attempts
-  /// are excluded.
-  List<TrendPoint> firstAttemptTrend(String student) {
+  /// One first-attempt result per exam for [student].
+  List<TrendPoint> firstAttemptTrend(String student) =>
+      scoreTrend(student).where((point) => point.attempt == 1).toList();
+
+  /// Graded attempts ordered by submission time, with one first attempt per
+  /// exam and every retake. Results without a submission are excluded.
+  List<TrendPoint> scoreTrend(String student) {
     String norm(String s) => s.replaceAll(RegExp(r'\s+'), '').toLowerCase();
     final target = norm(student);
     if (target.isEmpty) return const [];
-    final candidates =
-        <TrendPoint>[
-          for (final r in results)
-            if (norm(r.student) == target && attemptOf(r) == 1)
-              (result: r, date: resultDate(r)),
-        ]..sort((a, b) {
-          final byDate = a.date.compareTo(b.date);
-          if (byDate != 0) return byDate;
-          final byGraded = a.result.date.compareTo(b.result.date);
-          if (byGraded != 0) return byGraded;
-          final byExam = a.result.exam.compareTo(b.result.exam);
-          if (byExam != 0) return byExam;
-          return a.result.id.compareTo(b.result.id);
-        });
+    final submissionsById = <String, Submission>{};
+    for (final submission in submissions) {
+      submissionsById.putIfAbsent(submission.id, () => submission);
+    }
+    final candidates = <TrendPoint>[];
+    for (final result in results) {
+      final submission = submissionsById[result.id];
+      if (submission != null &&
+          submission.attempt >= 1 &&
+          norm(result.student) == target) {
+        candidates.add((
+          result: result,
+          date: submission.savedAt,
+          attempt: submission.attempt,
+        ));
+      }
+    }
+    candidates.sort((a, b) {
+      final byDate = a.date.compareTo(b.date);
+      if (byDate != 0) return byDate;
+      final byGraded = a.result.date.compareTo(b.result.date);
+      if (byGraded != 0) return byGraded;
+      final byExam = a.result.exam.compareTo(b.result.exam);
+      if (byExam != 0) return byExam;
+      return a.result.id.compareTo(b.result.id);
+    });
     final seenExams = <String>{};
     return [
       for (final point in candidates)
-        if (seenExams.add(point.result.exam.trim())) point,
+        if (point.attempt > 1 || seenExams.add(point.result.exam.trim())) point,
     ];
   }
 

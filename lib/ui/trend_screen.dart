@@ -9,9 +9,10 @@ import 'widgets.dart';
 
 const _muted = Color(0xff6b7570),
     _grid = Color(0xffe6e9e4),
-    _axis = Color(0xffb7bfb9);
+    _axis = Color(0xffb7bfb9),
+    _retake = Color(0xff315e87);
 
-/// Shows one student's first-attempt score trend across exams in date order.
+/// Shows one student's score trend across exams in date order.
 class TrendScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onResult;
@@ -57,7 +58,8 @@ class _TrendScreenState extends State<TrendScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final picked = student.text.trim();
-    final points = c.firstAttemptTrend(picked);
+    final scores = c.scoreTrend(picked);
+    final points = scores.where((point) => point.attempt == 1).toList();
     final average = points.isEmpty
         ? 0.0
         : points.fold<double>(0, (sum, p) => sum + p.result.score) /
@@ -83,7 +85,7 @@ class _TrendScreenState extends State<TrendScreen> {
           ),
         ),
         if (points.isNotEmpty) _trendSummary(points, average, best),
-        _studentTrend(context, picked, c, points),
+        _studentTrend(context, picked, c, scores),
         if (points.isNotEmpty)
           Panel(
             child: Column(
@@ -123,7 +125,7 @@ class _TrendScreenState extends State<TrendScreen> {
   }
 
   Widget _trendSummary(
-    List<({DateTime date, GradeResult result})> points,
+    List<TrendPoint> points,
     double average,
     double best,
   ) => LayoutBuilder(
@@ -172,12 +174,12 @@ class _TrendScreenState extends State<TrendScreen> {
     BuildContext context,
     String picked,
     AppController c,
-    List<({DateTime date, GradeResult result})> points,
+    List<TrendPoint> points,
   ) => Panel(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('1회차 성적 추이', style: Theme.of(context).textTheme.titleMedium),
+        Text('응시 성적 추이', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         if (picked.isEmpty)
           Padding(
@@ -186,18 +188,18 @@ class _TrendScreenState extends State<TrendScreen> {
               child: Text(
                 c.studentNames.isEmpty
                     ? '채점된 학생 기록이 없습니다.'
-                    : '학생을 선택하면 1회차 성적 추이를 볼 수 있습니다.',
+                    : '학생을 선택하면 성적 추이를 볼 수 있습니다.',
               ),
             ),
           )
         else if (points.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: Text('1회차 채점 결과가 없습니다.')),
+            child: Center(child: Text('채점 결과가 없습니다.')),
           )
         else ...[
           const Text(
-            '점을 누르면 해당 채점 결과를 봅니다.',
+            '1회차는 선으로 연결되며, 재응시는 파란 점으로 표시됩니다. 점을 누르면 채점 결과를 봅니다.',
             style: TextStyle(fontSize: 12, color: _muted),
           ),
           const SizedBox(height: 12),
@@ -211,8 +213,7 @@ class _TrendScreenState extends State<TrendScreen> {
   );
 }
 
-/// Line chart of a student's first-attempt scores over time; hovering previews
-/// an exam and tapping a point opens its grading result.
+/// Connects first attempts and plots retakes as individual points.
 class TrendChart extends StatefulWidget {
   final List<TrendPoint> points;
   final ValueChanged<GradeResult> onSelect;
@@ -313,7 +314,7 @@ class _TrendChartState extends State<TrendChart> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${d.month}월 ${d.day}일 · ${p.result.score.toStringAsFixed(0)}%',
+                    '${d.month}월 ${d.day}일 · ${p.attempt}회차 · ${p.result.score.toStringAsFixed(0)}%',
                   ),
                   Text(
                     '정답 ${p.result.correctCount}/${p.result.items.length} · 눌러서 결과 보기',
@@ -420,11 +421,15 @@ class _TrendChartPainter extends CustomPainter {
 
     if (g.points.isEmpty) return;
 
-    if (g.points.length >= 2) {
+    final firstAttemptPoints = [
+      for (var i = 0; i < g.points.length; i++)
+        if (g.points[i].attempt == 1) g.pointOf(i),
+    ];
+    if (firstAttemptPoints.length >= 2) {
       final line = Path();
       final fill = Path();
-      for (var i = 0; i < g.points.length; i++) {
-        final pt = g.pointOf(i);
+      for (var i = 0; i < firstAttemptPoints.length; i++) {
+        final pt = firstAttemptPoints[i];
         if (i == 0) {
           line.moveTo(pt.dx, pt.dy);
           fill.moveTo(pt.dx, base);
@@ -435,7 +440,7 @@ class _TrendChartPainter extends CustomPainter {
         }
       }
       fill
-        ..lineTo(g.pointOf(g.points.length - 1).dx, base)
+        ..lineTo(firstAttemptPoints.last.dx, base)
         ..close();
       canvas.drawPath(
         fill,
@@ -463,11 +468,12 @@ class _TrendChartPainter extends CustomPainter {
       final pt = g.pointOf(i);
       final isActive = active == i;
       final dim = active != null && !isActive;
+      final color = p.attempt == 1 ? green : _retake;
       canvas.drawCircle(pt, isActive ? 8 : 6.5, Paint()..color = Colors.white);
       canvas.drawCircle(
         pt,
         isActive ? 6 : 4.5,
-        Paint()..color = green.withValues(alpha: dim ? 0.45 : 1),
+        Paint()..color = color.withValues(alpha: dim ? 0.45 : 1),
       );
       if (isActive || g.slot >= 36) {
         _text(
@@ -551,7 +557,7 @@ class _TrendChartPainter extends CustomPainter {
                 button: true,
                 textDirection: TextDirection.ltr,
                 label:
-                    '${p.result.exam}, ${d.month}월 ${d.day}일, ${p.result.score.toStringAsFixed(0)}%, 결과 보기',
+                    '${p.result.exam}, ${d.month}월 ${d.day}일, ${p.attempt}회차, ${p.result.score.toStringAsFixed(0)}%, 결과 보기',
                 onTap: () => onSelect(p.result),
               ),
             );

@@ -48,6 +48,43 @@ const wrongItems = [
 ];
 
 void main() {
+  testWidgets('grading date picker uses Korean calendar and input order', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = AppController(MemoryStore(Directory.systemTemp))
+      ..gradingView = true;
+    await tester.pumpWidget(WordmarkApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    final dateButton = find.text('날짜 선택');
+    await tester.ensureVisible(dateButton);
+    await tester.tap(dateButton);
+    await tester.pumpAndSettle();
+    final labels = MaterialLocalizations.of(
+      tester.element(find.byType(DatePickerDialog)),
+    );
+    expect(labels.copyButtonLabel, '복사');
+    expect(labels.pasteButtonLabel, '붙여넣기');
+    expect(find.text(labels.formatMonthYear(DateTime.now())), findsOneWidget);
+    expect(find.text('월'), findsOneWidget);
+    await tester.tap(find.byTooltip(labels.inputDateModeButtonLabel));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(DatePickerDialog),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(field).decoration?.hintText, '연도. 월. 일.');
+    await tester.enterText(field, '2026. 12. 4.');
+    await tester.tap(find.text('선택'));
+    await tester.pumpAndSettle();
+    expect(find.text('12월 4일 결과'), findsOneWidget);
+  });
+
   testWidgets('grading runs in history while other work remains available', (
     tester,
   ) async {

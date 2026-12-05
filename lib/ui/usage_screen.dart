@@ -116,7 +116,7 @@ class _UsageScreenState extends State<UsageScreen> {
             ],
           ),
         ),
-        Panel(child: _UsageTable(range.reversed.toList())),
+        Panel(child: UsageTable(range.reversed.toList())),
       ],
     );
   }
@@ -401,14 +401,15 @@ class _ChartPainter extends CustomPainter {
 
 /// The chart's numbers as a table, newest day first; days without requests
 /// are left out.
-class _UsageTable extends StatelessWidget {
+class UsageTable extends StatelessWidget {
   final List<UsageDay> days;
-  const _UsageTable(this.days);
+  const UsageTable(this.days, {super.key});
   @override
   Widget build(BuildContext context) {
     final used = days.where((d) => d.usage.requests > 0).toList();
     const head = TextStyle(fontSize: 12, color: _muted);
-    Widget cell(String s, {TextStyle? style, bool end = true}) => Expanded(
+    Widget cell(String s, {TextStyle? style, bool end = true}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Text(
         s,
         textAlign: end ? TextAlign.end : TextAlign.start,
@@ -425,31 +426,37 @@ class _UsageTable extends StatelessWidget {
             padding: EdgeInsets.symmetric(vertical: 16),
             child: Text('사용 기록 없음'),
           )
-        else ...[
-          Row(
+        else
+          Table(
+            columnWidths: const {0: IntrinsicColumnWidth()},
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
             children: [
-              cell('날짜', style: head, end: false),
-              cell('요청', style: head),
-              cell('입력', style: head),
-              cell('출력', style: head),
-              cell('합계', style: head),
-            ],
-          ),
-          const Divider(),
-          for (final d in used)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+              TableRow(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: Theme.of(context).dividerColor),
+                  ),
+                ),
                 children: [
-                  cell(formatDate(d.day), end: false),
-                  cell('${d.usage.requests}'),
-                  cell(groupDigits(d.usage.input)),
-                  cell(groupDigits(d.usage.output)),
-                  cell(groupDigits(d.usage.total)),
+                  cell('날짜', style: head, end: false),
+                  cell('요청', style: head),
+                  cell('입력', style: head),
+                  cell('출력', style: head),
+                  cell('합계', style: head),
                 ],
               ),
-            ),
-        ],
+              for (final d in used)
+                TableRow(
+                  children: [
+                    cell(formatDate(d.day), end: false),
+                    cell('${d.usage.requests}'),
+                    cell(groupDigits(d.usage.input)),
+                    cell(groupDigits(d.usage.output)),
+                    cell(groupDigits(d.usage.total)),
+                  ],
+                ),
+            ],
+          ),
       ],
     );
   }

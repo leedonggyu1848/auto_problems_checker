@@ -6,7 +6,6 @@ import 'memory_draft_store.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wordmark/ui/format_date.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
@@ -14,6 +13,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/result_screen.dart' show ResultScreen;
 import 'package:wordmark/ui/widgets.dart' show Panel;
 

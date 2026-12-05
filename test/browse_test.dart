@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wordmark/ui/format_date.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/domain/editor_draft.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/grading_list.dart';
 import 'package:wordmark/ui/capture_screen.dart';
 

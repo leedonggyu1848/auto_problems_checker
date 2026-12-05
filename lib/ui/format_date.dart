@@ -1,3 +1,5 @@
+/// Formats a local Korean date, including the year for past or future years.
+/// Set [includeTime] to append hours and minutes to dates in the current year.
 String formatDate(DateTime date, {bool includeTime = false}) {
   final local = date.toLocal();
   final day = '${local.month}월 ${local.day}일';

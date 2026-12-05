@@ -3,13 +3,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wordmark/ui/format_date.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/usage_screen.dart';
 import 'package:wordmark/ui/widgets.dart';
 
@@ -151,6 +152,43 @@ void main() {
     expect(compact(1200), '1.2K');
     expect(compact(34000), '34K');
     expect(compact(1500000), '1.5M');
+  });
+
+  testWidgets('usage table keeps both date formats on one line at 360dp', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final year = DateTime.now().year;
+    final days = [
+      for (final y in [year, year - 1])
+        (day: DateTime(y, 12, 16), usage: const DailyUsage(requests: 1)),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Panel(child: UsageTable(days)),
+          ),
+        ),
+      ),
+    );
+    for (final d in days) {
+      final label = formatDate(d.day);
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: label.length),
+      );
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+      expect(
+        boxes.last.right,
+        lessThanOrEqualTo(paragraph.size.width.ceilToDouble()),
+      );
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('usage tab shows totals, a table and a tooltip per day', (

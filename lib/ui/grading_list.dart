@@ -283,19 +283,6 @@ class _GradingListState extends State<GradingList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GradingProgressView(controller: c),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: StudentNameField(
-            controller: search,
-            names: c.studentNames,
-            label: '학생 이름 검색',
-            clearable: true,
-            onChanged: (value) => setState(() => c.gradingListSearch = value),
-          ),
-        ),
-        _examGroups(context, exams, c),
-        const SizedBox(height: 16),
         if (c.config == null)
           Panel(
             child: Row(
@@ -308,16 +295,22 @@ class _GradingListState extends State<GradingList> {
               ],
             ),
           ),
+        GradingProgressView(controller: c),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: _listActions(
-            counts,
-            ready,
-            c,
-            gradable,
-            deletable,
-            exportable,
+          child: StudentNameField(
+            controller: search,
+            names: c.studentNames,
+            label: '학생 이름 검색',
+            clearable: true,
+            onChanged: (value) => setState(() => c.gradingListSearch = value),
           ),
+        ),
+        _filters(counts, c),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: _listActions(exams, ready, c, gradable, deletable, exportable),
         ),
         if (shown.isEmpty)
           _emptyResults(hasSearch: query.isNotEmpty)
@@ -380,18 +373,38 @@ class _GradingListState extends State<GradingList> {
     );
   }
 
-  Widget _listActions(
-    Map<GradingListFilter, int> counts,
-    List<Submission> ready,
-    AppController c,
-    int gradable,
-    int deletable,
-    List<GradeResult> exportable,
-  ) => Wrap(
+  Widget _filters(Map<GradingListFilter, int> counts, AppController c) => Wrap(
     spacing: 8,
     runSpacing: 8,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
+      OutlinedButton.icon(
+        icon: const Icon(Icons.calendar_today),
+        label: Text(
+          date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
+        ),
+        onPressed: () async {
+          final picked = await showDatePicker(
+            context: context,
+            helpText: '날짜 선택',
+            cancelText: '취소',
+            confirmText: '선택',
+            fieldLabelText: '날짜',
+            fieldHintText: '월/일/연도',
+            errorFormatText: '날짜 형식을 확인하세요.',
+            errorInvalidText: '선택할 수 없는 날짜입니다.',
+            initialDate: date ?? DateTime.now(),
+            firstDate: DateTime(1900),
+            lastDate: DateTime(2100, 12, 31),
+          );
+          if (picked != null && mounted) setState(() => date = picked);
+        },
+      ),
+      if (date != null)
+        TextButton(
+          onPressed: () => setState(() => date = null),
+          child: const Text('전체 날짜'),
+        ),
       for (final f in _primaryFilters)
         ChoiceChip(
           label: Text('${f.label} ${counts[f]}'),
@@ -418,6 +431,42 @@ class _GradingListState extends State<GradingList> {
             onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
           );
         },
+      ),
+    ],
+  );
+
+  Widget _listActions(
+    Map<String, List<Submission>> exams,
+    List<Submission> ready,
+    AppController c,
+    int gradable,
+    int deletable,
+    List<GradeResult> exportable,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      TextButton.icon(
+        icon: Icon(
+          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+              ? Icons.unfold_more
+              : Icons.unfold_less,
+        ),
+        label: Text(
+          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+              ? '모두 펼치기'
+              : '모두 접기',
+        ),
+        onPressed: exams.isEmpty
+            ? null
+            : () => setState(() {
+                if (exams.keys.every(c.collapsedExams.contains)) {
+                  c.collapsedExams.removeAll(exams.keys);
+                } else {
+                  c.collapsedExams.addAll(exams.keys);
+                }
+              }),
       ),
       if (selected.isEmpty)
         FilledButton.icon(
@@ -464,64 +513,6 @@ class _GradingListState extends State<GradingList> {
           child: const Text('선택 해제'),
         ),
       ],
-    ],
-  );
-  Widget _examGroups(
-    BuildContext context,
-    Map<String, List<Submission>> exams,
-    AppController c,
-  ) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      OutlinedButton.icon(
-        icon: const Icon(Icons.calendar_today),
-        label: Text(
-          date == null ? '날짜 선택' : '${date!.month}월 ${date!.day}일 결과',
-        ),
-        onPressed: () async {
-          final picked = await showDatePicker(
-            context: context,
-            helpText: '날짜 선택',
-            cancelText: '취소',
-            confirmText: '선택',
-            fieldLabelText: '날짜',
-            fieldHintText: '월/일/연도',
-            errorFormatText: '날짜 형식을 확인하세요.',
-            errorInvalidText: '선택할 수 없는 날짜입니다.',
-            initialDate: date ?? DateTime.now(),
-            firstDate: DateTime(1900),
-            lastDate: DateTime(2100, 12, 31),
-          );
-          if (picked != null && mounted) setState(() => date = picked);
-        },
-      ),
-      if (date != null)
-        TextButton(
-          onPressed: () => setState(() => date = null),
-          child: const Text('전체 날짜'),
-        ),
-      TextButton.icon(
-        icon: Icon(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
-              ? Icons.unfold_more
-              : Icons.unfold_less,
-        ),
-        label: Text(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
-              ? '모두 펼치기'
-              : '모두 접기',
-        ),
-        onPressed: exams.isEmpty
-            ? null
-            : () => setState(() {
-                if (exams.keys.every(c.collapsedExams.contains)) {
-                  c.collapsedExams.removeAll(exams.keys);
-                } else {
-                  c.collapsedExams.addAll(exams.keys);
-                }
-              }),
-      ),
     ],
   );
 }

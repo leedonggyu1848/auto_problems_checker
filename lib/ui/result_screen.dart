@@ -278,9 +278,24 @@ class _ResultScreenState extends State<ResultScreen> {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
-          color: on ? const Color(0xffe8f0e3) : const Color(0xfffffaf7),
+          color: on
+              ? const Color(0xffe8f0e3)
+              : i.correct
+              ? _correctFill
+              : unsure
+              ? _unsureFill
+              : _wrongFill,
           shape: RoundedRectangleBorder(
-            side: BorderSide(color: on ? green : const Color(0xffe4d4cb)),
+            side: BorderSide(
+              color: on
+                  ? green
+                  : i.correct
+                  ? _correctBorder
+                  : unsure
+                  ? _amber
+                  : _red,
+              width: on || !i.correct ? 1.5 : 1,
+            ),
             borderRadius: BorderRadius.circular(12),
           ),
           child: InkWell(
@@ -617,6 +632,13 @@ class _ResultScreenState extends State<ResultScreen> {
 }
 
 const _red = Color(0xffc62828), _amber = Color(0xff976422);
+
+// Card fills and borders by verdict, so correct questions read apart from
+// the ones that need attention. A selected card is green whatever its verdict.
+const _correctFill = Color(0xfffbfcfa),
+    _correctBorder = Color(0xffd9e0d6),
+    _wrongFill = Color(0xfffffaf7),
+    _unsureFill = Color(0xfffffbf2);
 
 /// The question with the student's answer placed in its blank (`__`) when
 /// it has exactly one, otherwise the question followed by the answer.

@@ -234,12 +234,12 @@ void main() {
         of: find.ancestor(of: find.text(label), matching: find.byType(Panel)),
         matching: find.text(value),
       );
-      const scoreLabel = '현재 점수 / 100점';
-      const scoreNote = '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.';
+      const scoreLabel = '점수';
+      const scoreNote = '확인 필요 1개 0점 처리';
       expect(inCard('O 정답', '1'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
       expect(inCard('확인 필요', '1'), findsOneWidget);
-      expect(inCard(scoreLabel, '25'), findsOneWidget);
+      expect(inCard(scoreLabel, '25점'), findsOneWidget);
       expect(inCard(scoreLabel, scoreNote), findsOneWidget);
       await tester.ensureVisible(find.text('7번'));
       await tester.tap(find.text('7번'));
@@ -254,6 +254,7 @@ void main() {
       expect(inCard('X 오답', '2'), findsOneWidget);
       expect(inCard('확인 필요', '0'), findsOneWidget);
       expect(find.text(scoreNote), findsNothing);
+      expect(inCard(scoreLabel, '50점'), findsOneWidget);
       expect(c.current!.score, 50);
       await tester.tap(correctionAction('되돌리기'));
       await tester.runAsync(

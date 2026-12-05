@@ -568,11 +568,9 @@ class _ResultScreenState extends State<ResultScreen> {
   ) => SummaryCards(
     [
       (
-        label: '현재 점수 / 100점',
-        value: r.score.toStringAsFixed(0),
-        note: counts.uncertain > 0
-            ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
-            : null,
+        label: '점수',
+        value: '${r.score.toStringAsFixed(0)}점',
+        note: counts.uncertain > 0 ? '확인 필요 ${counts.uncertain}개 0점 처리' : null,
       ),
       (label: 'O 정답', value: '${counts.correct}', note: null),
       (label: 'X 오답', value: '${counts.incorrect}', note: null),

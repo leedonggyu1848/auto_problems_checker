@@ -221,6 +221,20 @@ class Panel extends StatelessWidget {
   );
 }
 
+/// Shown where an action needs the API but none is connected, with a button
+/// that opens the API settings.
+class ApiMissingNotice extends StatelessWidget {
+  final VoidCallback? onSettings;
+  const ApiMissingNotice({required this.onSettings, super.key});
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Expanded(child: Text('API 미연결')),
+      OutlinedButton(onPressed: onSettings, child: const Text('API 설정')),
+    ],
+  );
+}
+
 class TwoColumns extends StatelessWidget {
   final Widget left, right;
   const TwoColumns(this.left, this.right, {super.key});

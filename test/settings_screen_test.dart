@@ -9,6 +9,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/api_settings.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
+import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/api_settings_screen.dart';
 import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/widgets.dart';
@@ -150,8 +151,8 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'API 설정'));
     await tester.pumpAndSettle();
     expect(find.text('vision-a'), findsOneWidget);
-    expect(find.text('설정으로 돌아가기'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('설정으로 돌아가기'));
+    expect(find.text('뒤로'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('뒤로'));
     await tester.pumpAndSettle();
     expect(find.text('9.8.7'), findsOneWidget);
   });
@@ -194,18 +195,18 @@ void main() {
         final backTooltip = find.descendant(
           of: heading,
           matching: find.byWidgetPredicate(
-            (w) => w is Tooltip && w.message == '설정으로 돌아가기',
+            (w) => w is Tooltip && w.message == '뒤로',
           ),
         );
 
-        expect(find.text('설정으로 돌아가기'), findsNothing);
+        expect(find.text('뒤로'), findsNothing);
         expect(
           find.descendant(of: heading, matching: find.byType(TextButton)),
           findsNothing,
         );
         expect(backButton, findsOneWidget);
         expect(backTooltip, findsOneWidget);
-        expect(find.bySemanticsLabel('설정으로 돌아가기'), findsOneWidget);
+        expect(find.bySemanticsLabel('뒤로'), findsOneWidget);
         expect(
           find.descendant(
             of: backButton,
@@ -227,10 +228,10 @@ void main() {
                 ),
               )
               .semanticLabel,
-          '설정으로 돌아가기',
+          '뒤로',
         );
         final semantics = tester.getSemantics(backButton);
-        expect(semantics.label, '설정으로 돌아가기');
+        expect(semantics.label, '뒤로');
         expect(semantics.tooltip, isEmpty);
         expect(
           tester.getTopRight(backButton).dx,
@@ -255,7 +256,7 @@ void main() {
         expect(tester.widget<IconButton>(backButton).onPressed, isNotNull);
         await tester.longPress(backButton);
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('설정으로 돌아가기'), findsOneWidget);
+        expect(find.text('뒤로'), findsOneWidget);
         await tester.tap(backButton);
         await tester.pump();
         expect(backed, 1);
@@ -345,6 +346,27 @@ void main() {
         ),
       );
       expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('AI 서비스'), findsOneWidget);
+      expect(find.text('Provider'), findsNothing);
+      expect(find.text('Gemini'), findsOneWidget);
+      expect(find.text('gemini'), findsNothing);
+      expect(find.textContaining('LLM_PROVIDER'), findsNothing);
+      expect(find.textContaining('JSON'), findsNothing);
+      expect(
+        find.byTooltip(
+          'JSON 파일: provider, model, api_key 항목\n'
+          '.env 파일: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY 항목\n'
+          'provider에는 gemini, openai, claude 중 하나를 적습니다.',
+        ),
+        findsOneWidget,
+        reason: 'the import button explains the file format',
+      );
+      await tester.tap(find.byTooltip('설정 파일 형식'));
+      await tester.pump();
+      expect(find.textContaining('LLM_PROVIDER, LLM_MODEL'), findsOneWidget);
+      await tester.tap(find.byTooltip('설정 파일 형식'));
+      await tester.pump();
+      expect(find.textContaining('LLM_PROVIDER, LLM_MODEL'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(
@@ -368,6 +390,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.saved!.model, 'vision-b');
       expect(settings.saved!.key, 'first-key');
+      expect(find.text('연결됨 · Gemini'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'other-key');
       await tester.pumpAndSettle();
       expect(
@@ -387,7 +410,7 @@ void main() {
       provider.fail = false;
       await tester.tap(find.byType(DropdownButtonFormField<Vendor>));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('openai').last);
+      await tester.tap(find.text('OpenAI').last);
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -464,6 +487,47 @@ void main() {
         reason: 'a different model needs a new probe',
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'key sheets without an API show the notice that opens API settings',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(
+        LocalStore(Directory.systemTemp),
+        settings: FakeSettings(),
+        provider: FakeProvider(),
+      );
+      addTearDown(c.dispose);
+      c.keySheets = [
+        KeySheet(
+          id: 'sheet',
+          exam: 'Day 5',
+          imagePaths: const ['missing.jpg'],
+          savedAt: DateTime(2026),
+        ),
+      ];
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.pumpAndSettle();
+      expect(find.text('API 미연결'), findsOneWidget);
+      expect(find.text('모델 선택'), findsNothing);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'API 설정'));
+      await tester.pumpAndSettle();
+      expect(find.text('모델 선택'), findsOneWidget);
+      expect(find.text('AI 서비스'), findsOneWidget);
+      expect(
+        tester
+            .widget<NavigationRail>(find.byType(NavigationRail))
+            .selectedIndex,
+        4,
+      );
+      await tester.tap(find.bySemanticsLabel('뒤로'));
+      await tester.pumpAndSettle();
+      expect(find.text('API 미연결'), findsOneWidget, reason: 'back to keys');
     },
   );
 }

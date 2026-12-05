@@ -193,12 +193,13 @@ class _AppShellState extends State<AppShell> {
                 c.gradingView = false;
                 go(1);
               },
+              onSettings: () => go(apiSettingsPage),
             ),
             CaptureScreen(
               controller: c,
               initialExamName: initialExamName,
               onResult: () => go(resultPage),
-              onSettings: () => go(settingsPage),
+              onSettings: () => go(apiSettingsPage),
             ),
             TrendScreen(controller: c, onResult: () => go(resultPage)),
             UsageScreen(controller: c),

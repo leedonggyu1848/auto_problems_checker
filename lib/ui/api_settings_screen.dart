@@ -26,6 +26,13 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
   List<ModelChoice> models = [];
   bool visible = false, loaded = false;
 
+  /// Whether the config file format help under the import button is open.
+  bool showFileHelp = false;
+  static const configFileHelp =
+      'JSON 파일: provider, model, api_key 항목\n'
+      '.env 파일: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY 항목\n'
+      'provider에는 gemini, openai, claude 중 하나를 적습니다.';
+
   /// Reasoning levels the selected model accepted when probed.
   List<ReasoningOption> reasoningOptions = [ReasoningOption.auto];
   ReasoningOption reasoning = ReasoningOption.auto;
@@ -177,10 +184,10 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
                 DropdownButtonFormField<Vendor>(
                   initialValue: vendor,
                   key: ValueKey(vendor),
-                  decoration: const InputDecoration(labelText: 'Provider'),
+                  decoration: const InputDecoration(labelText: 'AI 서비스'),
                   items: Vendor.values
                       .map(
-                        (v) => DropdownMenuItem(value: v, child: Text(v.name)),
+                        (v) => DropdownMenuItem(value: v, child: Text(v.label)),
                       )
                       .toList(),
                   onChanged: locked
@@ -242,12 +249,25 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
                           : connect,
                       child: const Text('연결 확인 후 저장'),
                     ),
-                    OutlinedButton(
-                      onPressed: locked ? null : importFile,
-                      child: const Text('설정 파일 가져오기'),
+                    Tooltip(
+                      message: configFileHelp,
+                      child: OutlinedButton(
+                        onPressed: locked ? null : importFile,
+                        child: const Text('설정 파일 가져오기'),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => showFileHelp = !showFileHelp),
+                      icon: const Icon(Icons.help_outline),
+                      tooltip: '설정 파일 형식',
                     ),
                   ],
                 ),
+                if (showFileHelp) ...[
+                  const SizedBox(height: 8),
+                  const Text(configFileHelp),
+                ],
               ],
             ),
           ),
@@ -325,7 +345,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          c.config == null ? '미연결' : '연결됨 · ${c.config!.vendor.name}',
+          c.config == null ? '미연결' : '연결됨 · ${c.config!.vendor.label}',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         if (c.config != null)
@@ -340,10 +360,6 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
           const SizedBox(height: 16),
           const Text('실행 환경 변수 설정 사용 중'),
         ],
-        const SizedBox(height: 16),
-        const Text(
-          'JSON: provider, model, api_key\n.env: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY',
-        ),
       ],
     ),
   );

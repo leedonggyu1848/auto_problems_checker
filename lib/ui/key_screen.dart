@@ -21,12 +21,16 @@ class KeyScreen extends StatefulWidget {
   final VoidCallback onGrade;
   final ValueChanged<String>? onGradeExam;
   final KeyPhotoPicker? photoPicker;
+
+  /// Opens the API settings while no API is connected.
+  final VoidCallback? onSettings;
   const KeyScreen({
     required this.controller,
     this.scanner,
     required this.onGrade,
     this.onGradeExam,
     this.photoPicker,
+    this.onSettings,
     super.key,
   });
   @override
@@ -332,6 +336,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       KeySheetList(
         controller: c,
         editing: editing?.sheetId,
+        onSettings: widget.onSettings,
         onEdit: (k) => edit(k.exam, k.imagePaths, sheetId: k.id),
       ),
       if (c.keys.isEmpty) const Panel(child: Text('등록한 답안지 없음')),

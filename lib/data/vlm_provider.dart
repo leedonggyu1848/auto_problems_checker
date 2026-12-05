@@ -10,7 +10,15 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'vendor_adapter.dart';
 import 'prompts.dart' as prompts;
 
-enum Vendor { gemini, openai, claude }
+enum Vendor {
+  gemini('Gemini'),
+  openai('OpenAI'),
+  claude('Claude');
+
+  /// Product name shown to users; [name] stays the stored identifier.
+  final String label;
+  const Vendor(this.label);
+}
 
 class ApiConfig {
   final Vendor vendor;

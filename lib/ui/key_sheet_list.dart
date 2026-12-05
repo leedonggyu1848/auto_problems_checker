@@ -12,9 +12,13 @@ class KeySheetList extends StatelessWidget {
   /// The sheet whose photos are open in the editor, if any.
   final String? editing;
   final void Function(KeySheet) onEdit;
+
+  /// Opens the API settings from the notice shown while no API is connected.
+  final VoidCallback? onSettings;
   const KeySheetList({
     required this.controller,
     required this.onEdit,
+    this.onSettings,
     this.editing,
     super.key,
   });
@@ -103,9 +107,9 @@ class KeySheetList extends StatelessWidget {
             ],
           ),
           if (c.config == null)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('API 미연결'),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ApiMissingNotice(onSettings: onSettings),
             ),
           const SizedBox(height: 8),
           for (final k in c.keySheets) _sheetTile(k, context, c),

@@ -284,17 +284,7 @@ class _GradingListState extends State<GradingList> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (c.config == null)
-          Panel(
-            child: Row(
-              children: [
-                const Expanded(child: Text('API 미연결')),
-                OutlinedButton(
-                  onPressed: widget.onSettings,
-                  child: const Text('설정'),
-                ),
-              ],
-            ),
-          ),
+          Panel(child: ApiMissingNotice(onSettings: widget.onSettings)),
         GradingProgressView(controller: c),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),

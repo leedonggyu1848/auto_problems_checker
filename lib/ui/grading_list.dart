@@ -35,8 +35,6 @@ String elapsedLabel(Duration d) {
   return '$s초';
 }
 
-const _red = Color(0xffad5547), _amber = Color(0xff976422);
-
 /// Saved answers grouped by exam: each exam links one answer key, and
 /// grading is sent per student or for a whole exam.
 class GradingList extends StatefulWidget {
@@ -709,7 +707,7 @@ class _ExamGroup extends StatelessWidget {
             isDense: true,
             prefixIcon: Icon(
               key == null ? Icons.link_off : Icons.link,
-              color: key == null ? _amber : green,
+              color: key == null ? reviewColor : green,
             ),
           ),
           items: [
@@ -769,14 +767,14 @@ class _SubmissionTile extends StatelessWidget {
             c.gradingStatus(s.id) == GradingStatus.waiting
                 ? Icons.schedule
                 : Icons.hourglass_top,
-            _amber,
+            reviewColor,
             [
               c.gradingStatus(s.id).label,
               if (elapsed != null) elapsedLabel(elapsed),
             ].join(' · '),
           )
         : failed
-        ? (Icons.error_outline, _red, GradingListFilter.failed.label)
+        ? (Icons.error_outline, failureColor, GradingListFilter.failed.label)
         : result != null && result.checked
         ? (
             Icons.check_circle,
@@ -786,11 +784,11 @@ class _SubmissionTile extends StatelessWidget {
         : result != null
         ? (
             Icons.rate_review_outlined,
-            _amber,
+            reviewColor,
             '${result.score.toStringAsFixed(0)}점 · ${GradingListFilter.unchecked.label}',
           )
         : c.keyFor(s) == null
-        ? (Icons.link_off, _amber, GradingListFilter.unlinked.label)
+        ? (Icons.link_off, reviewColor, GradingListFilter.unlinked.label)
         : (
             Icons.description_outlined,
             ink,
@@ -854,7 +852,7 @@ class _SubmissionTile extends StatelessWidget {
     title: Text('${s.attempt}회차'),
     subtitle: Text(
       failed ? s.error! : '$status · 사진 ${s.imagePaths.length}장 · $date',
-      style: TextStyle(color: failed ? _red : null),
+      style: TextStyle(color: failed ? failureColor : null),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     ),

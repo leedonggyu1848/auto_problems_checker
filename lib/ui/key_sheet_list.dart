@@ -120,9 +120,9 @@ class KeySheetList extends StatelessWidget {
 
   Widget _sheetTile(KeySheet k, BuildContext context, AppController c) {
     final (icon, color, status) = k.items != null
-        ? (Icons.rate_review_outlined, _amber, '검수 필요')
+        ? (Icons.rate_review_outlined, reviewColor, '검수 필요')
         : k.error != null
-        ? (Icons.error_outline, _red, '추출 실패')
+        ? (Icons.error_outline, failureColor, '추출 실패')
         : (Icons.description_outlined, ink, '추출 대기');
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -190,7 +190,7 @@ class KeySheetList extends StatelessWidget {
         error,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: _red),
+        style: const TextStyle(color: failureColor),
       );
     }
     return Text(
@@ -208,8 +208,8 @@ class KeySheetList extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         decoration: BoxDecoration(
-          color: const Color(0xfffdf6ea),
-          border: Border.all(color: const Color(0xffe8cfa4)),
+          color: reviewBannerFill,
+          border: Border.all(color: reviewBannerBorder),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -218,7 +218,7 @@ class KeySheetList extends StatelessWidget {
             Icon(
               Icons.warning_amber_rounded,
               size: 14,
-              color: _amber,
+              color: reviewColor,
               semanticLabel: label,
             ),
             const SizedBox(width: 3),
@@ -226,7 +226,7 @@ class KeySheetList extends StatelessWidget {
               child: Text(
                 '$count',
                 style: const TextStyle(
-                  color: _amber,
+                  color: reviewColor,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -238,5 +238,3 @@ class KeySheetList extends StatelessWidget {
     );
   }
 }
-
-const _red = Color(0xffad5547), _amber = Color(0xff976422);

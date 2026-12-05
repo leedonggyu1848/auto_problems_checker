@@ -1066,7 +1066,7 @@ Here is the reference:
             )
             .style
             ?.color,
-        const Color(0xffad5547),
+        failureColor,
       );
 
       // Clean extracted sheet shows only item count, without a warning badge.

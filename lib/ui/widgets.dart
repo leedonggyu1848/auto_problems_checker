@@ -6,6 +6,16 @@ const ink = Color(0xff20362d),
     green = Color(0xff294f3b),
     background = Color(0xfff5f6f2);
 
+const correctColor = green,
+    failureColor = Color(0xffc62828),
+    reviewColor = Color(0xff976422),
+    neutralBorder = Color(0xffe0e5de),
+    correctFill = Color(0xfffbfcfa),
+    wrongFill = Color(0xfffffaf7),
+    unsureFill = Color(0xfffffbf2),
+    reviewBannerFill = Color(0xfffdf6ea),
+    reviewBannerBorder = Color(0xffe8cfa4);
+
 class PageHeading extends StatelessWidget {
   final String title;
   final Widget? leading;
@@ -212,7 +222,7 @@ class Panel extends StatelessWidget {
       child: Material(
         color: Colors.white,
         shape: RoundedRectangleBorder(
-          side: const BorderSide(color: Color(0xffe0e5de)),
+          side: const BorderSide(color: neutralBorder),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Padding(padding: const EdgeInsets.all(24), child: child),

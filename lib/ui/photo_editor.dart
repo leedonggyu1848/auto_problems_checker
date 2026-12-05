@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'widgets.dart';
+
 import '../app_controller.dart';
 import '../data/document_scanner.dart';
 import '../data/key_photo_picker.dart';
@@ -322,7 +324,11 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
       for (var i = 0; i < pages.length; i++)
         ChoiceChip(
           avatar: cropFailed[pages[i].original] == true
-              ? const Icon(Icons.warning_amber_rounded, color: _amber, size: 18)
+              ? const Icon(
+                  Icons.warning_amber_rounded,
+                  color: reviewColor,
+                  size: 18,
+                )
               : null,
           label: Text('${i + 1}페이지'),
           selected: shown == i,
@@ -336,7 +342,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     margin: const EdgeInsets.only(top: 12),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: const Color(0xfffdf6ea),
+      color: reviewBannerFill,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Column(
@@ -344,7 +350,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
       children: [
         const Text(
           '자동 자르기 실패',
-          style: TextStyle(color: _amber, fontWeight: FontWeight.bold),
+          style: TextStyle(color: reviewColor, fontWeight: FontWeight.bold),
         ),
         const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
         const SizedBox(height: 8),
@@ -358,7 +364,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
                   avatar: const Icon(
                     Icons.warning_amber_rounded,
                     size: 18,
-                    color: _amber,
+                    color: reviewColor,
                   ),
                   label: Text('${i + 1}페이지 확인'),
                   onPressed: () => change(() => shown = i),
@@ -372,5 +378,3 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
   void movePage(int index, int offset) =>
       change(() => photoEditor.move(index, offset));
 }
-
-const _amber = Color(0xff976422);

@@ -1,335 +1,44 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
-import '../app_controller.dart';
-import '../data/vlm_provider.dart';
 import 'widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
-  final AppController controller;
-  const SettingsScreen({required this.controller, super.key});
+  final VoidCallback onApiSettings;
+  const SettingsScreen({required this.onApiSettings, super.key});
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final keyInput = TextEditingController();
-  Vendor vendor = Vendor.gemini;
-  String? selected;
-  List<ModelChoice> models = [];
-  bool visible = false, loaded = false;
-
-  /// Reasoning levels the selected model accepted when probed.
-  List<ReasoningOption> reasoningOptions = [ReasoningOption.auto];
-  ReasoningOption reasoning = ReasoningOption.auto;
-  bool reasoningChecked = false;
-  String get effectiveKey {
-    if (keyInput.text.trim().isNotEmpty) return keyInput.text.trim();
-    final saved = widget.controller.config;
-    return saved?.vendor == vendor ? saved!.key : '';
-  }
+  late final _packageInfo = PackageInfo.fromPlatform();
 
   @override
-  void initState() {
-    super.initState();
-    final c = widget.controller.config;
-    if (c != null) {
-      vendor = c.vendor;
-      selected = c.model;
-      models = [ModelChoice(c.model, c.model)];
-      if (c.reasoning != null) {
-        reasoning = c.reasoning!;
-        reasoningOptions = [ReasoningOption.auto, reasoning];
-      }
-    }
-  }
-
-  void resetReasoning() {
-    reasoningOptions = [ReasoningOption.auto];
-    reasoning = ReasoningOption.auto;
-    reasoningChecked = false;
-  }
-
-  Future<void> checkReasoning() async {
-    if (selected == null || effectiveKey.isEmpty) return;
-    final options = await widget.controller.run(
-      '추론 수준 확인 중',
-      () => widget.controller.provider.probeReasoning(
-        ApiConfig(vendor, selected!, effectiveKey),
-      ),
-    );
-    if (!mounted || options == null) return;
-    setState(() {
-      reasoningOptions = options;
-      reasoning = options.contains(reasoning)
-          ? reasoning
-          : ReasoningOption.auto;
-      reasoningChecked = true;
-    });
-  }
-
-  @override
-  void dispose() {
-    keyInput.dispose();
-    super.dispose();
-  }
-
-  void invalidate() {
-    selected = null;
-    models = [];
-    loaded = false;
-    resetReasoning();
-  }
-
-  Future<void> loadModels() async {
-    if (effectiveKey.isEmpty) return;
-    final previous = selected;
-    setState(() {
-      models = [];
-      selected = null;
-      loaded = false;
-    });
-    final choices = await widget.controller.run(
-      '모델 목록 불러오는 중',
-      () => widget.controller.provider.listModels(vendor, effectiveKey),
-    );
-    if (!mounted || choices == null) return;
-    setState(() {
-      models = choices;
-      selected = choices.any((m) => m.id == previous) ? previous : null;
-      loaded = true;
-    });
-  }
-
-  Future<void> connect() async {
-    if (!loaded || selected == null || effectiveKey.isEmpty) return;
-    final ok = await widget.controller.run('API 연결 확인 중', () async {
-      await widget.controller.connect(
-        ApiConfig(
-          vendor,
-          selected!,
-          effectiveKey,
-          reasoning: reasoning == ReasoningOption.auto ? null : reasoning,
-        ),
-      );
-      return true;
-    });
-    if (ok == true && mounted) {
-      keyInput.clear();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('저장됨')));
-    }
-  }
-
-  Future<void> importFile() async {
-    final config = await widget.controller.run('설정 파일 읽는 중', () async {
-      final file = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['json', 'env'],
-      );
-      if (file == null) return null;
-      return widget.controller.settings.importText(
-        utf8.decode(await file.readAsBytes()),
-      );
-    });
-    if (config != null && mounted) {
-      setState(() {
-        vendor = config.vendor;
-        selected = config.model;
-        keyInput.text = config.key;
-        models = [];
-        loaded = false;
-        resetReasoning();
-      });
-      await loadModels();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final locked = c.settings.injected;
-    return Column(
-      children: [
-        const PageHeading('설정'),
-        TwoColumns(
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<Vendor>(
-                  initialValue: vendor,
-                  key: ValueKey(vendor),
-                  decoration: const InputDecoration(labelText: 'Provider'),
-                  items: Vendor.values
-                      .map(
-                        (v) => DropdownMenuItem(value: v, child: Text(v.name)),
-                      )
-                      .toList(),
-                  onChanged: locked
-                      ? null
-                      : (v) => setState(() {
-                          vendor = v!;
-                          keyInput.clear();
-                          invalidate();
-                        }),
-                ),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: keyInput,
-                  readOnly: locked,
-                  obscureText: !visible,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  onChanged: (_) => setState(invalidate),
-                  decoration: InputDecoration(
-                    labelText: 'API 키',
-                    helperText: c.config?.vendor == vendor
-                        ? '비워두면 저장된 키를 사용합니다.'
-                        : null,
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => visible = !visible),
-                      icon: Icon(
-                        visible ? Icons.visibility_off : Icons.visibility,
-                      ),
-                      tooltip: '키 표시 전환',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                OutlinedButton.icon(
-                  onPressed: locked || effectiveKey.isEmpty ? null : loadModels,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('모델 목록 불러오기'),
-                ),
-                const SizedBox(height: 18),
-                _modelSelector(locked),
-                if (loaded && models.isEmpty) ...[
-                  const SizedBox(height: 12),
-                  const Text('조회된 모델 없음'),
-                ],
-                const SizedBox(height: 18),
-                _connectionActions(locked),
-                if (reasoningChecked && reasoningOptions.length == 1) ...[
-                  const SizedBox(height: 8),
-                  const Text('이 모델은 추론 수준 설정을 받지 않습니다.'),
-                ],
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    FilledButton(
-                      onPressed: locked || !loaded || selected == null
-                          ? null
-                          : connect,
-                      child: const Text('연결 확인 후 저장'),
-                    ),
-                    OutlinedButton(
-                      onPressed: locked ? null : importFile,
-                      child: const Text('설정 파일 가져오기'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          _connectionStatus(c, context, locked),
-        ),
-      ],
-    );
-  }
-
-  Widget _connectionActions(bool locked) => Wrap(
-    spacing: 12,
-    runSpacing: 12,
-    crossAxisAlignment: WrapCrossAlignment.center,
+  Widget build(BuildContext context) => Column(
     children: [
-      SizedBox(
-        width: 220,
-        child: DropdownButtonFormField<ReasoningOption>(
-          key: ValueKey(
-            'reasoning:${reasoning.id}:${reasoningOptions.map((o) => o.id).join(',')}',
-          ),
-          initialValue: reasoning,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: '추론 수준'),
-          items: [
-            for (final o in reasoningOptions)
-              DropdownMenuItem(value: o, child: Text(o.label)),
+      const PageHeading('설정'),
+      Panel(
+        child: Column(
+          children: [
+            ListTile(
+              title: const Text('앱 버전'),
+              trailing: FutureBuilder<PackageInfo>(
+                future: _packageInfo,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) return const Text('확인할 수 없음');
+                  return Text(snapshot.data?.version ?? '불러오는 중');
+                },
+              ),
+            ),
+            ListTile(
+              title: const Text('API 설정'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: widget.onApiSettings,
+            ),
           ],
-          onChanged: locked || reasoningOptions.length < 2
-              ? null
-              : (v) => setState(() => reasoning = v!),
         ),
-      ),
-      OutlinedButton.icon(
-        onPressed: locked || selected == null || effectiveKey.isEmpty
-            ? null
-            : checkReasoning,
-        icon: const Icon(Icons.tune),
-        label: const Text('추론 수준 확인'),
       ),
     ],
-  );
-  Widget _modelSelector(bool locked) => DropdownButtonFormField<String>(
-    key: ValueKey(
-      '${vendor.name}:$selected:${models.map((m) => m.id).join(',')}',
-    ),
-    initialValue: selected,
-    isExpanded: true,
-    menuMaxHeight: 360,
-    decoration: const InputDecoration(labelText: '모델 선택'),
-
-    items: models
-        .map(
-          (m) => DropdownMenuItem(
-            value: m.id,
-            child: Text(
-              m.label == m.id ? m.id : '${m.label} · ${m.id}',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        )
-        .toList(),
-    onChanged: locked || !loaded || models.isEmpty
-        ? null
-        : (v) => setState(() {
-            if (v != selected) resetReasoning();
-            selected = v;
-          }),
-  );
-  Widget _connectionStatus(
-    AppController c,
-    BuildContext context,
-    bool locked,
-  ) => Panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          c.config == null ? '미연결' : '연결됨 · ${c.config!.vendor.name}',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        if (c.config != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '현재 모델: ${c.config!.model}\n'
-              '추론 수준: ${c.config!.reasoning?.label ?? ReasoningOption.auto.label}',
-            ),
-          ),
-        if (locked) ...[
-          const SizedBox(height: 16),
-          const Text('실행 환경 변수 설정 사용 중'),
-        ],
-        const SizedBox(height: 16),
-        const Text(
-          'JSON: provider, model, api_key\n.env: LLM_PROVIDER, LLM_MODEL, LLM_API_KEY',
-        ),
-      ],
-    ),
   );
 }

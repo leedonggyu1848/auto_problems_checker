@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/api_settings.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
-import 'package:wordmark/ui/settings_screen.dart';
+import 'package:wordmark/ui/api_settings_screen.dart';
+import 'package:wordmark/ui/app.dart';
 
 class FakeSettings extends ApiSettings {
   ApiConfig? saved;
@@ -47,6 +49,66 @@ class FakeProvider extends VlmProvider {
 }
 
 void main() {
+  testWidgets('settings shows the build version and opens saved API settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    PackageInfo.setMockInitialValues(
+      appName: 'Wordmark',
+      packageName: 'com.wordmark.wordmark',
+      version: '9.8.7',
+      buildNumber: '42',
+      buildSignature: '',
+    );
+    final settings = FakeSettings(), provider = FakeProvider();
+    const saved = ApiConfig(
+      Vendor.gemini,
+      'vision-a',
+      'saved-key',
+      reasoning: ReasoningOption('low', '낮음', {'reasoning_effort': 'low'}),
+    );
+    final c = AppController(
+      LocalStore(Directory.systemTemp),
+      settings: settings,
+      provider: provider,
+    )..config = saved;
+    addTearDown(c.dispose);
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('앱 버전'), findsOneWidget);
+    expect(find.text('9.8.7'), findsOneWidget);
+    expect(find.text('모델 선택'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ListTile, 'API 설정'));
+    await tester.pumpAndSettle();
+    expect(find.text('모델 선택'), findsOneWidget);
+    expect(find.text('vision-a'), findsOneWidget);
+    expect(find.text('낮음'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      4,
+    );
+    await tester.tap(find.text('모델 목록 불러오기'));
+    await tester.pumpAndSettle();
+    expect(provider.calls, ['gemini:saved-key']);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('9.8.7'), findsOneWidget);
+    expect(find.text('모델 선택'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ListTile, 'API 설정'));
+    await tester.pumpAndSettle();
+    expect(find.text('vision-a'), findsOneWidget);
+    await tester.tap(find.text('설정으로 돌아가기'));
+    await tester.pumpAndSettle();
+    expect(find.text('9.8.7'), findsOneWidget);
+  });
+
   testWidgets(
     'key loads dropdown, selection saves, changed key invalidates and failed fetch preserves config',
     (tester) async {
@@ -66,7 +128,8 @@ void main() {
             body: SingleChildScrollView(
               child: ListenableBuilder(
                 listenable: c,
-                builder: (_, child) => SettingsScreen(controller: c),
+                builder: (_, child) =>
+                    ApiSettingsScreen(controller: c, onBack: () {}),
               ),
             ),
           ),
@@ -144,7 +207,8 @@ void main() {
             body: SingleChildScrollView(
               child: ListenableBuilder(
                 listenable: c,
-                builder: (_, child) => SettingsScreen(controller: c),
+                builder: (_, child) =>
+                    ApiSettingsScreen(controller: c, onBack: () {}),
               ),
             ),
           ),

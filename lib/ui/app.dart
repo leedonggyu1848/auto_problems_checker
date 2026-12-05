@@ -7,6 +7,7 @@ import 'key_screen.dart';
 import 'capture_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
+import 'api_settings_screen.dart';
 import 'trend_screen.dart';
 import 'usage_screen.dart';
 
@@ -58,12 +59,15 @@ class _AppShellState extends State<AppShell> {
     Icons.bar_chart,
     Icons.settings_outlined,
   ];
+  static const settingsPage = 4;
+  static const apiSettingsPage = 6;
 
   /// The result screen has no tab of its own: it opens from the grading
   /// list or trend screen, and the originating tab stays highlighted while
   /// it is shown.
   static const resultPage = 5;
   int get tab {
+    if (page == apiSettingsPage) return settingsPage;
     if (page != resultPage) return page;
     final from = history.lastOrNull?.page;
     return from != null && from < resultPage ? from : 1;
@@ -169,12 +173,13 @@ class _AppShellState extends State<AppShell> {
           controller: c,
           initialExamName: initialExamName,
           onResult: () => go(resultPage),
-          onSettings: () => go(4),
+          onSettings: () => go(settingsPage),
         ),
         TrendScreen(controller: c, onResult: () => go(resultPage)),
         UsageScreen(controller: c),
-        SettingsScreen(controller: c),
+        SettingsScreen(onApiSettings: () => go(apiSettingsPage)),
         ResultScreen(controller: c, onNext: toList),
+        ApiSettingsScreen(controller: c, onBack: back),
       ];
       return LayoutBuilder(
         builder: (context, size) {
@@ -280,6 +285,9 @@ class _AppShellState extends State<AppShell> {
           child: AbsorbPointer(
             absorbing: c.busy,
             child: SingleChildScrollView(
+              key: page == apiSettingsPage
+                  ? const ValueKey(apiSettingsPage)
+                  : null,
               padding: EdgeInsets.all(wide ? 32 : 16),
               child: Center(
                 child: ConstrainedBox(

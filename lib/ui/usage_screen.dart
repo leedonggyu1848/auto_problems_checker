@@ -83,49 +83,20 @@ class _UsageScreenState extends State<UsageScreen> {
             onSelectionChanged: (v) => setState(() => days = v.first),
           ),
         ),
-        LayoutBuilder(
-          builder: (_, box) {
-            final narrow = box.maxWidth < 650;
-            final width =
-                (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final (label, value, note) in [
-                  ('오늘', today.total, '요청 ${today.requests}회'),
-                  ('최근 7일', sum(7), null),
-                  ('최근 30일', sum(30), null),
-                  ('전체', all.total, '요청 ${all.requests}회'),
-                ])
-                  SizedBox(
-                    width: width,
-                    child: Panel(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label, style: const TextStyle(fontSize: 12)),
-                          const SizedBox(height: 10),
-                          Text(
-                            groupDigits(value),
-                            style: const TextStyle(fontSize: 26),
-                          ),
-                          if (note != null)
-                            Text(
-                              note,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: _muted,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+        SummaryCards([
+          (
+            label: '오늘',
+            value: '${groupDigits(today.total)} 토큰',
+            note: '요청 ${today.requests}회',
+          ),
+          (label: '최근 7일', value: '${groupDigits(sum(7))} 토큰', note: null),
+          (label: '최근 30일', value: '${groupDigits(sum(30))} 토큰', note: null),
+          (
+            label: '전체',
+            value: '${groupDigits(all.total)} 토큰',
+            note: '요청 ${all.requests}회',
+          ),
+        ]),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

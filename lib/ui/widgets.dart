@@ -346,3 +346,61 @@ Future<bool> confirm(
       ),
     ) ==
     true;
+
+/// One card of a [SummaryCards] row: a label, a large value and an optional
+/// note under the value.
+typedef SummaryStat = ({String label, String value, String? note});
+
+/// The row of summary cards at the top of the result, trend and usage
+/// screens: four across, or two per row on narrow screens. Cards in the same
+/// row share the height of the tallest, so a card without a note is as tall
+/// as one with a note.
+class SummaryCards extends StatelessWidget {
+  final List<SummaryStat> stats;
+  final double valueSize;
+  const SummaryCards(this.stats, {this.valueSize = 26, super.key});
+
+  static const _muted = Color(0xff6b7570);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, box) {
+      final perRow = box.maxWidth < 650 ? 2 : 4;
+      return Column(
+        children: [
+          for (var start = 0; start < stats.length; start += perRow) ...[
+            if (start > 0) const SizedBox(height: 12),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = start; i < start + perRow; i++) ...[
+                    if (i > start) const SizedBox(width: 12),
+                    Expanded(
+                      child: i < stats.length
+                          ? _card(stats[i])
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+
+  Widget _card(SummaryStat s) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(s.label, style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 10),
+        Text(s.value, style: TextStyle(fontSize: valueSize)),
+        if (s.note case final note?)
+          Text(note, style: const TextStyle(fontSize: 12, color: _muted)),
+      ],
+    ),
+  );
+}

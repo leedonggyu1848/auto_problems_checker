@@ -10,6 +10,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/usage_screen.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 import 'model_catalog_test.dart' show CatalogAdapter;
 
@@ -180,10 +181,24 @@ void main() {
         ),
       ),
     );
-    expect(find.text('15,456'), findsWidgets, reason: 'today total');
-    expect(find.text('16,956'), findsNWidgets(2), reason: 'last 7 and 30 days');
-    expect(find.text('16,966'), findsOneWidget, reason: 'all time');
+    expect(find.text('15,456 토큰'), findsOneWidget, reason: 'today total');
+    expect(
+      find.text('16,956 토큰'),
+      findsNWidgets(2),
+      reason: 'last 7 and 30 days',
+    );
+    expect(find.text('16,966 토큰'), findsOneWidget, reason: 'all time');
     expect(find.text('요청 5회'), findsOneWidget);
+    // Cards without a request count are as tall as those with one.
+    final heights = {
+      for (final label in ['오늘', '최근 7일', '최근 30일', '전체'])
+        tester
+            .getSize(
+              find.ancestor(of: find.text(label), matching: find.byType(Panel)),
+            )
+            .height,
+    };
+    expect(heights, hasLength(1));
     expect(find.text(dayKey(today)), findsOneWidget);
     expect(
       find.text(dayKey(today.subtract(const Duration(days: 60)))),

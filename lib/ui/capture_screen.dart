@@ -317,39 +317,6 @@ class _CaptureScreenState extends State<CaptureScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (pages.any((p) => cropFailed[p.original] == true))
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                color: const Color(0xfffdf6ea),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '자동 자르기 실패',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (var i = 0; i < pages.length; i++)
-                          if (cropFailed[pages[i].original] == true)
-                            ActionChip(
-                              avatar: const Icon(
-                                Icons.warning_amber_rounded,
-                                size: 18,
-                              ),
-                              label: Text('${i + 1}페이지 확인'),
-                              onPressed: () => change(() => shown = i),
-                            ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             if (pages.isEmpty)
               const SizedBox(
                 height: 240,
@@ -361,97 +328,8 @@ class _CaptureScreenState extends State<CaptureScreen>
                   ),
                 ),
               )
-            else ...[
-              SizedBox(
-                height: 340,
-                child: InteractiveViewer(
-                  key: ValueKey(pages[shown]),
-                  maxScale: 5,
-                  child: Image.memory(pages[shown].prepared),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: Text('${shown + 1} / ${pages.length}페이지')),
-                  IconButton(
-                    onPressed: shown == 0 ? null : () => movePage(shown, -1),
-                    icon: const Icon(Icons.arrow_back),
-                    tooltip: '앞 페이지로 이동',
-                  ),
-                  IconButton(
-                    onPressed: shown == pages.length - 1
-                        ? null
-                        : () => movePage(shown, 1),
-                    icon: const Icon(Icons.arrow_forward),
-                    tooltip: '뒤 페이지로 이동',
-                  ),
-                  IconButton(
-                    onPressed: () => removePage(shown),
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: '이 페이지 삭제',
-                  ),
-                ],
-              ),
-              cropActions(),
-              if (pages.length > 1)
-                SizedBox(
-                  height: 72,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: pages.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) => Semantics(
-                      label: '${i + 1}페이지',
-                      selected: i == shown,
-                      button: true,
-                      child: GestureDetector(
-                        onTap: () => change(() => shown = i),
-                        child: Container(
-                          width: 56,
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: i == shown
-                                  ? green
-                                  : const Color(0xffe4d4cb),
-                              width: i == shown ? 2 : 1,
-                            ),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Image.memory(
-                                pages[i].prepared,
-                                fit: BoxFit.cover,
-                                cacheWidth: 112,
-                              ),
-                              if (cropFailed[pages[i].original] == true)
-                                const Align(
-                                  alignment: Alignment.topLeft,
-                                  child: Icon(
-                                    Icons.warning_amber_rounded,
-                                    color: Color(0xff976422),
-                                  ),
-                                ),
-                              Align(
-                                alignment: Alignment.bottomRight,
-                                child: Container(
-                                  color: const Color(0xccffffff),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  child: Text('${i + 1}'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+            else
+              pageEditor(),
             const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,

@@ -212,6 +212,20 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Park'), findsNothing);
     expect(find.text('다음 학생: Lee'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '확인 완료'), findsNothing);
+    // The check button sits right under the wrong items, not in the heading.
+    final nextButton = find.widgetWithText(FilledButton, '확인 후 다음 학생');
+    expect(
+      find.descendant(of: find.byType(PageHeading), matching: nextButton),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(nextButton).dy,
+      greaterThan(tester.getBottomLeft(find.text('2번')).dy),
+    );
+    expect(
+      tester.getBottomLeft(nextButton).dy,
+      lessThan(tester.getTopLeft(find.text('정답 1')).dy),
+    );
 
     await tester.runAsync(() async {
       await tester.tap(find.widgetWithText(FilledButton, '확인 후 다음 학생'));
@@ -258,5 +272,51 @@ void main() {
     expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
     expect(find.text('다음 학생: Lee'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an all-correct result is checked under its notice', (
+    tester,
+  ) async {
+    final c = AppController(
+      LocalStore(Directory.systemTemp),
+      draftStore: MemoryDraftStore(),
+    );
+    await tester.runAsync(() async {
+      final r = result('a', 'Kim');
+      await c.saveResult(
+        r.copyWith(items: [for (final i in r.items) i.corrected(true)]),
+        select: false,
+      );
+      c.current = c.results.single;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (context, _) => ResultScreen(controller: c, onNext: () {}),
+          ),
+        ),
+      ),
+    );
+    final done = find.widgetWithText(FilledButton, '확인 완료');
+    expect(done, findsOneWidget);
+    expect(
+      tester.getTopLeft(done).dy,
+      greaterThan(tester.getBottomLeft(find.text('모든 문항이 정답입니다.')).dy),
+    );
+    expect(
+      tester.getBottomLeft(done).dy,
+      lessThan(tester.getTopLeft(find.text('정답 2')).dy),
+    );
+    await tester.runAsync(() async {
+      await tester.tap(done);
+      for (var i = 0; i < 100 && (!c.current!.checked || c.busy); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pump();
+    expect(c.results.single.checked, isTrue);
+    expect(find.widgetWithText(OutlinedButton, '확인 취소'), findsOneWidget);
   });
 }

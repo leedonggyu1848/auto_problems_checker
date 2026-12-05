@@ -160,7 +160,7 @@ class _ResultScreenState extends State<ResultScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '다음 확인 전 답안 ${next.length}',
+            '확인 대기 ${next.length}',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
@@ -627,12 +627,25 @@ class _ResultScreenState extends State<ResultScreen> {
           child: const Text('확인 취소'),
         ),
       ] else ...[
-        FilledButton.icon(
-          onPressed: () => markChecked(r, next),
-          icon: const Icon(Icons.done),
-          label: Text(next == null ? '확인 완료' : '확인 후 다음 학생'),
-        ),
-        if (next != null) Text('다음 학생: ${next.student}'),
+        if (next == null)
+          FilledButton.icon(
+            onPressed: () => markChecked(r, next),
+            icon: const Icon(Icons.done),
+            label: const Text('확인 완료'),
+          )
+        else
+          Tooltip(
+            message: '확인 완료로 표시하고 ${next.student} 답안 열기',
+            child: FilledButton.icon(
+              onPressed: () => markChecked(r, next),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(
+                Icons.arrow_forward,
+                semanticLabel: '다음 학생으로 이동',
+              ),
+              label: Text('확인 · 다음 ${next.student}'),
+            ),
+          ),
       ],
     ],
   );

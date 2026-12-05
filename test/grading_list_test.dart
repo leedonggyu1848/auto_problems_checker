@@ -33,6 +33,59 @@ void main() {
     expect(elapsedLabel(const Duration(hours: 1, minutes: 5)), '1시간 5분');
   });
 
+  testWidgets('selection keeps filters above the bulk actions', (tester) async {
+    final controller = AppController(LocalStore(Directory.systemTemp))
+      ..submissions = [
+        Submission(
+          id: 'one',
+          exam: 'Exam',
+          student: 'Student',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026),
+        ),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: GradingList(
+              controller: controller,
+              onResult: () {},
+              onSettings: () {},
+              onEdit: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final chips = find.byType(ChoiceChip);
+    List<Offset> chipPositions() => [
+      for (var i = 0; i < chips.evaluate().length; i++)
+        tester.getTopLeft(chips.at(i)),
+    ];
+    final positions = chipPositions();
+    expect(
+      tester.getBottomLeft(find.text('API 미연결')).dy,
+      lessThan(tester.getTopLeft(find.text('학생 이름 검색')).dy),
+    );
+    expect(
+      tester.getBottomLeft(find.text('날짜 선택')).dy,
+      lessThan(tester.getTopLeft(find.text('전체 채점 0')).dy),
+    );
+    expect(
+      tester.getBottomLeft(chips.last).dy,
+      lessThan(tester.getTopLeft(find.text('전체 채점 0')).dy),
+    );
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(chipPositions(), positions);
+    expect(
+      tester.getBottomLeft(chips.last).dy,
+      lessThan(tester.getTopLeft(find.text('선택 삭제 1')).dy),
+    );
+  });
+
   testWidgets(
     'filters split not requested from queued and rows show sending time',
     (tester) async {

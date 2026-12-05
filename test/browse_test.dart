@@ -141,10 +141,107 @@ void main() {
   );
 
   testWidgets(
+    'date filter uses a single removable chip without a separate all-dates button',
+    (t) async {
+      final semanticsHandle = t.ensureSemantics();
+      try {
+        await mount(t);
+        final chipFinder = find.byType(InputChip);
+        expect(chipFinder, findsOneWidget);
+        expect(
+          find.descendant(of: chipFinder, matching: find.text('날짜')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: chipFinder,
+            matching: find.byIcon(Icons.calendar_today),
+          ),
+          findsOneWidget,
+        );
+        expect(t.widget<InputChip>(chipFinder).selected, isFalse);
+        expect(t.widget<InputChip>(chipFinder).onDeleted, isNull);
+        expect(find.text('날짜 선택'), findsNothing);
+        expect(find.text('전체 날짜'), findsNothing);
+        expect(find.byTooltip('날짜 필터 해제'), findsNothing);
+
+        Future<void> pickDate(String input) async {
+          await t.tap(find.byIcon(Icons.edit_outlined));
+          await t.pumpAndSettle();
+          await t.enterText(find.byType(TextField).last, input);
+          await t.tap(find.text('선택'));
+          await t.pumpAndSettle();
+        }
+
+        await t.tap(chipFinder);
+        await t.pumpAndSettle();
+        await pickDate('12/04/2026');
+
+        expect(chipFinder, findsOneWidget);
+        final dec4 = formatDate(DateTime(2026, 12, 4));
+        expect(
+          find.descendant(of: chipFinder, matching: find.text(dec4)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: chipFinder,
+            matching: find.byIcon(Icons.calendar_today),
+          ),
+          findsOneWidget,
+        );
+        expect(t.widget<InputChip>(chipFinder).selected, isTrue);
+        expect(t.widget<InputChip>(chipFinder).showCheckmark, isFalse);
+        expect(find.text('전체 날짜'), findsNothing);
+        expect(find.text('시험 A'), findsOneWidget);
+        expect(find.text('시험 B'), findsNothing);
+
+        final clearChip = find.byTooltip('날짜 필터 해제');
+        expect(clearChip, findsOneWidget);
+        expect(
+          find.descendant(of: clearChip, matching: find.byIcon(Icons.clear)),
+          findsOneWidget,
+        );
+        expect(t.getSemantics(clearChip).tooltip, '날짜 필터 해제');
+
+        // Tapping the selected chip label reopens the date picker to change date.
+        await t.tap(find.text(dec4));
+        await t.pumpAndSettle();
+        await pickDate('12/05/2026');
+
+        final dec5 = formatDate(DateTime(2026, 12, 5));
+        expect(
+          find.descendant(of: chipFinder, matching: find.text(dec5)),
+          findsOneWidget,
+        );
+        expect(find.text('시험 A'), findsNothing);
+        expect(find.text('시험 B'), findsOneWidget);
+
+        // Tapping the clear icon removes the date filter.
+        await t.tap(clearChip);
+        await t.pumpAndSettle();
+
+        expect(c.gradingListDate, isNull);
+        expect(
+          find.descendant(of: chipFinder, matching: find.text('날짜')),
+          findsOneWidget,
+        );
+        expect(t.widget<InputChip>(chipFinder).selected, isFalse);
+        expect(find.byTooltip('날짜 필터 해제'), findsNothing);
+        expect(find.text('전체 날짜'), findsNothing);
+        expect(find.text('시험 A'), findsOneWidget);
+        expect(find.text('시험 B'), findsOneWidget);
+      } finally {
+        semanticsHandle.dispose();
+      }
+    },
+  );
+
+  testWidgets(
     'empty results name the active date, student, and status and reset them',
     (t) async {
       await mount(t);
-      await t.tap(find.text('날짜 선택'));
+      await t.tap(find.widgetWithText(InputChip, '날짜'));
       await t.pumpAndSettle();
       await t.tap(find.byIcon(Icons.edit_outlined));
       await t.pumpAndSettle();
@@ -172,7 +269,7 @@ void main() {
         t.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,
       );
-      expect(find.text('날짜 선택'), findsOneWidget);
+      expect(find.widgetWithText(InputChip, '날짜'), findsOneWidget);
       expect(
         t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전체 2')).selected,
         isTrue,

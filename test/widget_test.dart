@@ -63,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('채점하기').last);
     await tester.pumpAndSettle();
-    final dateButton = find.text('날짜 선택');
+    final dateButton = find.widgetWithText(InputChip, '날짜');
     await tester.ensureVisible(dateButton);
     await tester.tap(dateButton);
     await tester.pumpAndSettle();

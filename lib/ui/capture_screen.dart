@@ -85,7 +85,7 @@ class _CaptureScreenState extends State<CaptureScreen>
           .where((s) => s.id == draft.submissionId)
           .firstOrNull;
     }
-    student.addListener(stashDraft);
+    student.addListener(() => change(() {}));
     exam.addListener(() => change(() {}));
   }
 
@@ -251,8 +251,12 @@ class _CaptureScreenState extends State<CaptureScreen>
             onSettings: widget.onSettings,
             onEdit: edit,
           )
-        else
+        else ...[
+          if ((student.text.isNotEmpty || pages.isNotEmpty) &&
+              c.draftError == null)
+            const DraftSavedIndicator(),
           saveForm(c),
+        ],
       ],
     );
   }
@@ -288,9 +292,7 @@ class _CaptureScreenState extends State<CaptureScreen>
               enabled: editing == null,
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
-            const SizedBox(height: 12),
-            const Text('사진과 입력 내용은 자동으로 임시 저장됩니다.'),
-            const SizedBox(height: 12),
+            const SizedBox(height: 24),
             Wrap(
               spacing: 12,
               runSpacing: 12,

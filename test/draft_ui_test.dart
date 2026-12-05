@@ -70,6 +70,7 @@ void main() {
       );
       expect(find.text('원래대로'), findsOneWidget);
       expect(find.text('1,apple'), findsNothing);
+      expect(find.text('임시 저장됨'), findsOneWidget);
       await tester.enterText(input('문제 이름'), 'Edited key');
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
@@ -138,6 +139,7 @@ void main() {
       expect(c.drafts[DraftKind.submission]!.photos, isEmpty);
       expect(c.drafts[DraftKind.submission]!.student, isEmpty);
       expect(c.drafts[DraftKind.key]!.photos, hasLength(1));
+      expect(find.text('임시 저장됨'), findsNothing);
       // The saved notice offers a shortcut yet still goes away by itself.
       expect(find.textContaining('회차 저장됨'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));

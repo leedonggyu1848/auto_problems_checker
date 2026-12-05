@@ -238,11 +238,8 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeading('답안지'),
-        if (name.text.isNotEmpty || pages.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text('작성 중인 작업은 자동으로 임시 저장됩니다.'),
-          ),
+        if ((name.text.isNotEmpty || pages.isNotEmpty) && c.draftError == null)
+          const DraftSavedIndicator(),
         TwoColumns(
           Panel(
             key: editorKey,

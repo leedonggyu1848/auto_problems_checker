@@ -221,6 +221,38 @@ class Panel extends StatelessWidget {
   );
 }
 
+/// Small status shown on editor screens while unsaved work is kept as a
+/// draft; the screen hides it when there is no input.
+class DraftSavedIndicator extends StatelessWidget {
+  const DraftSavedIndicator({super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Tooltip(
+      message: '작성 중인 내용이 자동으로 임시 저장되었습니다',
+      child: MergeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_done_outlined,
+              size: 16,
+              color: Color(0xff6b7a70),
+              semanticLabel: '임시 저장 완료',
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '임시 저장됨',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: const Color(0xff6b7a70)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Shown where an action needs the API but none is connected, with a button
 /// that opens the API settings.
 class ApiMissingNotice extends StatelessWidget {

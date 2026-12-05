@@ -11,6 +11,6 @@
 
 DocumentPhotoScanner는 두 화면의 scanner 인자로 주입합니다. 테스트는 가짜 스캐너와 photoPicker를 사용합니다. 네이티브 채널 테스트는 옵션과 플러그인의 취소 오류 메시지를 확인합니다.
 
-패키지는 google_mlkit_document_scanner 0.7.2를 사용합니다. 패키지의 Android minSdk 21 요구 사항을 Flutter 3.50.1 기본값 24가 충족하므로 Android 설정을 변경하지 않았습니다.
+패키지는 google_mlkit_document_scanner 0.7.2를 사용합니다. 패키지의 Android minSdk 21 요구 사항은 Flutter 3.50.1 기본값 24가 충족하며, R8 Full Mode에서 `CommonComponentRegistrar` 기본 생성자가 제거되지 않도록 `android/app/proguard-rules.pro`에 `ComponentRegistrar` 보존 규칙을 추가하고 `AndroidManifest.xml`의 `<queries>`에 `com.google.android.gms.mlkit.ACTION_SCAN_DOCUMENT`를 선언했습니다.
 
 실제 Android 기기의 연속 촬영, Play 서비스 모듈 다운로드, 기기별 취소 동작은 확인하지 않았습니다.

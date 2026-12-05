@@ -37,6 +37,9 @@ void main() {
     await tester.tap(find.text('촬영'));
     await tester.pumpAndSettle();
     expect(find.text('사진 1장 추가됨'), findsOneWidget);
+    expect(find.text('1 / 10장'), findsOneWidget);
+    expect(find.textContaining('한 장씩 추가할 수 있습니다'), findsNothing);
+    expect(find.textContaining('촬영을 마친 뒤 저장하세요'), findsNothing);
     expect(find.byType(Image), findsOneWidget);
     await tester.tap(find.text('한 장 더 촬영'));
     await tester.pumpAndSettle();
@@ -45,6 +48,7 @@ void main() {
     await tester.tap(find.text('촬영'));
     await tester.pumpAndSettle();
     expect(find.text('사진 2장 추가됨'), findsOneWidget);
+    expect(find.text('2 / 10장'), findsOneWidget);
     await tester.tap(find.text('촬영 완료'));
     await tester.pumpAndSettle();
     expect(again, isFalse);
@@ -77,6 +81,9 @@ void main() {
     await tester.tap(find.text('촬영'));
     await tester.pumpAndSettle();
     expect(find.text('사진 20장 추가됨'), findsOneWidget);
+    expect(find.text('20 / 20장'), findsOneWidget);
+    expect(find.textContaining('추가했습니다'), findsNothing);
+    expect(find.textContaining('촬영을 마치고 저장하세요'), findsNothing);
     expect(find.text('한 장 더 촬영'), findsNothing);
     expect(find.text('촬영 완료'), findsOneWidget);
     await tester.tapAt(const Offset(5, 5));

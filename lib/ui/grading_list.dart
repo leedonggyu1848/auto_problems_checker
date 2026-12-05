@@ -581,67 +581,75 @@ class _ExamGroup extends StatelessWidget {
           if (!collapsed) const SizedBox(height: 8),
           if (!collapsed)
             for (final entry in students.entries)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Divider(),
-                  InkWell(
-                    onTap: () => toggleStudent(entry.key),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  entry.key,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  entry.value
-                                      .map((s) => '${s.attempt}회차')
-                                      .join(' · '),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip:
-                                '${entry.key} 회차 ${c.collapsedStudents.contains((exam, entry.key)) ? '펼치기' : '접기'}',
-                            onPressed: () => toggleStudent(entry.key),
-                            icon: Icon(
-                              c.collapsedStudents.contains((exam, entry.key))
-                                  ? Icons.chevron_right
-                                  : Icons.expand_more,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (!c.collapsedStudents.contains((exam, entry.key)))
-                    for (final s in entry.value)
-                      _SubmissionTile(
-                        key: returnTarget?.id == s.id
-                            ? returnTarget!.key
-                            : null,
-                        controller: c,
-                        submission: s,
-                        onGrade: () => onGrade(s),
-                        onDelete: () => onDelete(s),
-                        onEdit: () => onEdit(s),
-                        onResult: onResult,
-                        checked: selected.contains(s.id),
-                        onCheck: (v) => onSelect([s.id], v),
-                      ),
-                ],
-              ),
+              _studentSection(context, c, entry.key, entry.value),
         ],
       ),
+    );
+  }
+
+  Widget _studentSection(
+    BuildContext context,
+    AppController c,
+    String student,
+    List<Submission> attempts,
+  ) {
+    final studentCollapsed = c.collapsedStudents.contains((exam, student));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        InkWell(
+          onTap: () => toggleStudent(student),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          student,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      if (studentCollapsed) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '${attempts.length}회',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '$student 회차 ${studentCollapsed ? '펼치기' : '접기'}',
+                  onPressed: () => toggleStudent(student),
+                  icon: Icon(
+                    studentCollapsed ? Icons.chevron_right : Icons.expand_more,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (!studentCollapsed)
+          for (final s in attempts)
+            _SubmissionTile(
+              key: returnTarget?.id == s.id ? returnTarget!.key : null,
+              controller: c,
+              submission: s,
+              onGrade: () => onGrade(s),
+              onDelete: () => onDelete(s),
+              onEdit: () => onEdit(s),
+              onResult: onResult,
+              checked: selected.contains(s.id),
+              onCheck: (v) => onSelect([s.id], v),
+            ),
+      ],
     );
   }
 

@@ -754,7 +754,9 @@ void main() {
         findsNWidgets(2),
         reason: 'one student header per exam',
       );
-      expect(find.text('1회차 · 2회차'), findsOneWidget);
+      expect(find.text('1회차 · 2회차'), findsNothing);
+      expect(find.text('2회'), findsNothing);
+      expect(find.text('1회'), findsNothing);
       final first = find.byKey(
         const ValueKey(('submission', 'Day 1', '민수', 1)),
       );
@@ -767,6 +769,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(first, findsNothing);
       expect(second, findsNothing);
+      expect(find.text('2회'), findsOneWidget);
+      expect(find.text('1회차 · 2회차'), findsNothing);
       expect(
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,
@@ -789,8 +793,10 @@ void main() {
         findsNothing,
         reason: 'student stays collapsed after exam is reopened',
       );
+      expect(find.text('2회'), findsOneWidget);
       await tester.tap(find.byTooltip('민수 회차 펼치기'));
       await tester.pumpAndSettle();
+      expect(find.text('2회'), findsNothing);
       expect(first, findsOneWidget);
       expect(second, findsOneWidget);
       expect(

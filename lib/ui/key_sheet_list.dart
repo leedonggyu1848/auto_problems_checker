@@ -55,6 +55,26 @@ class KeySheetList extends StatelessWidget {
     builder: (_) => KeyReviewDialog(controller: controller, sheet: sheet),
   );
 
+  Future<void> delete(BuildContext context, KeySheet sheet) async {
+    final yes = await confirm(
+      context,
+      title: '${sheet.exam} 사진 ${sheet.imagePaths.length}장 삭제',
+      body: sheet.items != null
+          ? '추출한 내용과 검수 중인 수정도 함께 삭제합니다.'
+          : '저장된 사진을 삭제합니다.',
+      action: '삭제',
+    );
+    if (!yes || !context.mounted) return;
+    final ok = await controller.run('삭제 중', () async {
+      await controller.deleteSheet(sheet.id);
+      return true;
+    });
+    if (ok == true && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('삭제됨')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller, waiting = c.sheetsToExtract.length;
@@ -143,7 +163,7 @@ class KeySheetList extends StatelessWidget {
               ),
               'edit' => onEdit(k),
               'again' => extract(context, k),
-              'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
+              'delete' => delete(context, k),
               _ => null,
             },
             itemBuilder: (_) => [

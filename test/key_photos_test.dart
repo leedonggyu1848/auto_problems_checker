@@ -224,8 +224,9 @@ Here is the reference:
     PhotoProvider provider,
     List<Uint8List> photos, {
     MemoryStore? store,
+    Size size = const Size(1300, 1800),
   }) async {
-    tester.view.physicalSize = const Size(1300, 1800);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -647,14 +648,166 @@ Here is the reference:
     await tester.tap(find.byTooltip('더 보기'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('삭제'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 2 사진 1장 삭제'), findsOneWidget);
+    expect(find.text('저장된 사진을 삭제합니다.'), findsOneWidget);
+    expect(find.textContaining('추출한 내용'), findsNothing);
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(c.keySheets, hasLength(1));
+    expect(File(photo).existsSync(), isTrue);
+    expect(find.text('삭제됨'), findsNothing);
+
+    await tester.tap(find.byTooltip('더 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
     await settle(
       tester,
-      () => c.keySheets.isEmpty && !File(photo).existsSync(),
+      () => c.keySheets.isEmpty && !c.busy && !File(photo).existsSync(),
     );
     expect(c.keySheets, isEmpty);
     expect(File(photo).existsSync(), isFalse);
+    expect(find.text('삭제됨'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'deleting an extracted sheet confirms with an extraction-loss warning',
+    (tester) async {
+      final first = Uint8List.fromList(
+            img.encodeJpg(img.Image(width: 20, height: 20)),
+          ),
+          second = Uint8List.fromList(
+            img.encodeJpg(img.Image(width: 30, height: 30)),
+          );
+      final c = await openKeys(tester, PhotoProvider(), [first, second]);
+      await tester.enterText(find.byType(TextField).first, 'Day 15');
+      await tester.tap(find.text('사진 추가'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('사진 2장 저장'));
+      await settle(tester, () => c.keySheets.isNotEmpty);
+      await tester.tap(find.text('정답 추출'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('전송'));
+      await settle(
+        tester,
+        () => find.byType(KeyReviewDialog).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+      final photos = List<String>.from(c.keySheets.single.imagePaths);
+      expect(photos, hasLength(2));
+      expect(c.keySheets.single.items, isNotNull);
+
+      await tester.tap(find.byTooltip('더 보기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('삭제'));
+      await tester.pumpAndSettle();
+      expect(find.text('Day 15 사진 2장 삭제'), findsOneWidget);
+      expect(find.text('추출한 내용과 검수 중인 수정도 함께 삭제합니다.'), findsOneWidget);
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      expect(c.keySheets, hasLength(1));
+      expect(c.keySheets.single.items, isNotNull);
+      expect(photos.every((p) => File(p).existsSync()), isTrue);
+      expect(find.text('삭제됨'), findsNothing);
+
+      await tester.tap(find.byTooltip('더 보기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await settle(
+        tester,
+        () =>
+            c.keySheets.isEmpty &&
+            !c.busy &&
+            photos.every((p) => !File(p).existsSync()),
+      );
+      expect(c.keySheets, isEmpty);
+      expect(photos.any((p) => File(p).existsSync()), isFalse);
+      expect(find.text('삭제됨'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'delete confirmation scrolls long exam names and keeps buttons reachable at 360dp',
+    (tester) async {
+      final image = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 20, height: 20)),
+      );
+      final longName = List.filled(22, '중간고사 영어 주관식').join(' ');
+      expect(longName.length, greaterThan(200));
+      final c = await openKeys(
+        tester,
+        PhotoProvider(),
+        const [],
+        size: const Size(360, 640),
+      );
+      late String photo;
+      await tester.runAsync(() async {
+        final saved = await c.saveKeySheet(longName, [image]);
+        await c.extractSheet(saved.id);
+        photo = saved.imagePaths.single;
+      });
+      await tester.pumpAndSettle();
+
+      final more = find.byTooltip('더 보기');
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('삭제'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(find.text('$longName 사진 1장 삭제'), findsOneWidget);
+      final warning = find.text('추출한 내용과 검수 중인 수정도 함께 삭제합니다.');
+      expect(warning, findsOneWidget);
+
+      final cancelButton = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(TextButton, '취소'),
+      );
+      final deleteButton = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(FilledButton, '삭제'),
+      );
+      expect(tester.getRect(cancelButton).bottom, lessThanOrEqualTo(640));
+      expect(tester.getRect(deleteButton).bottom, lessThanOrEqualTo(640));
+
+      await tester.ensureVisible(warning);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(warning).top, greaterThanOrEqualTo(0));
+      expect(tester.getRect(warning).bottom, lessThanOrEqualTo(640));
+      expect(tester.getRect(cancelButton).bottom, lessThanOrEqualTo(640));
+      expect(tester.getRect(deleteButton).bottom, lessThanOrEqualTo(640));
+
+      await tester.tap(cancelButton);
+      await tester.pumpAndSettle();
+      expect(c.keySheets, hasLength(1));
+      expect(File(photo).existsSync(), isTrue);
+
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(deleteButton);
+      await settle(
+        tester,
+        () => c.keySheets.isEmpty && !c.busy && !File(photo).existsSync(),
+      );
+      expect(c.keySheets, isEmpty);
+      expect(File(photo).existsSync(), isFalse);
+      expect(find.text('삭제됨'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'a saved sheet opens in the editor and its photos can be changed',
     (tester) async {

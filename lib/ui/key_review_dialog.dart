@@ -10,6 +10,7 @@ import 'reference_editor.dart';
 
 /// Review of an extracted sheet: the photos beside the editable reference.
 /// "나중에 계속" keeps the edits; "저장" registers the answer key.
+/// Closing with X or back while the JSON changed asks before discarding.
 class KeyReviewDialog extends StatefulWidget {
   final AppController controller;
   final KeySheet? sheet;
@@ -34,8 +35,11 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
       widget.answerKey?.items ?? widget.sheet?.items ?? const [],
     ),
   );
+  late final String original = reference.text;
   bool confirmed = false;
   int page = 0;
+
+  bool get changed => reference.text != original;
 
   @override
   void dispose() {
@@ -71,6 +75,49 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
       return true;
     });
     if (ok == true && mounted) Navigator.pop(context);
+  }
+
+  /// Asks what to do with unsaved edits when closed by X or back.
+  Future<void> confirmClose(bool canKeep) async {
+    final choice = await showDialog<_Close>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('변경 내용이 있습니다'),
+        content: Text(
+          widget.answerKey != null
+              ? '저장하지 않은 JSON 수정 내용을 버리고 닫을까요?'
+              : canKeep
+              ? '고친 내용을 보관하고 닫을까요?'
+              : 'JSON 오류가 있어 보관할 수 없습니다. 버리고 닫을까요?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, _Close.edit),
+            child: const Text('계속 편집'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, _Close.discard),
+            child: const Text('버리고 닫기'),
+          ),
+          if (widget.answerKey == null)
+            FilledButton(
+              onPressed: canKeep
+                  ? () => Navigator.pop(context, _Close.keep)
+                  : null,
+              child: const Text('보관하고 닫기'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case _Close.keep:
+        await keep();
+      case _Close.discard:
+        Navigator.pop(context);
+      case _Close.edit || null:
+        break;
+    }
   }
 
   @override
@@ -116,36 +163,42 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         onChanged: () => setState(() => confirmed = false),
       ),
     );
-    return Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      child: SizedBox(
-        width: 1200,
-        height: 860,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${widget.answerKey?.name ?? widget.sheet!.exam} ${widget.answerKey != null ? 'JSON 수정' : '검수'}',
-                      style: Theme.of(context).textTheme.titleMedium,
+    return PopScope(
+      canPop: !changed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) confirmClose(e.error == null);
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: SizedBox(
+          width: 1200,
+          height: 860,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${widget.answerKey?.name ?? widget.sheet!.exam} ${widget.answerKey != null ? 'JSON 수정' : '검수'}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                    tooltip: '닫기',
-                  ),
-                ],
+                    IconButton(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.close),
+                      tooltip: '닫기',
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            _reviewContent(paths, editor, photo),
-            const Divider(height: 1),
-            _reviewActions(pending, e, context),
-          ],
+              const Divider(height: 1),
+              _reviewContent(paths, editor, photo),
+              const Divider(height: 1),
+              _reviewActions(pending, e, context),
+            ],
+          ),
         ),
       ),
     );
@@ -226,3 +279,5 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
     ),
   );
 }
+
+enum _Close { keep, discard, edit }

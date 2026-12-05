@@ -84,7 +84,7 @@ void main() {
     expect(exits.where((m) => m == 'SystemNavigator.pop'), hasLength(1));
   });
 
-  testWidgets('results open from the grading list and lead back to it', (
+  testWidgets('grading filters survive navigation and refresh after checking', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1300, 1600);
@@ -107,6 +107,16 @@ void main() {
       ),
     ];
     c.submissions = withOrphanResults(c.submissions, c.results);
+    c.submissions.add(
+      Submission(
+        id: 'unlinked',
+        exam: 'Day 2',
+        student: '나',
+        attempt: 1,
+        imagePaths: const [],
+        savedAt: DateTime(2025),
+      ),
+    );
     await tester.pumpWidget(WordmarkApp(controller: c));
     expect(find.text('채점 결과'), findsNothing, reason: 'no result tab');
     expect(find.text('채점 이력'), findsNothing, reason: 'no history tab');
@@ -118,6 +128,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('채점 목록').first);
     await tester.pumpAndSettle();
+    final unchecked = find.widgetWithText(ChoiceChip, '확인 전 1');
+    await tester.tap(unchecked);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(unchecked).selected, isTrue);
+    expect(find.text('가'), findsOneWidget);
+    expect(find.text('나'), findsNothing);
+
     await tester.tap(find.text('결과'));
     await tester.pumpAndSettle();
     expect(find.text('Day 1 · 가 · 1회차'), findsOneWidget);
@@ -126,6 +147,48 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
     await tester.pumpAndSettle();
     expect(c.gradingView, isTrue);
+    expect(tester.widget<ChoiceChip>(unchecked).selected, isTrue);
+    expect(find.text('나'), findsNothing);
+
+    await tester.tap(find.text('결과'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+      for (var i = 0; i < 100 && (c.busy || !c.results.single.checked); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(c.results.single.checked, isTrue);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '확인 전 0'))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('답안 없음'), findsOneWidget);
+    expect(find.text('가'), findsNothing);
+    expect(find.text('나'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '더보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MenuItemButton, '확인 완료 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '확인 완료 1'))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('가'), findsOneWidget);
+    expect(find.text('나'), findsNothing);
+
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(

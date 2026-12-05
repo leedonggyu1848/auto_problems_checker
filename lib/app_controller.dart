@@ -65,6 +65,9 @@ class AppController extends ChangeNotifier {
 
   bool _gradingView = false;
 
+  /// The last status filter selected in the grading list during this session.
+  GradingListFilter gradingListFilter = GradingListFilter.all;
+
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};

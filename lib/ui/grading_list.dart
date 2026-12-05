@@ -13,31 +13,18 @@ import 'widgets.dart';
 import 'grading_progress.dart';
 import '../domain/grading_status.dart';
 
-enum _Filter {
-  all('전체'),
-
-  /// Linked to a key, never requested and not graded yet.
-  notRequested('채점 전'),
-
-  /// Reserved in a running batch, waiting for a free send slot.
-  queued('전송 대기'),
-  sending('전송 중'),
-  unlinked('미연결'),
-  failed('실패'),
-
-  /// Graded, and no teacher has checked the result yet.
-  unchecked('확인 전'),
-
-  /// Graded and checked on the result screen.
-  checked('확인 완료');
-
-  final String label;
-  const _Filter(this.label);
-
-  /// Filters shown as chips; the rest sit behind the more button.
-  static const primary = [all, notRequested, unchecked];
-  static const more = [queued, sending, unlinked, failed, checked];
-}
+const _primaryFilters = [
+  GradingListFilter.all,
+  GradingListFilter.notRequested,
+  GradingListFilter.unchecked,
+];
+const _moreFilters = [
+  GradingListFilter.queued,
+  GradingListFilter.sending,
+  GradingListFilter.unlinked,
+  GradingListFilter.failed,
+  GradingListFilter.checked,
+];
 
 /// "20초", "1분 20초" or "1시간 5분": how long a request has been sending.
 String elapsedLabel(Duration d) {
@@ -69,7 +56,7 @@ class GradingList extends StatefulWidget {
 }
 
 class _GradingListState extends State<GradingList> {
-  var filter = _Filter.all;
+  GradingListFilter get filter => widget.controller.gradingListFilter;
   final search = TextEditingController();
   DateTime? date;
 
@@ -134,19 +121,21 @@ class _GradingListState extends State<GradingList> {
     if (mounted) setState(() => selected.removeAll(targets.map((s) => s.id)));
   }
 
-  _Filter statusOf(Submission s) {
+  GradingListFilter statusOf(Submission s) {
     final c = widget.controller;
     if (c.isGrading(s.id)) {
       return c.gradingStatus(s.id) == GradingStatus.waiting
-          ? _Filter.queued
-          : _Filter.sending;
+          ? GradingListFilter.queued
+          : GradingListFilter.sending;
     }
-    if (s.error != null) return _Filter.failed;
+    if (s.error != null) return GradingListFilter.failed;
     if (c.isGraded(s)) {
-      return c.isUnchecked(s) ? _Filter.unchecked : _Filter.checked;
+      return c.isUnchecked(s)
+          ? GradingListFilter.unchecked
+          : GradingListFilter.checked;
     }
-    if (c.keyFor(s) == null) return _Filter.unlinked;
-    return _Filter.notRequested;
+    if (c.keyFor(s) == null) return GradingListFilter.unlinked;
+    return GradingListFilter.notRequested;
   }
 
   Future<bool> confirmSend(int photos) async =>
@@ -253,13 +242,13 @@ class _GradingListState extends State<GradingList> {
         .where((s) => c.keyFor(s) != null && !c.isGrading(s.id))
         .length;
     final deletable = chosen.any((s) => c.isGrading(s.id)) ? 0 : chosen.length;
-    final counts = {for (final f in _Filter.values) f: 0};
+    final counts = {for (final f in GradingListFilter.values) f: 0};
     for (final s in c.submissions) {
       counts[statusOf(s)] = counts[statusOf(s)]! + 1;
     }
-    counts[_Filter.all] = c.submissions.length;
+    counts[GradingListFilter.all] = c.submissions.length;
     final shown = c.submissions
-        .where((s) => filter == _Filter.all || statusOf(s) == filter)
+        .where((s) => filter == GradingListFilter.all || statusOf(s) == filter)
         .where(
           (s) =>
               normalizeStudentName(s.student)
@@ -345,7 +334,7 @@ class _GradingListState extends State<GradingList> {
   }
 
   Widget _listActions(
-    Map<_Filter, int> counts,
+    Map<GradingListFilter, int> counts,
     List<Submission> ready,
     AppController c,
     int gradable,
@@ -356,23 +345,23 @@ class _GradingListState extends State<GradingList> {
     runSpacing: 8,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      for (final f in _Filter.primary)
+      for (final f in _primaryFilters)
         ChoiceChip(
           label: Text('${f.label} ${counts[f]}'),
           selected: filter == f,
-          onSelected: (_) => setState(() => filter = f),
+          onSelected: (_) => setState(() => c.gradingListFilter = f),
         ),
       MenuAnchor(
         menuChildren: [
-          for (final f in _Filter.more)
+          for (final f in _moreFilters)
             MenuItemButton(
               leadingIcon: Icon(filter == f ? Icons.check : null, size: 18),
-              onPressed: () => setState(() => filter = f),
+              onPressed: () => setState(() => c.gradingListFilter = f),
               child: Text('${f.label} ${counts[f]}'),
             ),
         ],
         builder: (context, menu, _) {
-          final active = _Filter.more.contains(filter);
+          final active = _moreFilters.contains(filter);
           return ChoiceChip(
             avatar: const Icon(Icons.expand_more, size: 18),
             label: Text(active ? '${filter.label} ${counts[filter]}' : '더보기'),
@@ -747,22 +736,22 @@ class _SubmissionTile extends StatelessWidget {
             ].join(' · '),
           )
         : failed
-        ? (Icons.error_outline, _red, _Filter.failed.label)
+        ? (Icons.error_outline, _red, GradingListFilter.failed.label)
         : result != null && result.checked
         ? (
             Icons.check_circle,
             green,
-            '${result.score.toStringAsFixed(0)}점 · ${_Filter.checked.label}',
+            '${result.score.toStringAsFixed(0)}점 · ${GradingListFilter.checked.label}',
           )
         : result != null
         ? (
             Icons.rate_review_outlined,
             _amber,
-            '${result.score.toStringAsFixed(0)}점 · ${_Filter.unchecked.label}',
+            '${result.score.toStringAsFixed(0)}점 · ${GradingListFilter.unchecked.label}',
           )
         : c.keyFor(s) == null
-        ? (Icons.link_off, _amber, _Filter.unlinked.label)
-        : (Icons.schedule, ink, _Filter.notRequested.label);
+        ? (Icons.link_off, _amber, GradingListFilter.unlinked.label)
+        : (Icons.schedule, ink, GradingListFilter.notRequested.label);
     final date = s.savedAt.toLocal().toString().substring(5, 16);
     void openResult() {
       c.current = result;

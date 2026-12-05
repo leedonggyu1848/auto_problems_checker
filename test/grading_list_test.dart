@@ -71,7 +71,7 @@ void main() {
       lessThan(tester.getTopLeft(find.text('학생 이름 검색')).dy),
     );
     expect(
-      tester.getBottomLeft(find.text('날짜 선택')).dy,
+      tester.getBottomLeft(find.widgetWithText(InputChip, '날짜')).dy,
       lessThan(tester.getTopLeft(find.text('전체 채점 0')).dy),
     );
     expect(

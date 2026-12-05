@@ -363,36 +363,38 @@ class _GradingListState extends State<GradingList> {
     );
   }
 
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      helpText: '날짜 선택',
+      cancelText: '취소',
+      confirmText: '선택',
+      fieldLabelText: '날짜',
+      fieldHintText: '연도. 월. 일.',
+      errorFormatText: '날짜 형식을 확인하세요.',
+      errorInvalidText: '선택할 수 없는 날짜입니다.',
+      initialDate: date ?? DateTime.now(),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked != null && mounted) setState(() => date = picked);
+  }
+
   Widget _filters(Map<GradingListFilter, int> counts, AppController c) => Wrap(
     spacing: 8,
     runSpacing: 8,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      OutlinedButton.icon(
-        icon: const Icon(Icons.calendar_today),
-        label: Text(date == null ? '날짜 선택' : formatDate(date!)),
-        onPressed: () async {
-          final picked = await showDatePicker(
-            context: context,
-            helpText: '날짜 선택',
-            cancelText: '취소',
-            confirmText: '선택',
-            fieldLabelText: '날짜',
-            fieldHintText: '연도. 월. 일.',
-            errorFormatText: '날짜 형식을 확인하세요.',
-            errorInvalidText: '선택할 수 없는 날짜입니다.',
-            initialDate: date ?? DateTime.now(),
-            firstDate: DateTime(1900),
-            lastDate: DateTime(2100, 12, 31),
-          );
-          if (picked != null && mounted) setState(() => date = picked);
-        },
+      InputChip(
+        avatar: const Icon(Icons.calendar_today, size: 18),
+        label: Text(date == null ? '날짜' : formatDate(date!)),
+        selected: date != null,
+        showCheckmark: false,
+        tooltip: date == null ? '날짜 선택' : '날짜 변경',
+        deleteButtonTooltipMessage: '날짜 필터 해제',
+        onPressed: _pickDate,
+        onDeleted: date == null ? null : () => setState(() => date = null),
       ),
-      if (date != null)
-        TextButton(
-          onPressed: () => setState(() => date = null),
-          child: const Text('전체 날짜'),
-        ),
       for (final f in _primaryFilters)
         ChoiceChip(
           label: Text('${f.label} ${counts[f]}'),

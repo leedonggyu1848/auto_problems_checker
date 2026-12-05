@@ -261,7 +261,7 @@ void main() {
     await tester.enterText(search, '김민');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('날짜 선택'));
+    await tester.tap(find.widgetWithText(InputChip, '날짜'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
@@ -150,7 +151,7 @@ void main() {
       await t.enterText(find.byType(TextField).last, '12/04/2026');
       await t.tap(find.text('선택'));
       await t.pumpAndSettle();
-      expect(find.text('12월 4일 결과'), findsOneWidget);
+      expect(find.text(formatDate(DateTime(2026, 12, 4))), findsOneWidget);
       expect(find.text('시험 B'), findsNothing);
       await t.enterText(find.byType(TextField), '민 수');
       await t.pump();
@@ -160,7 +161,9 @@ void main() {
       await t.tap(find.text('확인 전 0'));
       await t.pump();
       expect(
-        find.text('확인 전 · 학생 이름 “민 수” · 2026년 12월 4일 조건에 맞는 답안이 없습니다'),
+        find.text(
+          '확인 전 · 학생 이름 “민 수” · ${formatDate(DateTime(2026, 12, 4))} 조건에 맞는 답안이 없습니다',
+        ),
         findsOneWidget,
       );
       await t.tap(find.text('전체 답안 보기'));

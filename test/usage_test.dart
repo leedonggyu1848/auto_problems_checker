@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wordmark/ui/format_date.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
@@ -199,9 +200,9 @@ void main() {
             .height,
     };
     expect(heights, hasLength(1));
-    expect(find.text(dayKey(today)), findsOneWidget);
+    expect(find.text(formatDate(today)), findsOneWidget);
     expect(
-      find.text(dayKey(today.subtract(const Duration(days: 60)))),
+      find.text(formatDate(today.subtract(const Duration(days: 60)))),
       findsNothing,
       reason: 'outside the 30-day table',
     );
@@ -212,7 +213,7 @@ void main() {
     await tester.tap(find.text('90일'));
     await tester.pumpAndSettle();
     expect(
-      find.text(dayKey(today.subtract(const Duration(days: 60)))),
+      find.text(formatDate(today.subtract(const Duration(days: 60)))),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

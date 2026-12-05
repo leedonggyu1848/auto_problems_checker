@@ -265,7 +265,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
-    final dateLabel = find.text('${today.month}월 ${today.day}일 결과');
+    final dateLabel = find.text('${today.month}월 ${today.day}일');
     final row = find.byKey(const ValueKey(('submission', 'Day 1', '김민수', 12)));
     final checkbox = find.descendant(of: row, matching: find.byType(Checkbox));
     final result = find.descendant(of: row, matching: find.text('결과'));

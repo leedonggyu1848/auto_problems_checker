@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../domain/models.dart';
+import 'format_date.dart';
 import 'widgets.dart';
 
 /// Categorical slots 1 and 2 of the reference palette, validated as a pair.
@@ -215,7 +216,7 @@ class _UsageChartState extends State<UsageChart> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${d.day.month}월 ${d.day.day}일',
+                    formatDate(d.day),
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 4),
@@ -414,8 +415,6 @@ class _UsageTable extends StatelessWidget {
         style: style,
       ),
     );
-    final narrow = MediaQuery.sizeOf(context).width < 600;
-    String date(DateTime d) => narrow ? dayKey(d).substring(5) : dayKey(d);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -442,7 +441,7 @@ class _UsageTable extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
-                  cell(date(d.day), end: false),
+                  cell(formatDate(d.day), end: false),
                   cell('${d.usage.requests}'),
                   cell(groupDigits(d.usage.input)),
                   cell(groupDigits(d.usage.output)),

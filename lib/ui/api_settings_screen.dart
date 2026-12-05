@@ -160,10 +160,13 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
       children: [
         PageHeading(
           'API 설정',
-          action: TextButton.icon(
-            onPressed: c.busy ? null : widget.onBack,
-            icon: const Icon(Icons.arrow_back),
-            label: const Text('설정으로 돌아가기'),
+          leading: Tooltip(
+            message: '설정으로 돌아가기',
+            excludeFromSemantics: true,
+            child: IconButton(
+              onPressed: c.busy ? null : widget.onBack,
+              icon: const Icon(Icons.arrow_back, semanticLabel: '설정으로 돌아가기'),
+            ),
           ),
         ),
         TwoColumns(

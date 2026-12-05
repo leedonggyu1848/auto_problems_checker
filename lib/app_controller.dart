@@ -52,6 +52,10 @@ class AppController extends ChangeNotifier {
   /// Tokens used per local day (`yyyy-MM-dd`), across all requests.
   Map<String, DailyUsage> usage = {};
 
+  /// Whether the usage screen shows the daily table instead of the chart
+  /// during this session.
+  bool usageTableView = false;
+
   /// Exam name -> answer key id. An empty id means explicitly unlinked;
   /// an exam without an entry uses the key with the same name.
   Map<String, String> examKeys = {};

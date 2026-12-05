@@ -69,6 +69,8 @@ class _UsageScreenState extends State<UsageScreen> {
       ),
     );
     final today = range.last.usage;
+    final showTable = widget.controller.usageTableView;
+    final hasUsage = range.any((d) => d.usage.requests > 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -102,21 +104,65 @@ class _UsageScreenState extends State<UsageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('날짜별 토큰', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              const Wrap(
-                spacing: 16,
-                children: [
-                  _Legend(inputColor, '입력'),
-                  _Legend(outputColor, '출력(추론 포함)'),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    Text(
+                      '날짜별 토큰',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          icon: Icon(Icons.bar_chart, semanticLabel: '그래프'),
+                          tooltip: '그래프',
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(
+                            Icons.table_chart_outlined,
+                            semanticLabel: '표',
+                          ),
+                          tooltip: '표',
+                        ),
+                      ],
+                      selected: {showTable},
+                      onSelectionChanged: (v) => setState(
+                        () => widget.controller.usageTableView = v.first,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              SizedBox(height: 260, child: UsageChart(days: range)),
+              const SizedBox(height: 8),
+              if (showTable)
+                UsageTable(range.reversed.toList())
+              else if (!hasUsage)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('사용 기록 없음'),
+                )
+              else ...[
+                const Wrap(
+                  spacing: 16,
+                  children: [
+                    _Legend(inputColor, '입력'),
+                    _Legend(outputColor, '출력(추론 포함)'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(height: 260, child: UsageChart(days: range)),
+              ],
             ],
           ),
         ),
-        Panel(child: UsageTable(range.reversed.toList())),
       ],
     );
   }
@@ -416,45 +462,38 @@ class UsageTable extends StatelessWidget {
         style: style,
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    if (used.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('사용 기록 없음'),
+      );
+    }
+    return Table(
+      columnWidths: const {0: IntrinsicColumnWidth()},
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
-        Text('날짜별 표', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (used.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('사용 기록 없음'),
-          )
-        else
-          Table(
-            columnWidths: const {0: IntrinsicColumnWidth()},
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        TableRow(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: Theme.of(context).dividerColor),
+            ),
+          ),
+          children: [
+            cell('날짜', style: head, end: false),
+            cell('요청', style: head),
+            cell('입력', style: head),
+            cell('출력', style: head),
+            cell('합계', style: head),
+          ],
+        ),
+        for (final d in used)
+          TableRow(
             children: [
-              TableRow(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: Theme.of(context).dividerColor),
-                  ),
-                ),
-                children: [
-                  cell('날짜', style: head, end: false),
-                  cell('요청', style: head),
-                  cell('입력', style: head),
-                  cell('출력', style: head),
-                  cell('합계', style: head),
-                ],
-              ),
-              for (final d in used)
-                TableRow(
-                  children: [
-                    cell(formatDate(d.day), end: false),
-                    cell('${d.usage.requests}'),
-                    cell(groupDigits(d.usage.input)),
-                    cell(groupDigits(d.usage.output)),
-                    cell(groupDigits(d.usage.total)),
-                  ],
-                ),
+              cell(formatDate(d.day), end: false),
+              cell('${d.usage.requests}'),
+              cell(groupDigits(d.usage.input)),
+              cell(groupDigits(d.usage.output)),
+              cell(groupDigits(d.usage.total)),
             ],
           ),
       ],

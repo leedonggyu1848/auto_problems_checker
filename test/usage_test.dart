@@ -10,6 +10,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/usage_screen.dart';
 import 'package:wordmark/ui/widgets.dart';
@@ -238,22 +239,114 @@ void main() {
             .height,
     };
     expect(heights, hasLength(1));
+    // Default view is the chart in a single daily-token panel (4 summary cards + 1 panel).
+    expect(find.byType(Panel), findsNWidgets(5));
+    expect(find.byType(UsageChart), findsOneWidget);
+    expect(find.byType(UsageTable), findsNothing);
+    expect(find.byTooltip('그래프'), findsOneWidget);
+    expect(find.byTooltip('표'), findsOneWidget);
+    expect(
+      tester.widget<Icon>(find.byIcon(Icons.bar_chart)).semanticLabel,
+      '그래프',
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byIcon(Icons.table_chart_outlined))
+          .semanticLabel,
+      '표',
+    );
+    expect(find.bySemanticsLabel('그래프'), findsOneWidget);
+    expect(find.bySemanticsLabel('표'), findsOneWidget);
+    final chart = tester.getRect(find.byType(UsageChart));
+    await tester.tapAt(Offset(chart.right - 6, chart.center.dy));
+    await tester.pump();
+    expect(find.textContaining('합계 15,456 · 요청 3회'), findsOneWidget);
+    // Switch to the table in the same panel.
+    await tester.tap(find.byTooltip('표'));
+    await tester.pumpAndSettle();
+    expect(find.byType(UsageChart), findsNothing);
+    expect(find.byType(UsageTable), findsOneWidget);
     expect(find.text(formatDate(today)), findsOneWidget);
     expect(
       find.text(formatDate(today.subtract(const Duration(days: 60)))),
       findsNothing,
       reason: 'outside the 30-day table',
     );
-    final chart = tester.getRect(find.byType(UsageChart));
-    await tester.tapAt(Offset(chart.right - 6, chart.center.dy));
-    await tester.pump();
-    expect(find.textContaining('합계 15,456 · 요청 3회'), findsOneWidget);
     await tester.tap(find.text('90일'));
     await tester.pumpAndSettle();
     expect(
       find.text(formatDate(today.subtract(const Duration(days: 60)))),
       findsOneWidget,
     );
+    // Switch back to the chart.
+    await tester.tap(find.byTooltip('그래프'));
+    await tester.pumpAndSettle();
+    expect(find.byType(UsageChart), findsOneWidget);
+    expect(find.byType(UsageTable), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('usage view toggle persists across tabs during the session', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('wordmark-usage-nav');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir));
+    c.usage = {
+      dayKey(DateTime.now()): const DailyUsage(
+        input: 100,
+        output: 50,
+        requests: 1,
+      ),
+    };
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(UsageChart), findsOneWidget);
+    expect(find.byType(UsageTable), findsNothing);
+
+    await tester.tap(find.byTooltip('표'));
+    await tester.pumpAndSettle();
+    expect(find.byType(UsageTable), findsOneWidget);
+    expect(find.byType(UsageChart), findsNothing);
+
+    // Navigate to another tab and come back; table selection stays active.
+    await tester.tap(find.text('설정').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(UsageTable), findsOneWidget);
+    expect(find.byType(UsageChart), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('usage screen keeps empty notice in both graph and table views', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController(LocalStore(Directory.systemTemp));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: UsageScreen(controller: c)),
+        ),
+      ),
+    );
+    expect(find.text('사용 기록 없음'), findsOneWidget);
+    expect(find.byType(UsageChart), findsNothing);
+    expect(find.byType(UsageTable), findsNothing);
+
+    await tester.tap(find.byTooltip('표'));
+    await tester.pumpAndSettle();
+    expect(find.text('사용 기록 없음'), findsOneWidget);
+    expect(find.byType(UsageTable), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

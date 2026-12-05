@@ -94,75 +94,70 @@ class KeySheetList extends StatelessWidget {
     );
   }
 
-  Widget _sheetTile(
-    KeySheet k,
-    BuildContext context,
-    AppController c,
-  ) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    selected: k.id == editing,
-    onTap: () => onEdit(k),
-    leading: Icon(
-      k.items != null
-          ? Icons.rate_review_outlined
-          : k.error != null
-          ? Icons.error_outline
-          : Icons.schedule,
-      color: k.items != null
-          ? _amber
-          : k.error != null
-          ? const Color(0xffad5547)
-          : ink,
-    ),
-    title: Text(k.exam),
-    subtitle: Text(
-      k.items != null
-          ? '검수 필요${k.pendingReview > 0 ? ' · 확인 필요 ${k.pendingReview}' : ''} · ${k.items!.length}문항'
-          : k.error ?? '추출 대기 · 사진 ${k.imagePaths.length}장',
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: k.items == null && k.error != null
-            ? const Color(0xffad5547)
-            : null,
+  Widget _sheetTile(KeySheet k, BuildContext context, AppController c) {
+    final (icon, color, status) = k.items != null
+        ? (Icons.rate_review_outlined, _amber, '검수 필요')
+        : k.error != null
+        ? (Icons.error_outline, const Color(0xffad5547), '추출 실패')
+        : (Icons.description_outlined, ink, '추출 대기');
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      selected: k.id == editing,
+      onTap: () => onEdit(k),
+      leading: Tooltip(
+        message: status,
+        child: Icon(icon, color: color),
       ),
-    ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (k.items != null)
-          FilledButton(
-            onPressed: () => review(context, k),
-            child: const Text('검수'),
-          )
-        else
-          FilledButton(
-            onPressed: c.config == null ? null : () => extract(context, k),
-            child: Text(k.error != null ? '다시 추출' : '정답 추출'),
-          ),
-        PopupMenuButton<String>(
-          tooltip: '더 보기',
-          onSelected: (v) => switch (v) {
-            'photos' => showDialog<void>(
-              context: context,
-              builder: (_) => OriginalViewer(k.imagePaths),
-            ),
-            'edit' => onEdit(k),
-            'again' => extract(context, k),
-            'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
-            _ => null,
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
-            const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
-            if (k.items != null && c.config != null)
-              const PopupMenuItem(value: 'again', child: Text('다시 추출')),
-            const PopupMenuItem(value: 'delete', child: Text('삭제')),
-          ],
+      title: Text(k.exam),
+      subtitle: Text(
+        k.items != null
+            ? '검수 필요${k.pendingReview > 0 ? ' · 확인 필요 ${k.pendingReview}' : ''} · ${k.items!.length}문항'
+            : k.error ?? '추출 대기 · 사진 ${k.imagePaths.length}장',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: k.items == null && k.error != null
+              ? const Color(0xffad5547)
+              : null,
         ),
-      ],
-    ),
-  );
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (k.items != null)
+            FilledButton(
+              onPressed: () => review(context, k),
+              child: const Text('검수'),
+            )
+          else
+            FilledButton(
+              onPressed: c.config == null ? null : () => extract(context, k),
+              child: Text(k.error != null ? '다시 추출' : '정답 추출'),
+            ),
+          PopupMenuButton<String>(
+            tooltip: '더 보기',
+            onSelected: (v) => switch (v) {
+              'photos' => showDialog<void>(
+                context: context,
+                builder: (_) => OriginalViewer(k.imagePaths),
+              ),
+              'edit' => onEdit(k),
+              'again' => extract(context, k),
+              'delete' => c.run('삭제 중', () => c.deleteSheet(k.id)),
+              _ => null,
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+              const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+              if (k.items != null && c.config != null)
+                const PopupMenuItem(value: 'again', child: Text('다시 추출')),
+              const PopupMenuItem(value: 'delete', child: Text('삭제')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 const _amber = Color(0xff976422);

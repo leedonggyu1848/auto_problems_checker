@@ -352,4 +352,161 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'every submission status uses a distinct icon shape with a status tooltip',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final provider = HeldGrader();
+      late Directory root;
+      late AppController c;
+      late Submission notRequested,
+          unlinked,
+          failed,
+          unchecked,
+          checked,
+          sending1,
+          sending2,
+          queued;
+      final now = DateTime(2026, 12, 4, 9);
+      await tester.runAsync(() async {
+        root = await Directory.systemTemp.createTemp('grading-list-icons');
+        c = AppController(LocalStore(root), provider: provider)
+          ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+          ..clock = () => now;
+        await c.addKey('Exam', keyItems({1: 'apple'}));
+        final photo = Uint8List.fromList(
+          img.encodeJpg(img.Image(width: 10, height: 10)),
+        );
+        Future<Submission> save(String exam, String student) =>
+            c.saveSubmission(exam, student, [photo]);
+        notRequested = await save('Exam', 'NotRequested');
+        unlinked = await save('Other', 'Unlinked');
+        failed = await save('Exam', 'Failed');
+        unchecked = await save('Exam', 'Unchecked');
+        checked = await save('Exam', 'Checked');
+        sending1 = await save('Exam', 'Sending1');
+        sending2 = await save('Exam', 'Sending2');
+        queued = await save('Exam', 'Queued');
+        Future<void> saveResult(Submission s, {bool isChecked = false}) =>
+            c.saveResult(
+              GradeResult(
+                id: s.id,
+                exam: s.exam,
+                student: s.student,
+                imagePaths: s.imagePaths,
+                date: now,
+                checked: isChecked,
+                items: const [
+                  GradeItem(
+                    index: 1,
+                    expected: 'apple',
+                    read: 'apple',
+                    automaticCorrect: true,
+                  ),
+                ],
+              ),
+              select: false,
+            );
+        await saveResult(unchecked);
+        await saveResult(checked, isChecked: true);
+        c.submissions = [
+          for (final s in c.submissions)
+            s.id == failed.id ? s.copyWith(error: () => '사진을 읽지 못했습니다.') : s,
+        ];
+      });
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      late Future<void> grading;
+      await tester.runAsync(() async {
+        grading = c
+            .gradeSubmissions([sending1.id, sending2.id, queued.id])
+            .then((_) {}, onError: (_) {});
+        for (var i = 0; i < 200 && provider.calls.length < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(provider.calls, hasLength(2));
+      await tester.pump();
+
+      (IconData, String) statusVisualOf(Submission s) {
+        final tile = tester.widget<ListTile>(
+          find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt))),
+        );
+        final leading = tile.leading! as Row;
+        final tooltip = leading.children.whereType<Tooltip>().single;
+        final icon = tooltip.child! as Icon;
+        return (icon.icon!, tooltip.message!);
+      }
+
+      final byStatus = <GradingListFilter, (IconData, String)>{
+        GradingListFilter.notRequested: statusVisualOf(notRequested),
+        GradingListFilter.queued: statusVisualOf(queued),
+        GradingListFilter.sending: statusVisualOf(sending1),
+        GradingListFilter.unlinked: statusVisualOf(unlinked),
+        GradingListFilter.failed: statusVisualOf(failed),
+        GradingListFilter.unchecked: statusVisualOf(unchecked),
+        GradingListFilter.checked: statusVisualOf(checked),
+      };
+
+      expect(byStatus[GradingListFilter.notRequested], (
+        Icons.description_outlined,
+        '채점 전',
+      ));
+      expect(byStatus[GradingListFilter.queued], (Icons.schedule, '전송 대기'));
+      expect(byStatus[GradingListFilter.sending]!.$1, Icons.hourglass_top);
+      expect(byStatus[GradingListFilter.sending]!.$2, startsWith('전송 중'));
+      expect(byStatus[GradingListFilter.unlinked], (Icons.link_off, '미연결'));
+      expect(byStatus[GradingListFilter.failed], (Icons.error_outline, '실패'));
+      expect(byStatus[GradingListFilter.unchecked], (
+        Icons.rate_review_outlined,
+        '100점 · 확인 전',
+      ));
+      expect(byStatus[GradingListFilter.checked], (
+        Icons.check_circle,
+        '100점 · 확인 완료',
+      ));
+
+      // All 7 statuses have strictly distinct icon shapes.
+      final icons = byStatus.values.map((v) => v.$1).toSet();
+      expect(icons, hasLength(7));
+      expect(
+        byStatus[GradingListFilter.notRequested]!.$1,
+        isNot(byStatus[GradingListFilter.queued]!.$1),
+      );
+
+      await tester.runAsync(() async {
+        for (var i = 0; i < 3; i++) {
+          for (var j = 0; j < 200 && provider.calls.length <= i; j++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          provider.calls[i].complete('{"ok":[1],"wrong":[]}');
+        }
+        await grading;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

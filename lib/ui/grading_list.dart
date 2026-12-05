@@ -804,7 +804,11 @@ class _SubmissionTile extends StatelessWidget {
           )
         : c.keyFor(s) == null
         ? (Icons.link_off, _amber, GradingListFilter.unlinked.label)
-        : (Icons.schedule, ink, GradingListFilter.notRequested.label);
+        : (
+            Icons.description_outlined,
+            ink,
+            GradingListFilter.notRequested.label,
+          );
     final date = s.savedAt.toLocal().toString().substring(5, 16);
     void openResult() {
       c.current = result;

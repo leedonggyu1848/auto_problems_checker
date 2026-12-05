@@ -754,4 +754,46 @@ Here is the reference:
     expect(find.text('추출 대기 · 사진 1장'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('key sheet statuses use distinct icon shapes and tooltips', (
+    tester,
+  ) async {
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 20)),
+    );
+    final c = await openKeys(tester, PhotoProvider(), const []);
+    await tester.runAsync(() async {
+      final waiting = await c.saveKeySheet('Waiting', [photo]);
+      final failed = await c.saveKeySheet('Failed', [photo]);
+      final review = await c.saveKeySheet('Review', [photo]);
+      c.keySheets = [
+        waiting,
+        failed.copyWith(error: () => '추출 오류'),
+        review.copyWith(
+          items: () => const [KeyItem(index: 1, context: 'I ate an apple.')],
+        ),
+      ];
+    });
+    await tester.pumpAndSettle();
+
+    (IconData, String) visualOf(String exam) {
+      final tile = tester.widget<ListTile>(
+        find.ancestor(of: find.text(exam), matching: find.byType(ListTile)),
+      );
+      final tooltip = tile.leading! as Tooltip;
+      final icon = tooltip.child! as Icon;
+      return (icon.icon!, tooltip.message!);
+    }
+
+    final waitingVisual = visualOf('Waiting');
+    final reviewVisual = visualOf('Review');
+    final failedVisual = visualOf('Failed');
+
+    expect(waitingVisual, (Icons.description_outlined, '추출 대기'));
+    expect(waitingVisual.$1, isNot(Icons.schedule));
+    expect(reviewVisual, (Icons.rate_review_outlined, '검수 필요'));
+    expect(failedVisual, (Icons.error_outline, '추출 실패'));
+    expect({waitingVisual.$1, reviewVisual.$1, failedVisual.$1}, hasLength(3));
+    expect(tester.takeException(), isNull);
+  });
 }

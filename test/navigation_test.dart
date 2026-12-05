@@ -215,6 +215,90 @@ void main() {
     );
   });
 
+  testWidgets('grading list restores filters, selection, and the opened row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('navigation-list-state');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    final today = DateUtils.dateOnly(DateTime.now());
+    Submission answer(String id, String student, int attempt, DateTime date) =>
+        Submission(
+          id: id,
+          exam: 'Day 1',
+          student: student,
+          attempt: attempt,
+          imagePaths: const [],
+          savedAt: date,
+        );
+    c.submissions = [
+      answer('other', '이나경', 1, today),
+      answer('previous', '김민수', 13, today.subtract(const Duration(days: 1))),
+      for (var i = 1; i <= 12; i++) answer('s$i', '김민수', i, today),
+    ];
+    c.results = [
+      GradeResult(
+        id: 's12',
+        exam: 'Day 1',
+        student: '김민수',
+        imagePaths: const [],
+        date: today,
+        items: const [],
+      ),
+    ];
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    final gradingTab = find.text('채점하기');
+    await tester.tap(gradingTab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('채점 목록'));
+    await tester.pumpAndSettle();
+
+    final search = find.widgetWithText(TextField, '학생 이름 검색');
+    await tester.enterText(search, '김민');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('날짜 선택'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '선택'));
+    await tester.pumpAndSettle();
+    final dateLabel = find.text('${today.month}월 ${today.day}일 결과');
+    final row = find.byKey(const ValueKey(('submission', 'Day 1', '김민수', 12)));
+    final checkbox = find.descendant(of: row, matching: find.byType(Checkbox));
+    final result = find.descendant(of: row, matching: find.text('결과'));
+
+    expect(result.hitTestable(), findsNothing);
+    await tester.ensureVisible(result);
+    await tester.pumpAndSettle();
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
+    await tester.tap(result);
+    await tester.pumpAndSettle();
+    expect(find.text('Day 1 · 김민수 · 12회차'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+    await tester.pumpAndSettle();
+
+    void expectListState() {
+      expect(tester.widget<TextField>(search).controller!.text, '김민');
+      expect(dateLabel, findsOneWidget);
+      expect(tester.widget<Checkbox>(checkbox).value, isTrue);
+      expect(find.text('이나경'), findsNothing);
+      expect(find.text('13회차'), findsNothing);
+    }
+
+    expectListState();
+    expect(result.hitTestable(), findsOneWidget);
+
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    await tester.tap(gradingTab);
+    await tester.pumpAndSettle();
+    expectListState();
+  });
+
   test('results without a submission get one with later attempts', () {
     final existing = Submission(
       id: 's',

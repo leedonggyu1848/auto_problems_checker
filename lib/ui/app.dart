@@ -114,8 +114,16 @@ class _AppShellState extends State<AppShell> {
   }
 
   void go(int n) {
+    _rememberResult();
     setState(() => page = n);
     _track();
+  }
+
+  void _rememberResult() {
+    if (page == resultPage) {
+      final c = widget.controller;
+      c.gradingListRevealId = c.current?.id;
+    }
   }
 
   /// Returns to the previous screen, then to the first tab, and only then
@@ -123,6 +131,7 @@ class _AppShellState extends State<AppShell> {
   void back() {
     final c = widget.controller;
     if (c.busy) return;
+    _rememberResult();
     while (history.isNotEmpty) {
       final previous = history.removeLast();
       if (previous == _now) continue;

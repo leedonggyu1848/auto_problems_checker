@@ -57,8 +57,12 @@ class GradingList extends StatefulWidget {
 
 class _GradingListState extends State<GradingList> {
   GradingListFilter get filter => widget.controller.gradingListFilter;
-  final search = TextEditingController();
-  DateTime? date;
+  late final search = TextEditingController(
+    text: widget.controller.gradingListSearch,
+  );
+  DateTime? get date => widget.controller.gradingListDate;
+  set date(DateTime? value) => widget.controller.gradingListDate = value;
+  ({String id, GlobalKey key})? _returnTarget;
 
   /// Rebuilds every second while a request is sending, to show its time.
   Timer? _ticker;
@@ -68,12 +72,27 @@ class _GradingListState extends State<GradingList> {
     super.initState();
     widget.controller.addListener(_syncTicker);
     _syncTicker();
+    final c = widget.controller;
+    final id = c.gradingListRevealId;
+    c.gradingListRevealId = null;
+    if (id != null) {
+      final key = GlobalKey();
+      _returnTarget = (id: id, key: key);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _returnTarget = null;
+        final target = key.currentContext;
+        if (mounted && target != null) {
+          Scrollable.ensureVisible(target, alignment: 0.5);
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(GradingList old) {
     super.didUpdateWidget(old);
     if (old.controller == widget.controller) return;
+    search.text = widget.controller.gradingListSearch;
     old.controller.removeListener(_syncTicker);
     widget.controller.addListener(_syncTicker);
     _syncTicker();
@@ -100,7 +119,7 @@ class _GradingListState extends State<GradingList> {
   }
 
   /// Checked submissions, for grading (those with a linked key) or deleting.
-  final selected = <String>{};
+  Set<String> get selected => widget.controller.gradingListSelection;
 
   List<Submission> get chosen => [
     for (final s in widget.controller.submissions)
@@ -272,7 +291,7 @@ class _GradingListState extends State<GradingList> {
             names: c.studentNames,
             label: '학생 이름 검색',
             clearable: true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (value) => setState(() => c.gradingListSearch = value),
           ),
         ),
         _examGroups(context, exams, c),
@@ -316,6 +335,7 @@ class _GradingListState extends State<GradingList> {
               onSelect: select,
               onResult: widget.onResult,
               onToggle: () => setState(() {}),
+              returnTarget: _returnTarget,
             ),
       ],
     );
@@ -347,6 +367,7 @@ class _GradingListState extends State<GradingList> {
                 TextButton(
                   onPressed: () => setState(() {
                     search.clear();
+                    c.gradingListSearch = '';
                     date = null;
                     c.gradingListFilter = GradingListFilter.all;
                   }),
@@ -513,6 +534,7 @@ class _ExamGroup extends StatelessWidget {
   final void Function(Submission) onGrade, onDelete, onEdit;
   final VoidCallback onResult, onToggle;
   final Set<String> selected;
+  final ({String id, GlobalKey key})? returnTarget;
   final void Function(Iterable<String> ids, bool value) onSelect;
   const _ExamGroup({
     required this.selected,
@@ -526,6 +548,7 @@ class _ExamGroup extends StatelessWidget {
     required this.onEdit,
     required this.onResult,
     required this.onToggle,
+    required this.returnTarget,
   });
 
   void toggleStudent(String student) {
@@ -612,6 +635,9 @@ class _ExamGroup extends StatelessWidget {
                   if (!c.collapsedStudents.contains((exam, entry.key)))
                     for (final s in entry.value)
                       _SubmissionTile(
+                        key: returnTarget?.id == s.id
+                            ? returnTarget!.key
+                            : null,
                         controller: c,
                         submission: s,
                         onGrade: () => onGrade(s),
@@ -732,6 +758,7 @@ class _SubmissionTile extends StatelessWidget {
 
   final ValueChanged<bool> onCheck;
   const _SubmissionTile({
+    super.key,
     required this.checked,
     required this.onCheck,
     required this.controller,

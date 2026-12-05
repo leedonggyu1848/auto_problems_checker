@@ -71,6 +71,13 @@ class AppController extends ChangeNotifier {
   /// The last status filter selected in the grading list during this session.
   GradingListFilter gradingListFilter = GradingListFilter.all;
 
+  String gradingListSearch = '';
+  DateTime? gradingListDate;
+  final gradingListSelection = <String>{};
+
+  /// The result's submission to reveal the next time the list appears.
+  String? gradingListRevealId;
+
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
   final collapsedStudents = <(String, String)>{};

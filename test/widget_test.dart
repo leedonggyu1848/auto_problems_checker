@@ -444,6 +444,21 @@ void main() {
         expect(c.current!.items.first.override, isNull);
         expect(c.current!.score, 50);
         expect(find.text('수동 수정'), findsNothing);
+        // No selection and no override left: the lone undo says what it undoes.
+        expect(find.text('1개 선택됨'), findsNothing);
+        expect(find.textContaining('수동 수정 '), findsNothing);
+        expect(correctionAction('모두 되돌리기'), findsNothing);
+        expect(correctionAction('되돌리기'), findsOneWidget);
+        final status = find.text('방금 한 수정');
+        expect(status, findsOneWidget);
+        expect(
+          find.ancestor(of: status, matching: find.byType(Wrap)),
+          findsOneWidget,
+        );
+        await press(tester, '되돌리기');
+        expect(c.current!.items.first.override, false);
+        expect(status, findsNothing);
+        expect(find.text('수동 수정 1개'), findsOneWidget);
       },
     );
 
@@ -602,11 +617,13 @@ void main() {
       expect(pane.width, greaterThan(1200 + 64));
       expect(tester.getRect(bar).left, pane.left);
       expect(tester.getRect(bar).right, pane.right);
-      // The actions stay aligned with the centered content column.
-      expect(
-        tester.getTopLeft(find.text('1개 선택됨')).dx,
-        greaterThan(pane.left + (pane.width - 1200) / 2 - 1),
-      );
+      // The actions start exactly where the centered content column starts.
+      final contentLeft = pane.left + (pane.width - 1200) / 2;
+      final questions = find
+          .ancestor(of: find.text('오답 2'), matching: find.byType(Panel))
+          .last;
+      expect(tester.getRect(questions).left, contentLeft);
+      expect(tester.getTopLeft(find.text('1개 선택됨')).dx, contentLeft);
       expect(tester.takeException(), isNull);
     });
   });

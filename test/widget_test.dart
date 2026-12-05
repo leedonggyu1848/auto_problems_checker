@@ -13,6 +13,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/result_screen.dart' show ResultScreen;
 import 'package:wordmark/ui/widgets.dart' show Panel;
 
 import 'data_test.dart' show Adapter;
@@ -189,8 +190,8 @@ void main() {
       expect(find.text('1번'), findsNothing);
       expect(find.text('확인 필요 1'), findsOneWidget);
       expect(find.text('판독 불확실'), findsOneWidget);
-      const summary = '정답 1개 · 오답 2개 · 확인 필요 1개 / 전체 4문항';
-      expect(find.text(summary), findsOneWidget);
+      // The counts live only in the cards; no repeated tally below the list.
+      expect(find.textContaining('/ 전체 4문항'), findsNothing);
       Finder inCard(String label, String value) => find.descendant(
         of: find.ancestor(of: find.text(label), matching: find.byType(Panel)),
         matching: find.text(value),
@@ -211,7 +212,8 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('정답 2개 · 오답 2개 · 확인 필요 0개 / 전체 4문항'), findsOneWidget);
+      expect(inCard('O 정답', '2'), findsOneWidget);
+      expect(inCard('X 오답', '2'), findsOneWidget);
       expect(inCard('확인 필요', '0'), findsOneWidget);
       expect(find.text(scoreNote), findsNothing);
       expect(c.current!.score, 50);
@@ -220,7 +222,8 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(find.text(summary), findsOneWidget);
+      expect(inCard('O 정답', '1'), findsOneWidget);
+      expect(inCard('확인 필요', '1'), findsOneWidget);
       expect(inCard(scoreLabel, scoreNote), findsOneWidget);
       expect(c.current!.score, 25);
       expect(tester.takeException(), isNull);
@@ -472,7 +475,16 @@ void main() {
           null,
         ]);
         expect(c.current!.score, 0);
-        expect(find.text('정답 0개 · 오답 2개 · 확인 필요 0개 / 전체 2문항'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text('O 정답'),
+              matching: find.byType(Panel),
+            ),
+            matching: find.text('0'),
+          ),
+          findsOneWidget,
+        );
         expect(correctionTooltip('모두 되돌리기'), findsNothing);
         expect(provider.started, isFalse);
       });
@@ -993,7 +1005,15 @@ void main() {
       // which returns to the grading list.
       await tester.tap(find.text('결과'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('결과 삭제'));
+      // 결과 삭제 sits in the heading's menu, not under the questions.
+      expect(find.text('결과 삭제'), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ResultScreen),
+          matching: find.byTooltip('더 보기'),
+        ),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('결과 삭제'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '삭제'));

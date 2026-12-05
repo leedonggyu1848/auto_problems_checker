@@ -319,78 +319,77 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'one first attempt stays unconnected and opens its result',
-    (tester) async {
-      tester.view.physicalSize = const Size(1300, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final c = makeController();
-      c.submissions = [
-        _submission(
-          id: 'only-1',
-          exam: 'Day 1',
-          student: '지민',
-          attempt: 1,
-          savedAt: DateTime(2026, 12, 4),
-        ),
-        _submission(
-          id: 'only-2',
-          exam: 'Day 1',
-          student: '지민',
-          attempt: 2,
-          savedAt: DateTime(2026, 12, 5),
-        ),
-      ];
-      c.results = [
-        _result(
-          id: 'only-1',
-          exam: 'Day 1',
-          student: '지민',
-          date: DateTime(2026, 12, 4),
-          correct: 7,
-        ),
-        _result(
-          id: 'only-2',
-          exam: 'Day 1',
-          student: '지민',
-          date: DateTime(2026, 12, 5),
-          correct: 10,
-        ),
-        // Missing submission must not crash or appear.
-        _result(
-          id: 'missing-sub',
-          exam: 'Day 0',
-          student: '지민',
-          date: DateTime(2026, 12, 1),
-          correct: 5,
-        ),
-      ];
+  testWidgets('one first attempt stays unconnected and opens its result', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = makeController();
+    c.submissions = [
+      _submission(
+        id: 'only-1',
+        exam: 'Day 1',
+        student: '지민',
+        attempt: 1,
+        savedAt: DateTime(2026, 12, 4),
+      ),
+      _submission(
+        id: 'only-2',
+        exam: 'Day 1',
+        student: '지민',
+        attempt: 2,
+        savedAt: DateTime(2026, 12, 5),
+      ),
+    ];
+    c.results = [
+      _result(
+        id: 'only-1',
+        exam: 'Day 1',
+        student: '지민',
+        date: DateTime(2026, 12, 4),
+        correct: 7,
+      ),
+      _result(
+        id: 'only-2',
+        exam: 'Day 1',
+        student: '지민',
+        date: DateTime(2026, 12, 5),
+        correct: 10,
+      ),
+      // Missing submission must not crash or appear.
+      _result(
+        id: 'missing-sub',
+        exam: 'Day 0',
+        student: '지민',
+        date: DateTime(2026, 12, 1),
+        correct: 5,
+      ),
+    ];
 
-      await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('성적 추이').last);
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '지민');
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('성적 추이').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '지민');
+    await tester.pumpAndSettle();
 
-      final chartFinder = find.byType(TrendChart);
-      expect(chartFinder, findsOneWidget);
-      final chart = tester.widget<TrendChart>(chartFinder);
-      expect(chart.points.map((p) => p.result.id), ['only-1', 'only-2']);
-      expect(chartFinder, paintsExactlyCountTimes(#drawPath, 0));
-      expect(find.text('1회'), findsOneWidget);
+    final chartFinder = find.byType(TrendChart);
+    expect(chartFinder, findsOneWidget);
+    final chart = tester.widget<TrendChart>(chartFinder);
+    expect(chart.points.map((p) => p.result.id), ['only-1', 'only-2']);
+    expect(chartFinder, paintsExactlyCountTimes(#drawPath, 0));
+    expect(find.text('1회'), findsOneWidget);
 
-      final rect = tester.getRect(chartFinder);
-      final g = TrendChartGeometry(chart.points, rect.size);
-      await tester.tapAt(rect.topLeft + g.pointOf(0));
-      await tester.pumpAndSettle();
+    final rect = tester.getRect(chartFinder);
+    final g = TrendChartGeometry(chart.points, rect.size);
+    await tester.tapAt(rect.topLeft + g.pointOf(0));
+    await tester.pumpAndSettle();
 
-      expect(c.current?.id, 'only-1');
-      expect(find.text('Day 1 · 지민 · 1회차'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(c.current?.id, 'only-1');
+    expect(find.text('Day 1 · 지민 · 1회차'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'line skips the intervening retake, dot opens result, and back keeps student',

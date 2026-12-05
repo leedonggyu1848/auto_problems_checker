@@ -124,52 +124,49 @@ class _TrendScreenState extends State<TrendScreen> {
     );
   }
 
-  Widget _trendSummary(
-    List<TrendPoint> points,
-    double average,
-    double best,
-  ) => LayoutBuilder(
-    builder: (_, box) {
-      final narrow = box.maxWidth < 650;
-      final width = (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
-      return Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (final (label, value, note) in [
-            ('1회차 시험', '${points.length}회', null),
-            ('평균 점수', '${average.toStringAsFixed(0)}%', null),
-            (
-              '최근 점수',
-              '${points.last.result.score.toStringAsFixed(0)}%',
-              points.last.result.exam,
-            ),
-            ('최고 점수', '${best.toStringAsFixed(0)}%', null),
-          ])
-            SizedBox(
-              width: width,
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: const TextStyle(fontSize: 12)),
-                    const SizedBox(height: 10),
-                    Text(value, style: const TextStyle(fontSize: 26)),
-                    if (note != null)
-                      Text(
-                        note,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, color: _muted),
-                      ),
-                  ],
+  Widget _trendSummary(List<TrendPoint> points, double average, double best) =>
+      LayoutBuilder(
+        builder: (_, box) {
+          final narrow = box.maxWidth < 650;
+          final width = (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final (label, value, note) in [
+                ('1회차 시험', '${points.length}회', null),
+                ('평균 점수', '${average.toStringAsFixed(0)}%', null),
+                (
+                  '최근 점수',
+                  '${points.last.result.score.toStringAsFixed(0)}%',
+                  points.last.result.exam,
                 ),
-              ),
-            ),
-        ],
+                ('최고 점수', '${best.toStringAsFixed(0)}%', null),
+              ])
+                SizedBox(
+                  width: width,
+                  child: Panel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: const TextStyle(fontSize: 12)),
+                        const SizedBox(height: 10),
+                        Text(value, style: const TextStyle(fontSize: 26)),
+                        if (note != null)
+                          Text(
+                            note,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: _muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       );
-    },
-  );
   Widget _studentTrend(
     BuildContext context,
     String picked,

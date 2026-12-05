@@ -7,10 +7,14 @@ import '../app_controller.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
 
+/// Color used for retake points in the trend chart and its legend.
+const retakeColor = Color(0xff315e87);
+
 const _muted = Color(0xff6b7570),
     _grid = Color(0xffe6e9e4),
     _axis = Color(0xffb7bfb9),
-    _retake = Color(0xff315e87);
+    _lineStrokeWidth = 2.5,
+    _dotRadius = 4.5;
 
 /// Formats a 0-100 score using the integer point unit.
 String formatTrendScore(num score) => '${score.toStringAsFixed(0)}점';
@@ -198,9 +202,13 @@ class _TrendScreenState extends State<TrendScreen> {
             child: Center(child: Text('채점 결과가 없습니다.')),
           )
         else ...[
-          const Text(
-            '1회차는 선으로 연결되며, 재응시는 파란 점으로 표시됩니다. 점을 누르면 채점 결과를 봅니다.',
-            style: TextStyle(fontSize: 12, color: _muted),
+          const Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              _TrendLegend.line(green, '1회차'),
+              _TrendLegend.dot(retakeColor, '재응시'),
+            ],
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -210,6 +218,33 @@ class _TrendScreenState extends State<TrendScreen> {
         ],
       ],
     ),
+  );
+}
+
+class _TrendLegend extends StatelessWidget {
+  final Color color;
+  final String label;
+  final bool isLine;
+  const _TrendLegend.line(this.color, this.label) : isLine = true;
+  const _TrendLegend.dot(this.color, this.label) : isLine = false;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: isLine ? 18 : _dotRadius * 2,
+        height: isLine ? _lineStrokeWidth : _dotRadius * 2,
+        decoration: isLine
+            ? BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(_lineStrokeWidth / 2),
+              )
+            : BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 6),
+      Text(label, style: const TextStyle(fontSize: 13)),
+    ],
   );
 }
 
@@ -453,7 +488,7 @@ class _TrendChartPainter extends CustomPainter {
         line,
         Paint()
           ..color = green
-          ..strokeWidth = 2.5
+          ..strokeWidth = _lineStrokeWidth
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
@@ -469,11 +504,11 @@ class _TrendChartPainter extends CustomPainter {
       final pt = g.pointOf(i);
       final isActive = active == i;
       final dim = active != null && !isActive;
-      final color = p.attempt == 1 ? green : _retake;
+      final color = p.attempt == 1 ? green : retakeColor;
       canvas.drawCircle(pt, isActive ? 8 : 6.5, Paint()..color = Colors.white);
       canvas.drawCircle(
         pt,
-        isActive ? 6 : 4.5,
+        isActive ? 6 : _dotRadius,
         Paint()..color = color.withValues(alpha: dim ? 0.45 : 1),
       );
       if (isActive || g.slot >= 36) {

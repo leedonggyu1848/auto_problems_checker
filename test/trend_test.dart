@@ -730,4 +730,163 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'chart legend matches line and retake dot while tap hint stays in tooltip only',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = makeController();
+      c.submissions = [
+        _submission(
+          id: 'd1-a1',
+          exam: 'Day 1',
+          student: '민수',
+          attempt: 1,
+          savedAt: DateTime(2026, 12, 1),
+        ),
+        _submission(
+          id: 'd1-a2',
+          exam: 'Day 1',
+          student: '민수',
+          attempt: 2,
+          savedAt: DateTime(2026, 12, 2),
+        ),
+        _submission(
+          id: 'd2-a1',
+          exam: 'Day 2',
+          student: '민수',
+          attempt: 1,
+          savedAt: DateTime(2026, 12, 3),
+        ),
+      ];
+      c.results = [
+        _result(
+          id: 'd1-a1',
+          exam: 'Day 1',
+          student: '민수',
+          date: DateTime(2026, 12, 1),
+          correct: 6,
+        ),
+        _result(
+          id: 'd1-a2',
+          exam: 'Day 1',
+          student: '민수',
+          date: DateTime(2026, 12, 2),
+          correct: 9,
+        ),
+        _result(
+          id: 'd2-a1',
+          exam: 'Day 2',
+          student: '민수',
+          date: DateTime(2026, 12, 3),
+          correct: 8,
+        ),
+      ];
+
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('성적 추이').last);
+      await tester.pumpAndSettle();
+
+      // Legend is hidden when no student is selected.
+      expect(find.text('1회차'), findsNothing);
+      expect(find.text('재응시'), findsNothing);
+
+      await tester.tap(find.byTooltip('학생 선택'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('민수').last);
+      await tester.pumpAndSettle();
+
+      // Long explanation text and duplicate tap-to-open hint are gone.
+      expect(find.textContaining('1회차는 선으로 연결'), findsNothing);
+      expect(find.textContaining('점을 누르면'), findsNothing);
+      expect(find.textContaining('눌러서 결과 보기'), findsNothing);
+
+      // Legend uses the same Wrap/Row format as UsageScreen.
+      final chartPanel = find.ancestor(
+        of: find.byType(TrendChart),
+        matching: find.byType(Panel),
+      );
+      final firstLabel = find.descendant(
+        of: chartPanel,
+        matching: find.text('1회차'),
+      );
+      final retakeLabel = find.descendant(
+        of: chartPanel,
+        matching: find.text('재응시'),
+      );
+      expect(firstLabel, findsOneWidget);
+      expect(retakeLabel, findsOneWidget);
+      expect(
+        find.ancestor(of: firstLabel, matching: find.byType(Wrap)),
+        findsOneWidget,
+      );
+
+      // Inspect legend markers: green rounded line for 1회차, blue dot for 재응시.
+      final firstRow = find
+          .ancestor(of: firstLabel, matching: find.byType(Row))
+          .first;
+      final firstMarkerFinder = find.descendant(
+        of: firstRow,
+        matching: find.byType(Container),
+      );
+      final firstMarker = tester.widget<Container>(firstMarkerFinder);
+      final firstDeco = firstMarker.decoration! as BoxDecoration;
+      final firstSize = tester.getSize(firstMarkerFinder);
+      expect(firstDeco.color, green);
+      expect(firstDeco.shape, BoxShape.rectangle);
+      expect(firstSize.width, greaterThan(firstSize.height));
+      expect(firstSize.height, 2.5);
+
+      final retakeRow = find
+          .ancestor(of: retakeLabel, matching: find.byType(Row))
+          .first;
+      final retakeMarkerFinder = find.descendant(
+        of: retakeRow,
+        matching: find.byType(Container),
+      );
+      final retakeMarker = tester.widget<Container>(retakeMarkerFinder);
+      final retakeDeco = retakeMarker.decoration! as BoxDecoration;
+      final retakeSize = tester.getSize(retakeMarkerFinder);
+      expect(retakeDeco.color, retakeColor);
+      expect(retakeDeco.shape, BoxShape.circle);
+      expect(retakeSize, const Size(9, 9));
+
+      // Legend colors and dimensions match the painted line and retake dot.
+      final chartFinder = find.byType(TrendChart);
+      final chart = tester.widget<TrendChart>(chartFinder);
+      final rect = tester.getRect(chartFinder);
+      final g = TrendChartGeometry(chart.points, rect.size);
+      expect(
+        chartFinder,
+        paints
+          ..path(style: PaintingStyle.fill)
+          ..path(
+            color: green,
+            strokeWidth: firstSize.height,
+            style: PaintingStyle.stroke,
+          )
+          ..circle(color: Colors.white)
+          ..circle(color: green)
+          ..circle(color: Colors.white)
+          ..circle(
+            x: g.pointOf(1).dx,
+            y: g.pointOf(1).dy,
+            radius: retakeSize.width / 2,
+            color: retakeColor,
+          ),
+      );
+
+      // Tap-to-view guidance still appears in the hover tooltip.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(rect.topLeft + g.pointOf(1));
+      await tester.pump();
+      expect(find.textContaining('눌러서 결과 보기'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

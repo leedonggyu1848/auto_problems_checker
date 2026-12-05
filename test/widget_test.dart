@@ -177,7 +177,7 @@ void main() {
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-widget');
       addTearDown(() => dir.deleteSync(recursive: true));
-      tester.view.physicalSize = const Size(430, 1100);
+      tester.view.physicalSize = const Size(360, 1100);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -234,13 +234,30 @@ void main() {
         of: find.ancestor(of: find.text(label), matching: find.byType(Panel)),
         matching: find.text(value),
       );
-      const scoreLabel = '현재 점수 / 100점';
-      const scoreNote = '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.';
+      const scoreLabel = '점수';
+      const scoreTip = '확인 필요 1개는 0점으로 계산됩니다';
+      Rect scoreCard() => tester.getRect(
+        find.ancestor(of: find.text(scoreLabel), matching: find.byType(Panel)),
+      );
+      final scoreInfo = find.byIcon(Icons.info_outline);
       expect(inCard('O 정답', '1'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
       expect(inCard('확인 필요', '1'), findsOneWidget);
-      expect(inCard(scoreLabel, '25'), findsOneWidget);
-      expect(inCard(scoreLabel, scoreNote), findsOneWidget);
+      expect(inCard(scoreLabel, '25점'), findsOneWidget);
+      // The explanation is an info icon's tooltip, not text in the card.
+      expect(find.textContaining('0점'), findsNothing);
+      expect(scoreInfo, findsOneWidget);
+      expect(tester.widget<Icon>(scoreInfo).semanticLabel, scoreTip);
+      expect(
+        find.ancestor(of: scoreInfo, matching: find.byType(Tooltip)),
+        findsOneWidget,
+      );
+      final tip = tester.widget<Tooltip>(
+        find.ancestor(of: scoreInfo, matching: find.byType(Tooltip)),
+      );
+      expect(tip.message, scoreTip);
+      expect(tip.excludeFromSemantics, isTrue);
+      final withInfo = scoreCard();
       await tester.ensureVisible(find.text('7번'));
       await tester.tap(find.text('7번'));
       await tester.pumpAndSettle();
@@ -253,7 +270,10 @@ void main() {
       expect(inCard('O 정답', '2'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
       expect(inCard('확인 필요', '0'), findsOneWidget);
-      expect(find.text(scoreNote), findsNothing);
+      expect(scoreInfo, findsNothing);
+      expect(inCard(scoreLabel, '50점'), findsOneWidget);
+      // The icon does not make the card taller on a 360dp screen.
+      expect(scoreCard().height, withInfo.height);
       expect(c.current!.score, 50);
       await tester.tap(correctionAction('되돌리기'));
       await tester.runAsync(
@@ -262,7 +282,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(inCard('O 정답', '1'), findsOneWidget);
       expect(inCard('확인 필요', '1'), findsOneWidget);
-      expect(inCard(scoreLabel, scoreNote), findsOneWidget);
+      expect(scoreInfo, findsOneWidget);
       expect(c.current!.score, 25);
       expect(tester.takeException(), isNull);
     },

@@ -181,20 +181,28 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
-  Widget section(BuildContext context, String title, List<GradeItem> items) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            for (final i in items) tile(context, i),
-          ],
-        ),
-      );
+  Widget section(
+    BuildContext context,
+    String title,
+    List<GradeItem> items,
+    List<String> imagePaths,
+  ) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        for (final i in items) tile(context, i, imagePaths),
+      ],
+    ),
+  );
 
-  Widget correctSection(BuildContext context, List<GradeItem> items) => Padding(
+  Widget correctSection(
+    BuildContext context,
+    List<GradeItem> items,
+    List<String> imagePaths,
+  ) => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,15 +222,27 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         if (showCorrect) ...[
           const SizedBox(height: 12),
-          for (final i in items) tile(context, i),
+          for (final i in items) tile(context, i, imagePaths),
         ],
       ],
     ),
   );
 
+  Widget _originalButton(BuildContext context, List<String> imagePaths) =>
+      IconButton(
+        icon: const Icon(Icons.photo_outlined),
+        tooltip: imagePaths.length > 1
+            ? '원본 보기 (${imagePaths.length}장)'
+            : '원본 보기',
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => OriginalViewer(imagePaths),
+        ),
+      );
+
   /// One question in full, with the student's answer in
   /// place and the parts judged wrong in red. Tapping selects it.
-  Widget tile(BuildContext context, GradeItem i) {
+  Widget tile(BuildContext context, GradeItem i, List<String> imagePaths) {
     final on = selected.contains(i.index);
     final unsure = !i.correct && i.uncertainty != null;
     final note = i.correct ? null : i.uncertainty ?? i.reason;
@@ -287,6 +307,8 @@ class _ResultScreenState extends State<ResultScreen> {
                       ],
                       const Spacer(),
                       if (on) const Icon(Icons.check_circle, color: green),
+                      if (imagePaths.isNotEmpty)
+                        _originalButton(context, imagePaths),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -343,26 +365,6 @@ class _ResultScreenState extends State<ResultScreen> {
         _resultHeading(r, c, saved),
         _scoreSummary(r, counts),
         _questionGroups(wrong, incorrect, context, uncertain, right, r),
-        Panel(
-          child: Wrap(
-            spacing: 24,
-            runSpacing: 16,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              OutlinedButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => OriginalViewer(r.imagePaths),
-                ),
-                child: Text(
-                  r.imagePaths.length > 1
-                      ? '원본 보기 (${r.imagePaths.length}장)'
-                      : '원본 보기',
-                ),
-              ),
-            ],
-          ),
-        ),
         Wrap(
           spacing: 18,
           runSpacing: 12,
@@ -372,6 +374,8 @@ class _ResultScreenState extends State<ResultScreen> {
               '정답 ${counts.correct}개 · 오답 ${counts.incorrect}개 · '
               '확인 필요 ${counts.uncertain}개 / 전체 ${r.items.length}문항',
             ),
+            if (r.items.isEmpty && r.imagePaths.isNotEmpty)
+              _originalButton(context, r.imagePaths),
             if (saved)
               OutlinedButton.icon(
                 onPressed: () => deleteCurrent(r),
@@ -403,12 +407,17 @@ class _ResultScreenState extends State<ResultScreen> {
             child: Text('모든 문항이 정답입니다.'),
           )
         else ...[
-          if (incorrect.isNotEmpty)
-            section(context, '오답 ${incorrect.length}', incorrect),
           if (uncertain.isNotEmpty)
-            section(context, '확인 필요 ${uncertain.length}', uncertain),
+            section(
+              context,
+              '확인 필요 ${uncertain.length}',
+              uncertain,
+              r.imagePaths,
+            ),
+          if (incorrect.isNotEmpty)
+            section(context, '오답 ${incorrect.length}', incorrect, r.imagePaths),
         ],
-        if (right.isNotEmpty) correctSection(context, right),
+        if (right.isNotEmpty) correctSection(context, right, r.imagePaths),
         const SizedBox(height: 16),
         Wrap(
           spacing: 12,

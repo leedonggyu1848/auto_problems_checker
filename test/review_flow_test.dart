@@ -6,6 +6,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/result_screen.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 import 'memory_draft_store.dart';
 
@@ -43,6 +44,92 @@ Submission submission(String id, String student, int attempt) => Submission(
 );
 
 void main() {
+  testWidgets(
+    'review questions come first and originals preserve their position',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 650);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(
+        LocalStore(Directory.systemTemp),
+        draftStore: MemoryDraftStore(),
+      );
+      final photo = File('assets/icon/app_icon.png').absolute.path;
+      c.current = GradeResult(
+        id: 'review',
+        exam: 'Exam',
+        student: 'Student',
+        imagePaths: [photo, photo],
+        date: DateTime(2026),
+        items: [
+          const GradeItem(
+            index: 1,
+            expected: 'pear',
+            read: 'paer',
+            automaticCorrect: false,
+          ),
+          GradeItem(
+            index: 2,
+            expected: 'apple',
+            read: List.filled(80, 'Long student answer.').join('\n'),
+            automaticCorrect: false,
+            uncertainty: '판독 불확실',
+          ),
+        ],
+      );
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scroll,
+              child: ResultScreen(controller: c, onNext: () {}),
+            ),
+          ),
+        ),
+      );
+
+      final reviewQuestion = find.text('2번');
+      expect(
+        tester.getTopLeft(reviewQuestion).dy,
+        lessThan(tester.getTopLeft(find.text('1번')).dy),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(reviewQuestion),
+        alignment: .3,
+      );
+      await tester.pumpAndSettle();
+      final questionPosition = tester.getTopLeft(reviewQuestion);
+      final scrollPosition = scroll.offset;
+      expect(scrollPosition, greaterThan(0));
+      expect(find.text('판독 불확실').hitTestable(), findsNothing);
+      final card = find.ancestor(
+        of: reviewQuestion,
+        matching: find.byType(InkWell),
+      );
+      final original = find.descendant(
+        of: card,
+        matching: find.byTooltip('원본 보기 (2장)'),
+      );
+      expect(original.hitTestable(), findsOneWidget);
+      await tester.tap(original);
+      await tester.pumpAndSettle();
+      expect(find.byType(OriginalViewer), findsOneWidget);
+      await tester.tap(find.byTooltip('다음 페이지'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OriginalViewer), findsNothing);
+      expect(scroll.offset, scrollPosition);
+      expect(tester.getTopLeft(reviewQuestion), questionPosition);
+      expect(original.hitTestable(), findsOneWidget);
+      expect(find.text('1개 선택됨'), findsNothing);
+    },
+  );
+
   test('results start unchecked and old saves read as unchecked', () {
     final r = result('1', 'Kim');
     expect(r.checked, isFalse);

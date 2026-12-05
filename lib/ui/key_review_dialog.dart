@@ -10,6 +10,7 @@ import 'reference_editor.dart';
 
 /// Review of an extracted sheet: the photos beside the editable reference.
 /// "나중에 계속" keeps the edits; "저장" registers the answer key.
+/// Closing with X or back while the JSON changed asks before discarding.
 class KeyReviewDialog extends StatefulWidget {
   final AppController controller;
   final KeySheet? sheet;
@@ -34,8 +35,39 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
       widget.answerKey?.items ?? widget.sheet?.items ?? const [],
     ),
   );
+  late final String original = reference.text;
   bool confirmed = false;
   int page = 0;
+
+  /// True while keeping or saving; closing and the buttons wait for it.
+  bool saving = false;
+
+  bool get changed => reference.text != original;
+
+  /// Pops this dialog even when another route (such as the close
+  /// confirmation) is above it.
+  void close() {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) {
+      Navigator.pop(context);
+    } else {
+      Navigator.removeRoute(context, route);
+    }
+  }
+
+  /// Runs [action] once at a time and closes the dialog when it succeeds.
+  Future<void> _persist(String label, Future<void> Function() action) async {
+    if (saving) return;
+    setState(() => saving = true);
+    final ok = await widget.controller.run(label, () async {
+      await action();
+      return true;
+    });
+    if (!mounted) return;
+    setState(() => saving = false);
+    if (ok == true) close();
+  }
 
   @override
   void dispose() {
@@ -54,23 +86,81 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
   Future<void> keep() async {
     final e = edited;
     if (e.error != null) return;
-    final ok = await widget.controller.run('검수 내용 저장 중', () async {
-      await widget.controller.updateSheetItems(widget.sheet!.id, e.items);
-      return true;
-    });
-    if (ok == true && mounted) Navigator.pop(context);
+    await _persist(
+      '검수 내용 저장 중',
+      () => widget.controller.updateSheetItems(widget.sheet!.id, e.items),
+    );
   }
 
   Future<void> save() async {
-    final ok = await widget.controller.run('정답지 저장 중', () async {
+    final items = edited.items;
+    await _persist('정답지 저장 중', () async {
       if (widget.answerKey case final key?) {
-        await widget.controller.updateKeyItems(key.id, edited.items);
+        await widget.controller.updateKeyItems(key.id, items);
       } else {
-        await widget.controller.confirmSheet(widget.sheet!.id, edited.items);
+        await widget.controller.confirmSheet(widget.sheet!.id, items);
       }
-      return true;
     });
-    if (ok == true && mounted) Navigator.pop(context);
+  }
+
+  /// Asks what to do with unsaved edits when closed by X or back.
+  Future<void> confirmClose() async {
+    if (saving) return;
+    final e = edited;
+    final canKeep = e.error == null;
+    final registered = widget.answerKey != null;
+    final canSave =
+        canKeep && e.items.isNotEmpty && !e.items.any((i) => i.needsReview);
+    final choice = await showDialog<_Close>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('변경 내용이 있습니다'),
+        content: Text(
+          registered
+              ? canSave
+                    ? '저장하지 않은 JSON 수정 내용을 저장하고 닫을까요?'
+                    : 'JSON 오류나 확인 필요 문항이 있어 저장할 수 없습니다. 버리고 닫을까요?'
+              : canKeep
+              ? '고친 내용을 보관하고 닫을까요?'
+              : 'JSON 오류가 있어 보관할 수 없습니다. 버리고 닫을까요?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, _Close.edit),
+            child: const Text('계속 편집'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, _Close.discard),
+            child: const Text('버리고 닫기'),
+          ),
+          if (registered)
+            FilledButton(
+              onPressed: canSave
+                  ? () => Navigator.pop(context, _Close.save)
+                  : null,
+              child: const Text('저장하고 닫기'),
+            )
+          else
+            FilledButton(
+              onPressed: canKeep
+                  ? () => Navigator.pop(context, _Close.keep)
+                  : null,
+              child: const Text('보관하고 닫기'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || saving) return;
+    switch (choice) {
+      case _Close.keep:
+        await keep();
+      case _Close.save:
+        await save();
+      case _Close.discard:
+        close();
+      case _Close.edit || null:
+        break;
+    }
   }
 
   @override
@@ -114,38 +204,47 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         controller: reference,
         result: e,
         onChanged: () => setState(() => confirmed = false),
+        readOnly: saving,
       ),
     );
-    return Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      child: SizedBox(
-        width: 1200,
-        height: 860,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${widget.answerKey?.name ?? widget.sheet!.exam} ${widget.answerKey != null ? 'JSON 수정' : '검수'}',
-                      style: Theme.of(context).textTheme.titleMedium,
+    return PopScope(
+      canPop: !changed && !saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) confirmClose();
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: SizedBox(
+          width: 1200,
+          height: 860,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${widget.answerKey?.name ?? widget.sheet!.exam} ${widget.answerKey != null ? 'JSON 수정' : '검수'}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                    tooltip: '닫기',
-                  ),
-                ],
+                    IconButton(
+                      onPressed: saving
+                          ? null
+                          : () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.close),
+                      tooltip: '닫기',
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            _reviewContent(paths, editor, photo),
-            const Divider(height: 1),
-            _reviewActions(pending, e, context),
-          ],
+              const Divider(height: 1),
+              _reviewContent(paths, editor, photo),
+              const Divider(height: 1),
+              _reviewActions(pending, e, context),
+            ],
+          ),
         ),
       ),
     );
@@ -163,7 +262,9 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           value: confirmed,
-          onChanged: pending > 0 ? null : (v) => setState(() => confirmed = v!),
+          onChanged: pending > 0 || saving
+              ? null
+              : (v) => setState(() => confirmed = v!),
           title: const Text('정답 확인 완료'),
           subtitle: pending > 0
               ? Text(
@@ -179,7 +280,9 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
             spacing: 12,
             children: [
               OutlinedButton(
-                onPressed: widget.answerKey != null
+                onPressed: saving
+                    ? null
+                    : widget.answerKey != null
                     ? () => Navigator.pop(context)
                     : e.error == null
                     ? keep
@@ -187,7 +290,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
                 child: Text(widget.answerKey != null ? '취소' : '나중에 계속'),
               ),
               FilledButton(
-                onPressed: confirmed && pending == 0 ? save : null,
+                onPressed: confirmed && pending == 0 && !saving ? save : null,
                 child: const Text('저장'),
               ),
             ],
@@ -226,3 +329,5 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
     ),
   );
 }
+
+enum _Close { keep, save, discard, edit }

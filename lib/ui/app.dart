@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -275,9 +277,6 @@ class _AppShellState extends State<AppShell> {
   ) => Expanded(
     child: Column(
       children: [
-        if (c.busy) LinearProgressIndicator(semanticsLabel: c.phase),
-        if (c.busy)
-          Padding(padding: const EdgeInsets.all(10), child: Text(c.phase)),
         if (c.draftError != null)
           MaterialBanner(
             content: Text(c.draftError!),
@@ -308,29 +307,127 @@ class _AppShellState extends State<AppShell> {
             ],
           ),
         Expanded(
-          child: AbsorbPointer(
-            absorbing: c.busy,
-            child: page == resultPage
-                // The result screen limits its own content width so its
-                // correction bar can span the whole window.
-                ? screens[page]
-                : SingleChildScrollView(
-                    key: page == apiSettingsPage
-                        ? const ValueKey(apiSettingsPage)
-                        : null,
-                    padding: EdgeInsets.all(wide ? 32 : 16),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1200),
-                        child: screens[page],
-                      ),
-                    ),
-                  ),
+          child: Stack(
+            children: [
+              Positioned.fill(child: _pageBody(c, wide, screens)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: BusyOverlay(busy: c.busy, phase: c.phase),
+              ),
+            ],
           ),
         ),
       ],
     ),
   );
+  Widget _pageBody(AppController c, bool wide, List<StatefulWidget> screens) =>
+      AbsorbPointer(
+        absorbing: c.busy,
+        child: page == resultPage
+            // The result screen limits its own content width so its
+            // correction bar can span the whole window.
+            ? screens[page]
+            : SingleChildScrollView(
+                key: page == apiSettingsPage
+                    ? const ValueKey(apiSettingsPage)
+                    : null,
+                padding: EdgeInsets.all(wide ? 32 : 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: screens[page],
+                  ),
+                ),
+              ),
+      );
+}
+
+/// Progress for short blocking work, drawn over the page so it never moves
+/// the content. The bar is announced right away; the visible phase text
+/// waits [textDelay] so quick saves do not flash it.
+class BusyOverlay extends StatefulWidget {
+  final bool busy;
+  final String phase;
+  final Duration textDelay;
+  const BusyOverlay({
+    required this.busy,
+    required this.phase,
+    this.textDelay = const Duration(milliseconds: 400),
+    super.key,
+  });
+  @override
+  State<BusyOverlay> createState() => _BusyOverlayState();
+}
+
+class _BusyOverlayState extends State<BusyOverlay> {
+  Timer? timer;
+  bool showText = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.busy) start();
+  }
+
+  @override
+  void didUpdateWidget(BusyOverlay old) {
+    super.didUpdateWidget(old);
+    if (widget.busy && !old.busy) start();
+    if (!widget.busy && old.busy) {
+      timer?.cancel();
+      showText = false;
+    }
+  }
+
+  void start() {
+    timer?.cancel();
+    showText = false;
+    timer = Timer(widget.textDelay, () {
+      if (mounted && widget.busy) setState(() => showText = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.busy) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: LinearProgressIndicator(semanticsLabel: widget.phase),
+          ),
+          if (showText && widget.phase.isNotEmpty)
+            ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Material(
+                  elevation: 2,
+                  borderRadius: BorderRadius.circular(16),
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    child: Text(widget.phase),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 typedef _View = ({int page, bool list});

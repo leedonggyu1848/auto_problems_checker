@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'grading_status.dart';
 import 'models.dart';
 
 String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
@@ -188,7 +189,18 @@ String resultsCsv(Iterable<GradeResult> results) {
   }
 
   final rows = <List<Object?>>[
-    ['시험지', '학생', '점수', '번호', '정답', '판독값', '판정', '확인 필요 사유', '판단 이유', '수동 수정'],
+    [
+      '시험지',
+      '학생',
+      '점수',
+      '번호',
+      '정답',
+      '판독값',
+      '판정',
+      '${StatusLabel.uncertain} 사유',
+      '판단 이유',
+      '수동 수정',
+    ],
   ];
   for (final r in results) {
     for (final i in r.items) {

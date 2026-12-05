@@ -203,7 +203,7 @@ void main() {
               expected: 'book',
               read: '?',
               automaticCorrect: false,
-              uncertainty: '판독 불확실',
+              uncertainty: '글씨가 흐립니다.',
             ),
             const GradeItem(
               index: 8,
@@ -227,8 +227,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('7번'), findsOneWidget);
       expect(find.text('1번'), findsNothing);
-      expect(find.text('확인 필요 1'), findsOneWidget);
-      expect(find.text('판독 불확실'), findsOneWidget);
+      expect(find.text('판독 불확실 1'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == '판독 불확실'),
+        findsOneWidget,
+      );
+      expect(find.text('글씨가 흐립니다.'), findsOneWidget);
       // The counts live only in the cards; no repeated tally below the list.
       expect(find.textContaining('/ 전체 4문항'), findsNothing);
       Finder inCard(String label, String value) => find.descendant(
@@ -236,14 +240,14 @@ void main() {
         matching: find.text(value),
       );
       const scoreLabel = '점수';
-      const scoreTip = '확인 필요 1개는 0점으로 계산됩니다';
+      const scoreTip = '판독 불확실 1개는 0점으로 계산됩니다';
       Rect scoreCard() => tester.getRect(
         find.ancestor(of: find.text(scoreLabel), matching: find.byType(Panel)),
       );
       final scoreInfo = find.byIcon(Icons.info_outline);
       expect(inCard('O 정답', '1'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
-      expect(inCard('확인 필요', '1'), findsOneWidget);
+      expect(inCard('판독 불확실', '1'), findsOneWidget);
       expect(inCard(scoreLabel, '25점'), findsOneWidget);
       // The explanation is an info icon's tooltip, not text in the card.
       expect(find.textContaining('0점'), findsNothing);
@@ -270,7 +274,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(inCard('O 정답', '2'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
-      expect(inCard('확인 필요', '0'), findsOneWidget);
+      expect(inCard('판독 불확실', '0'), findsOneWidget);
       expect(scoreInfo, findsNothing);
       expect(inCard(scoreLabel, '50점'), findsOneWidget);
       // The icon does not make the card taller on a 360dp screen.
@@ -282,7 +286,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(inCard('O 정답', '1'), findsOneWidget);
-      expect(inCard('확인 필요', '1'), findsOneWidget);
+      expect(inCard('판독 불확실', '1'), findsOneWidget);
       expect(scoreInfo, findsOneWidget);
       expect(c.current!.score, 25);
       expect(tester.takeException(), isNull);

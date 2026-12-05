@@ -174,7 +174,10 @@ class _ResultScreenState extends State<ResultScreen> {
               ListTile(
                 key: ValueKey(('next', x.id)),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.rate_review_outlined, color: _amber),
+                leading: const Icon(
+                  Icons.rate_review_outlined,
+                  color: reviewColor,
+                ),
                 title: Text(x.student),
                 subtitle: Text(
                   [
@@ -283,19 +286,19 @@ class _ResultScreenState extends State<ResultScreen> {
           color: on
               ? const Color(0xffe8f0e3)
               : i.correct
-              ? _correctFill
+              ? correctFill
               : unsure
-              ? _unsureFill
-              : _wrongFill,
+              ? unsureFill
+              : wrongFill,
           shape: RoundedRectangleBorder(
             side: BorderSide(
               color: on
                   ? green
                   : i.correct
-                  ? _correctBorder
+                  ? neutralBorder
                   : unsure
-                  ? _amber
-                  : _red,
+                  ? reviewColor
+                  : failureColor,
               width: on || !i.correct ? 1.5 : 1,
             ),
             borderRadius: BorderRadius.circular(12),
@@ -319,10 +322,10 @@ class _ResultScreenState extends State<ResultScreen> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: i.correct
-                              ? green
+                              ? correctColor
                               : unsure
-                              ? _amber
-                              : _red,
+                              ? reviewColor
+                              : failureColor,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -362,12 +365,12 @@ class _ResultScreenState extends State<ResultScreen> {
                   if (i.expected != i.question)
                     Text(
                       '정답 ${i.expected}',
-                      style: const TextStyle(color: green, fontSize: 13),
+                      style: const TextStyle(color: correctColor, fontSize: 13),
                     ),
                   if (note != null)
                     Text(
                       note,
-                      style: const TextStyle(color: _amber, fontSize: 13),
+                      style: const TextStyle(color: reviewColor, fontSize: 13),
                     ),
                 ],
               ),
@@ -619,7 +622,7 @@ class _ResultScreenState extends State<ResultScreen> {
     children: [
       if (r.checked) ...[
         const Chip(
-          avatar: Icon(Icons.check_circle, color: green, size: 18),
+          avatar: Icon(Icons.check_circle, color: correctColor, size: 18),
           label: Text('확인 완료'),
         ),
         OutlinedButton(
@@ -650,15 +653,6 @@ class _ResultScreenState extends State<ResultScreen> {
     ],
   );
 }
-
-const _red = Color(0xffc62828), _amber = Color(0xff976422);
-
-// Card fills and borders by verdict, so correct questions read apart from
-// the ones that need attention. A selected card is green whatever its verdict.
-const _correctFill = Color(0xfffbfcfa),
-    _correctBorder = Color(0xffd9e0d6),
-    _wrongFill = Color(0xfffffaf7),
-    _unsureFill = Color(0xfffffbf2);
 
 /// The question with the student's answer placed in its blank (`__`) when
 /// it has exactly one, otherwise the question followed by the answer.
@@ -697,10 +691,10 @@ List<InlineSpan> questionSpans(GradeItem i) {
 /// answer is red rather than a guessed part.
 List<TextSpan> answerSpans(GradeItem i) {
   const wrong = TextStyle(
-    color: _red,
+    color: failureColor,
     fontWeight: FontWeight.bold,
     decoration: TextDecoration.underline,
-    decorationColor: _red,
+    decorationColor: failureColor,
   );
   const plain = TextStyle(
     fontWeight: FontWeight.bold,

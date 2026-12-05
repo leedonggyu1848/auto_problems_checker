@@ -139,7 +139,7 @@ class _CropDialogState extends State<CropDialog> {
                   if (status != null || !valid)
                     Text(
                       !valid ? '네 점이 사각형이 되도록 맞추세요' : status!,
-                      style: const TextStyle(color: Color(0xffad5547)),
+                      style: const TextStyle(color: failureColor),
                     ),
                   OutlinedButton.icon(
                     onPressed: detecting ? null : detect,

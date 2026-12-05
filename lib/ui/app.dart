@@ -25,7 +25,11 @@ class WordmarkApp extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: green, surface: background),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: green,
+        surface: background,
+        error: failureColor,
+      ),
       scaffoldBackgroundColor: background,
       inputDecorationTheme: const InputDecorationTheme(
         border: OutlineInputBorder(),

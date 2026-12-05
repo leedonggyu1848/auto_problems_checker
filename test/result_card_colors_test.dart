@@ -70,11 +70,16 @@ void main() {
     // The correct card shares neither fill nor border with the others.
     expect(correct.color, isNot(wrong.color));
     expect(correct.color, isNot(unsure.color));
-    expect(border(1), isNot(border(2)));
+    expect(border(1), neutralBorder);
     expect(border(1), isNot(border(3)));
     // Wrong is red, unsure is amber.
-    expect(border(2), const Color(0xffc62828));
-    expect(border(3), const Color(0xff976422));
+    expect(border(2), failureColor);
+    expect(border(3), reviewColor);
+
+    expect(
+      1.05 / (border(2).computeLuminance() + 0.05),
+      greaterThanOrEqualTo(4.5),
+    );
 
     // Selecting any card gives it the green highlight.
     for (final n in [1, 2, 3]) {

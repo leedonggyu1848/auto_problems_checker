@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'widgets.dart';
+
 import '../domain/models.dart';
 import 'json_view.dart';
 
@@ -82,8 +84,8 @@ class ReferenceEditor extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xfffdf6ea),
-      border: Border.all(color: const Color(0xffe8cfa4)),
+      color: reviewBannerFill,
+      border: Border.all(color: reviewBannerBorder),
       borderRadius: BorderRadius.circular(10),
     ),
     child: Column(
@@ -91,7 +93,7 @@ class ReferenceEditor extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: _amber),
+            const Icon(Icons.warning_amber_rounded, color: reviewColor),
             const SizedBox(width: 8),
             Text('확인 필요 ${review.length}', style: title),
           ],
@@ -108,7 +110,7 @@ class ReferenceEditor extends StatelessWidget {
                   ),
                   TextSpan(
                     text: item.review ?? '문항 내용을 입력하세요.',
-                    style: const TextStyle(color: _amber),
+                    style: const TextStyle(color: reviewColor),
                   ),
                   if (item.context.isNotEmpty)
                     TextSpan(
@@ -126,5 +128,3 @@ class ReferenceEditor extends StatelessWidget {
     ),
   );
 }
-
-const _amber = Color(0xff976422);

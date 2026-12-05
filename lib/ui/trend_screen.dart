@@ -132,48 +132,17 @@ class _TrendScreenState extends State<TrendScreen> {
   }
 
   Widget _trendSummary(List<TrendPoint> points, double average, double best) =>
-      LayoutBuilder(
-        builder: (_, box) {
-          final narrow = box.maxWidth < 650;
-          final width = (box.maxWidth - (narrow ? 12 : 36)) / (narrow ? 2 : 4);
-          return Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final (label, value, note) in [
-                ('1회차 시험', '${points.length}회', null),
-                ('평균 점수', formatTrendScore(average), null),
-                (
-                  '최근 점수',
-                  formatTrendScore(points.last.result.score),
-                  points.last.result.exam,
-                ),
-                ('최고 점수', formatTrendScore(best), null),
-              ])
-                SizedBox(
-                  width: width,
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(label, style: const TextStyle(fontSize: 12)),
-                        const SizedBox(height: 10),
-                        Text(value, style: const TextStyle(fontSize: 26)),
-                        if (note != null)
-                          Text(
-                            note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: _muted),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      );
+      SummaryCards([
+        (label: '1회차 시험', value: '${points.length}회', note: null),
+        (label: '평균 점수', value: formatTrendScore(average), note: null),
+        (
+          label: '최근 점수',
+          value: formatTrendScore(points.last.result.score),
+          note: points.last.result.exam,
+        ),
+        (label: '최고 점수', value: formatTrendScore(best), note: null),
+      ]);
+
   Widget _studentTrend(
     BuildContext context,
     String picked,

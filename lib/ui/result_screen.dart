@@ -565,45 +565,21 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget _scoreSummary(
     GradeResult r,
     ({int correct, int incorrect, int uncertain}) counts,
-  ) => LayoutBuilder(
-    builder: (_, size) {
-      final values = <(String, String, String?)>[
-        (
-          '현재 점수 / 100점',
-          r.score.toStringAsFixed(0),
-          counts.uncertain > 0
-              ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
-              : null,
-        ),
-        ('O 정답', '${counts.correct}', null),
-        ('X 오답', '${counts.incorrect}', null),
-        ('확인 필요', '${counts.uncertain}', null),
-      ];
-      return Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (final (label, number, note) in values)
-            SizedBox(
-              width:
-                  (size.maxWidth - (size.maxWidth < 650 ? 12 : 36)) /
-                  (size.maxWidth < 650 ? 2 : 4),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: const TextStyle(fontSize: 12)),
-                    const SizedBox(height: 14),
-                    Text(number, style: const TextStyle(fontSize: 32)),
-                    if (note != null)
-                      Text(note, style: const TextStyle(fontSize: 12)),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      );
-    },
+  ) => SummaryCards(
+    [
+      (
+        label: '현재 점수 / 100점',
+        value: r.score.toStringAsFixed(0),
+        note: counts.uncertain > 0
+            ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
+            : null,
+      ),
+      (label: 'O 정답', value: '${counts.correct}', note: null),
+      (label: 'X 오답', value: '${counts.incorrect}', note: null),
+      (label: '확인 필요', value: '${counts.uncertain}', note: null),
+    ],
+    valueSize: 32,
+    wrapNotes: true,
   );
 
   /// The title with the way back and, for a saved result, a menu holding

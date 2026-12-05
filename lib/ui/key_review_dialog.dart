@@ -204,6 +204,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         controller: reference,
         result: e,
         onChanged: () => setState(() => confirmed = false),
+        readOnly: saving,
       ),
     );
     return PopScope(

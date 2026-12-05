@@ -9,10 +9,14 @@ class ReferenceEditor extends StatelessWidget {
   final JsonEditingController controller;
   final ({List<KeyItem> items, String? error}) result;
   final VoidCallback onChanged;
+
+  /// Blocks typing and sorting, e.g. while the edits are being saved.
+  final bool readOnly;
   const ReferenceEditor({
     required this.controller,
     required this.result,
     required this.onChanged,
+    this.readOnly = false,
     super.key,
   });
 
@@ -28,13 +32,15 @@ class ReferenceEditor extends StatelessWidget {
           children: [
             Expanded(child: Text('채점 기준 JSON', style: title)),
             TextButton.icon(
-              onPressed: () {
-                final pretty = prettyJson(controller.text);
-                if (pretty != null && pretty != controller.text) {
-                  controller.text = pretty;
-                  onChanged();
-                }
-              },
+              onPressed: readOnly
+                  ? null
+                  : () {
+                      final pretty = prettyJson(controller.text);
+                      if (pretty != null && pretty != controller.text) {
+                        controller.text = pretty;
+                        onChanged();
+                      }
+                    },
               icon: const Icon(Icons.format_align_left, size: 18),
               label: const Text('정렬'),
             ),
@@ -51,6 +57,7 @@ class ReferenceEditor extends StatelessWidget {
         const SizedBox(height: 6),
         TextField(
           controller: controller,
+          readOnly: readOnly,
           minLines: 10,
           maxLines: null,
           style: jsonTextStyle,

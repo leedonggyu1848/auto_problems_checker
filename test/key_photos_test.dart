@@ -350,6 +350,27 @@ Here is the reference:
     expect(tester.takeException(), isNull);
   });
 
+  /// Checks whether the review editor blocks typing and sorting.
+  void expectLocked(
+    WidgetTester tester,
+    Finder dialog, {
+    required bool locked,
+  }) {
+    final field = tester.widget<TextField>(
+      find.descendant(of: dialog, matching: find.byType(TextField)),
+    );
+    expect(field.readOnly, locked);
+    final sort = tester.widget<ButtonStyleButton>(
+      find
+          .ancestor(
+            of: find.text('정렬'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          )
+          .first,
+    );
+    expect(sort.onPressed == null, locked);
+  }
+
   testWidgets('X and back wait while closing keeps or saves slowly', (
     tester,
   ) async {
@@ -397,6 +418,7 @@ Here is the reference:
           .onPressed,
       isNull,
     );
+    expectLocked(tester, dialog, locked: true);
     store.gate!.complete();
     store.gate = null;
     await settle(tester, () => dialog.evaluate().isEmpty);
@@ -431,9 +453,29 @@ Here is the reference:
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('변경 내용이 있습니다'), findsNothing);
     expect(dialog, findsOneWidget);
-    store.gate!.complete();
+    expectLocked(tester, dialog, locked: true);
+
+    // A failed save keeps the dialog and the edits, editable again.
+    store.gate!.completeError(const FileSystemException('disk full'));
+    store.gate = null;
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(c.keys.single.contexts, {1: 'Before'});
+    expectLocked(tester, dialog, locked: false);
+    expect(
+      tester.widget<TextField>(editor).controller!.text,
+      referenceJson([const KeyItem(index: 1, context: 'After')]),
+    );
+    await tester.enterText(
+      editor,
+      referenceJson([const KeyItem(index: 1, context: 'Retried')]),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('닫기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(saveAndClose);
     await settle(tester, () => dialog.evaluate().isEmpty);
-    expect(c.keys.single.contexts, {1: 'After'});
+    expect(c.keys.single.contexts, {1: 'Retried'});
     expect(tester.takeException(), isNull);
   });
 

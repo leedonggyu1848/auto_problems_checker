@@ -390,7 +390,7 @@ class _GradingListState extends State<GradingList> {
             cancelText: '취소',
             confirmText: '선택',
             fieldLabelText: '날짜',
-            fieldHintText: '월/일/연도',
+            fieldHintText: '연도. 월. 일.',
             errorFormatText: '날짜 형식을 확인하세요.',
             errorInvalidText: '선택할 수 없는 날짜입니다.',
             initialDate: date ?? DateTime.now(),

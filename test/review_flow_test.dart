@@ -214,13 +214,16 @@ void main() {
     expect(find.widgetWithText(FilledButton, '확인 완료'), findsNothing);
     // The check button sits right under the wrong items, not in the heading.
     final nextButton = find.widgetWithText(FilledButton, '확인 후 다음 학생');
+    final lastWrongCard = find
+        .ancestor(of: find.text('2번'), matching: find.byType(Material))
+        .first;
     expect(
       find.descendant(of: find.byType(PageHeading), matching: nextButton),
       findsNothing,
     );
     expect(
       tester.getTopLeft(nextButton).dy,
-      greaterThan(tester.getBottomLeft(find.text('2번')).dy),
+      greaterThan(tester.getBottomLeft(lastWrongCard).dy),
     );
     expect(
       tester.getBottomLeft(nextButton).dy,
@@ -277,10 +280,9 @@ void main() {
   testWidgets('an all-correct result is checked under its notice', (
     tester,
   ) async {
-    final c = AppController(
-      LocalStore(Directory.systemTemp),
-      draftStore: MemoryDraftStore(),
-    );
+    final dir = Directory.systemTemp.createTempSync('review-all-correct');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
     await tester.runAsync(() async {
       final r = result('a', 'Kim');
       await c.saveResult(

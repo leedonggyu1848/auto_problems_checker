@@ -605,23 +605,21 @@ class _ExamGroup extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Row(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          student,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
+                      Text(
+                        student,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
                       ),
-                      if (studentCollapsed) ...[
-                        const SizedBox(width: 8),
+                      if (studentCollapsed)
                         Text(
                           '${attempts.length}회',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                      ],
                     ],
                   ),
                 ),

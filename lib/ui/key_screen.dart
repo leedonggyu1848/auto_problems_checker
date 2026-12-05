@@ -145,7 +145,11 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
     if ((pages.isNotEmpty || name.text.isNotEmpty) &&
-        !await confirmReplaceDraft(context)) {
+        !await confirmReplaceDraft(
+          context,
+          photos: pages.length,
+          hasText: name.text.isNotEmpty,
+        )) {
       return;
     }
     if (!mounted) return;

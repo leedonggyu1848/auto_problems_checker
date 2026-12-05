@@ -9,6 +9,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/editor_draft.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 import 'memory_draft_store.dart';
 
@@ -118,6 +119,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('작성 중인 작업을 바꿀까요?'), findsOneWidget);
+      expect(find.text('작성 중인 사진 2장과 입력 내용이 사라집니다.'), findsOneWidget);
+      expect(find.text('바꾸기'), findsOneWidget);
+      expect(find.text('계속 작성'), findsOneWidget);
       await tester.tap(find.text('계속 작성'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('답안 저장'));
@@ -153,4 +157,100 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('confirmReplaceDraft states exact lost draft items and actions', (
+    tester,
+  ) async {
+    late Future<bool> pending;
+    Future<void> open({required int photos, bool hasText = false}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () {
+                pending = confirmReplaceDraft(
+                  context,
+                  photos: photos,
+                  hasText: hasText,
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(photos: 3, hasText: true);
+    expect(find.text('작성 중인 작업을 바꿀까요?'), findsOneWidget);
+    expect(find.text('작성 중인 사진 3장과 입력 내용이 사라집니다.'), findsOneWidget);
+    expect(find.text('계속 작성'), findsOneWidget);
+    expect(find.text('바꾸기'), findsOneWidget);
+    await tester.tap(find.text('바꾸기'));
+    await tester.pumpAndSettle();
+    expect(await pending, isTrue);
+
+    await open(photos: 2);
+    expect(find.text('작성 중인 사진 2장이 사라집니다.'), findsOneWidget);
+    await tester.tap(find.text('계속 작성'));
+    await tester.pumpAndSettle();
+    expect(await pending, isFalse);
+
+    await open(photos: 0, hasText: true);
+    expect(find.text('작성 중인 입력 내용이 사라집니다.'), findsOneWidget);
+    await tester.tap(find.text('바꾸기'));
+    await tester.pumpAndSettle();
+    expect(await pending, isTrue);
+  });
+
+  testWidgets('key editor confirms replacing draft with actual photo count', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('draft-key-confirm');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 30)),
+    );
+    c.updateDraft(
+      DraftKind.key,
+      EditorDraft(
+        name: '',
+        photos: [DraftPhoto(original: photo, prepared: photo)],
+      ),
+    );
+    c.keySheets = [
+      KeySheet(
+        id: 'sheet-1',
+        exam: 'Saved sheet',
+        imagePaths: const ['missing.jpg'],
+        savedAt: DateTime(2026),
+      ),
+    ];
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('Saved sheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('작성 중인 사진 1장이 사라집니다.'), findsOneWidget);
+    expect(find.text('계속 작성'), findsOneWidget);
+    expect(find.text('바꾸기'), findsOneWidget);
+    await tester.tap(find.text('계속 작성'));
+    await tester.pumpAndSettle();
+
+    final nameField = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == '문제 이름',
+    );
+    await tester.enterText(nameField, 'Draft exam');
+    await tester.tap(find.text('Saved sheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('작성 중인 사진 1장과 입력 내용이 사라집니다.'), findsOneWidget);
+    await tester.tap(find.text('계속 작성'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

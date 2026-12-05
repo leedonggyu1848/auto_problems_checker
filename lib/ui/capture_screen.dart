@@ -137,8 +137,15 @@ class _CaptureScreenState extends State<CaptureScreen>
   /// Loads a saved submission's photos into the form so they can be
   /// cropped, reordered, added to or removed like new ones.
   Future<void> edit(Submission s) async {
+    final hasText =
+        student.text.isNotEmpty ||
+        (exam.text.trim().isNotEmpty && exam.text != defaultExam);
     if ((pages.isNotEmpty || student.text.isNotEmpty) &&
-        !await confirmReplaceDraft(context)) {
+        !await confirmReplaceDraft(
+          context,
+          photos: pages.length,
+          hasText: hasText,
+        )) {
       return;
     }
     if (!mounted) return;

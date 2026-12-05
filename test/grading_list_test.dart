@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
@@ -559,6 +560,188 @@ void main() {
         await grading;
       });
       await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('student row shows short attempt count only while collapsed', (
+    tester,
+  ) async {
+    final controller = AppController(LocalStore(Directory.systemTemp))
+      ..submissions = [
+        Submission(
+          id: 'm1',
+          exam: 'Day 1',
+          student: '민수',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026),
+        ),
+        Submission(
+          id: 'm2',
+          exam: 'Day 1',
+          student: '민수',
+          attempt: 2,
+          imagePaths: const [],
+          savedAt: DateTime(2026),
+        ),
+        Submission(
+          id: 's1',
+          exam: 'Day 1',
+          student: '서연',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026),
+        ),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: GradingList(
+              controller: controller,
+              onResult: () {},
+              onSettings: () {},
+              onEdit: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Finder headerOf(String student) =>
+        find.ancestor(of: find.text(student), matching: find.byType(InkWell));
+
+    List<String> headerTexts(String student) => [
+      for (final t in tester.widgetList<Text>(
+        find.descendant(of: headerOf(student), matching: find.byType(Text)),
+      ))
+        t.data!,
+    ];
+
+    // Expanded: student header displays only the student name.
+    expect(headerTexts('민수'), ['민수']);
+    expect(headerTexts('서연'), ['서연']);
+    expect(find.text('1회차 · 2회차'), findsNothing);
+    expect(find.text('2회'), findsNothing);
+    expect(find.text('1회'), findsNothing);
+
+    // Collapse 민수 (2 attempts): shows "2회" next to the name.
+    await tester.tap(find.byTooltip('민수 회차 접기'));
+    await tester.pumpAndSettle();
+    expect(headerTexts('민수'), ['민수', '2회']);
+    expect(headerTexts('서연'), ['서연']);
+    expect(
+      tester.getCenter(find.text('2회')).dy,
+      moreOrLessEquals(tester.getCenter(find.text('민수')).dy, epsilon: 4),
+    );
+
+    // Collapse 서연 (1 attempt): shows "1회" next to the name.
+    await tester.tap(find.byTooltip('서연 회차 접기'));
+    await tester.pumpAndSettle();
+    expect(headerTexts('서연'), ['서연', '1회']);
+
+    // Re-expand 민수: returns to showing only the student name.
+    await tester.tap(find.byTooltip('민수 회차 펼치기'));
+    await tester.pumpAndSettle();
+    expect(headerTexts('민수'), ['민수']);
+    expect(headerTexts('서연'), ['서연', '1회']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'long student names differing only at the end stay fully visible at 360dp',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const first = 'ChristopherAlexanderMontgomery01';
+      const second = 'ChristopherAlexanderMontgomery02';
+      final controller = AppController(LocalStore(Directory.systemTemp))
+        ..submissions = [
+          Submission(
+            id: 'a1',
+            exam: 'Day 1',
+            student: first,
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: DateTime(2026),
+          ),
+          Submission(
+            id: 'a2',
+            exam: 'Day 1',
+            student: first,
+            attempt: 2,
+            imagePaths: const [],
+            savedAt: DateTime(2026),
+          ),
+          Submission(
+            id: 'b1',
+            exam: 'Day 1',
+            student: second,
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: DateTime(2026),
+          ),
+        ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: GradingList(
+                controller: controller,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      void expectFullNameVisible(String name) {
+        final finder = find.text(name);
+        expect(finder, findsOneWidget);
+        final text = tester.widget<Text>(finder);
+        expect(text.overflow, isNot(TextOverflow.ellipsis));
+        final paragraph = tester.renderObject<RenderParagraph>(finder);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: name);
+        final suffixBoxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: name.length - 2, extentOffset: name.length),
+        );
+        expect(suffixBoxes, isNotEmpty, reason: name);
+        final origin = tester.getTopLeft(finder);
+        for (final box in suffixBoxes) {
+          expect(box.right, greaterThan(box.left), reason: name);
+          expect(origin.dx + box.right, lessThanOrEqualTo(360), reason: name);
+          expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.5));
+        }
+      }
+
+      // Expanded: both long names wrap cleanly so their trailing digits show.
+      expectFullNameVisible(first);
+      expectFullNameVisible(second);
+      expect(find.text('2회'), findsNothing);
+      expect(find.text('1회'), findsNothing);
+
+      // Collapsed: both long names remain untruncated and show their counts.
+      await tester.ensureVisible(find.byTooltip('$first 회차 접기'));
+      await tester.tap(find.byTooltip('$first 회차 접기'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('$second 회차 접기'));
+      await tester.tap(find.byTooltip('$second 회차 접기'));
+      await tester.pumpAndSettle();
+
+      expectFullNameVisible(first);
+      expectFullNameVisible(second);
+      expect(find.text('2회'), findsOneWidget);
+      expect(find.text('1회'), findsOneWidget);
+      expect(tester.getTopRight(find.text('2회')).dx, lessThanOrEqualTo(360));
+      expect(tester.getTopRight(find.text('1회')).dx, lessThanOrEqualTo(360));
       expect(tester.takeException(), isNull);
     },
   );

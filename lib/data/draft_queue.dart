@@ -16,6 +16,10 @@ class DraftQueue {
   bool isSaved(DraftKind kind) =>
       !_pending.containsKey(kind) && _writing != kind && !failed.contains(kind);
 
+  /// What the screens show: the error and which kinds are saved.
+  String _status() =>
+      '$error|${[for (final k in DraftKind.values) isSaved(k)].join(',')}';
+
   void update(DraftKind kind, EditorDraft draft) {
     drafts[kind] = draft;
     _pending[kind] = draft;
@@ -28,6 +32,7 @@ class DraftQueue {
     try {
       while (_pending.isNotEmpty) {
         final kind = _pending.keys.first;
+        final before = _status();
         final draft = _pending.remove(kind)!;
         _writing = kind;
         try {
@@ -40,7 +45,9 @@ class DraftQueue {
         } finally {
           _writing = null;
         }
-        onChanged();
+        // Notify only when the shown status changes; a newer pending write of
+        // the same kind keeps it at 저장 중.
+        if (_status() != before) onChanged();
       }
     } finally {
       _saving = null;

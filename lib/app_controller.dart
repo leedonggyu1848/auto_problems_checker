@@ -26,7 +26,18 @@ typedef TrendPoint = ({GradeResult result, DateTime date, int attempt});
 class AppController extends ChangeNotifier {
   final LocalStore store;
   final DraftStore draftStore;
-  late final _draftQueue = DraftQueue(draftStore, notifyListeners);
+  late final _draftQueue = DraftQueue(draftStore, () {
+    // A draft write can finish after the controller is gone.
+    if (!_disposed) notifyListeners();
+  });
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Map<DraftKind, EditorDraft> get drafts => _draftQueue.drafts;
   String? get draftError => _draftQueue.error;
   bool draftSaved(DraftKind kind) => _draftQueue.isSaved(kind);

@@ -340,12 +340,48 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                k.name,
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      k.name,
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: '더 보기',
+                    onSelected: (v) => switch (v) {
+                      'photos' => showDialog<void>(
+                        context: context,
+                        builder: (_) => OriginalViewer(k.imagePaths),
+                      ),
+                      'edit' => edit(k.name, k.imagePaths),
+                      'delete' => deleteKey(k),
+                      _ => null,
+                    },
+                    itemBuilder: (_) => [
+                      if (k.imagePaths.isNotEmpty) ...[
+                        PopupMenuItem(
+                          value: 'photos',
+                          child: Text('사진 ${k.imagePaths.length}장 보기'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Text('사진 편집'),
+                        ),
+                        const PopupMenuDivider(),
+                      ],
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('답안지 삭제'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 [
                   '${k.items.length}문항',
@@ -357,9 +393,16 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  IconButton(
+                  FilledButton.icon(
+                    onPressed: () {
+                      widget.onGradeExam?.call(k.name);
+                      widget.onGrade();
+                    },
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: const Text('답안 저장'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: () => showDialog<void>(
                       context: context,
                       builder: (_) => KeyReviewDialog.registered(
@@ -367,35 +410,8 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                         answerKey: k,
                       ),
                     ),
-                    icon: const Icon(Icons.data_object),
-                    tooltip: 'JSON 수정',
-                  ),
-                  if (k.imagePaths.isNotEmpty) ...[
-                    IconButton(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => OriginalViewer(k.imagePaths),
-                      ),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      tooltip: '사진 ${k.imagePaths.length}장 보기',
-                    ),
-                    IconButton(
-                      onPressed: () => edit(k.name, k.imagePaths),
-                      icon: const Icon(Icons.edit_outlined),
-                      tooltip: '사진 편집',
-                    ),
-                  ],
-                  OutlinedButton(
-                    onPressed: () {
-                      widget.onGradeExam?.call(k.name);
-                      widget.onGrade();
-                    },
-                    child: const Text('채점'),
-                  ),
-                  IconButton(
-                    onPressed: () => deleteKey(k),
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: '답안지 삭제',
+                    icon: const Icon(Icons.edit_note),
+                    label: const Text('JSON 수정'),
                   ),
                 ],
               ),

@@ -565,18 +565,22 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget _scoreSummary(
     GradeResult r,
     ({int correct, int incorrect, int uncertain}) counts,
-  ) => SummaryCards([
-    (
-      label: '현재 점수 / 100점',
-      value: r.score.toStringAsFixed(0),
-      note: counts.uncertain > 0
-          ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
-          : null,
-    ),
-    (label: 'O 정답', value: '${counts.correct}', note: null),
-    (label: 'X 오답', value: '${counts.incorrect}', note: null),
-    (label: '확인 필요', value: '${counts.uncertain}', note: null),
-  ], valueSize: 32);
+  ) => SummaryCards(
+    [
+      (
+        label: '현재 점수 / 100점',
+        value: r.score.toStringAsFixed(0),
+        note: counts.uncertain > 0
+            ? '확인 필요 문항은 전체 문항 수에 포함되며 현재 0점으로 계산됩니다.'
+            : null,
+      ),
+      (label: 'O 정답', value: '${counts.correct}', note: null),
+      (label: 'X 오답', value: '${counts.incorrect}', note: null),
+      (label: '확인 필요', value: '${counts.uncertain}', note: null),
+    ],
+    valueSize: 32,
+    wrapNotes: true,
+  );
 
   /// The title with the way back and, for a saved result, a menu holding
   /// 결과 삭제, kept away from the questions being reviewed.

@@ -358,7 +358,17 @@ typedef SummaryStat = ({String label, String value, String? note});
 class SummaryCards extends StatelessWidget {
   final List<SummaryStat> stats;
   final double valueSize;
-  const SummaryCards(this.stats, {this.valueSize = 26, super.key});
+
+  /// Whether notes may wrap onto several lines. Off by default, so a long
+  /// note (such as an exam name) is cut to one line instead of making every
+  /// card in its row taller; turn it on for notes that must be read whole.
+  final bool wrapNotes;
+  const SummaryCards(
+    this.stats, {
+    this.valueSize = 26,
+    this.wrapNotes = false,
+    super.key,
+  });
 
   static const _muted = Color(0xff6b7570);
 
@@ -399,7 +409,12 @@ class SummaryCards extends StatelessWidget {
         const SizedBox(height: 10),
         Text(s.value, style: TextStyle(fontSize: valueSize)),
         if (s.note case final note?)
-          Text(note, style: const TextStyle(fontSize: 12, color: _muted)),
+          Text(
+            note,
+            maxLines: wrapNotes ? null : 1,
+            overflow: wrapNotes ? null : TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: _muted),
+          ),
       ],
     ),
   );

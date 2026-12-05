@@ -889,4 +889,78 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final width in [360.0, 1200.0]) {
+    testWidgets(
+      'a long latest exam name stays on one line at ${width.toInt()}dp',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        Future<double> cardHeight(String exam) async {
+          final c = makeController();
+          c.submissions = [
+            _submission(
+              id: 'a1',
+              exam: exam,
+              student: '민수',
+              attempt: 1,
+              savedAt: DateTime(2026, 12, 1),
+            ),
+          ];
+          c.results = [
+            _result(
+              id: 'a1',
+              exam: exam,
+              student: '민수',
+              date: DateTime(2026, 12, 1),
+              correct: 8,
+            ),
+          ];
+          c.trendStudent = '민수';
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: TrendScreen(controller: c, onResult: () {}),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return tester
+              .getSize(
+                find.ancestor(
+                  of: find.text('최근 점수'),
+                  matching: find.byType(Panel),
+                ),
+              )
+              .height;
+        }
+
+        final short = await cardHeight('Day 1');
+        final longName = '아주 긴 시험 이름 ' * 12;
+        final long = await cardHeight(longName);
+        expect(long, short);
+        expect(
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.ancestor(
+                    of: find.text('최근 점수'),
+                    matching: find.byType(Panel),
+                  ),
+                  matching: find.text(longName),
+                ),
+              )
+              .maxLines,
+          1,
+          reason: 'cut with an ellipsis instead of wrapping',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

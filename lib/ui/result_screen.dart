@@ -18,6 +18,8 @@ class ResultScreen extends StatefulWidget {
   State<ResultScreen> createState() => _ResultScreenState();
 }
 
+const _maxContentWidth = 1200.0;
+
 class _ResultScreenState extends State<ResultScreen> {
   final selected = <int>{};
   final _scroll = ScrollController();
@@ -383,8 +385,16 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller, r = c.current;
     if (r == null) {
-      return const Panel(
-        child: Padding(padding: EdgeInsets.all(24), child: Text('채점 결과 없음')),
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+          child: const Panel(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('채점 결과 없음'),
+            ),
+          ),
+        ),
       );
     }
     if (activeId != r.id) {
@@ -432,7 +442,12 @@ class _ResultScreenState extends State<ResultScreen> {
           child: SingleChildScrollView(
             controller: _scroll,
             padding: widget.padding,
-            child: content,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+                child: SizedBox(width: double.infinity, child: content),
+              ),
+            ),
           ),
         ),
         if (selected.isNotEmpty || previousItems != null || hasOverrides)
@@ -479,62 +494,73 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Widget _correctionBar(GradeResult r, {required bool hasOverrides}) {
     final busy = widget.controller.busy;
+    final overrides = r.items.where((item) => item.override != null).length;
+    // Full-width background; the actions line up with the content column.
     return Material(
       elevation: 3,
+      // Same order as the scrolling body (padding, then the width cap), so
+      // the actions start exactly where the content column starts.
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: widget.padding.horizontal / 2,
           vertical: 8,
         ),
-        child: Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (selected.isNotEmpty) ...[
-              Text('${selected.length}개 선택됨'),
-              OutlinedButton(
-                onPressed: !busy && pick(r, true) ? () => apply(true) : null,
-                child: const Text('선택 문항을 정답으로'),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (selected.isNotEmpty) ...[
+                    Text('${selected.length}개 선택됨'),
+                    OutlinedButton(
+                      onPressed: !busy && pick(r, true)
+                          ? () => apply(true)
+                          : null,
+                      child: const Text('정답으로'),
+                    ),
+                    OutlinedButton(
+                      onPressed: !busy && pick(r, false)
+                          ? () => apply(false)
+                          : null,
+                      child: const Text('오답으로'),
+                    ),
+                    OutlinedButton(
+                      onPressed: !busy && pick(r, null)
+                          ? () => apply(null)
+                          : null,
+                      child: const Text('자동 판정'),
+                    ),
+                  ] else if (overrides > 0)
+                    Text('수동 수정 $overrides개')
+                  else if (previousItems != null)
+                    const Text('방금 한 수정'),
+                  if (previousItems != null)
+                    TextButton.icon(
+                      onPressed: busy ? null : undo,
+                      icon: const Icon(Icons.undo),
+                      label: const Text('되돌리기'),
+                    ),
+                  if (hasOverrides)
+                    TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => apply(null, allItems: true),
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('모두 되돌리기'),
+                    ),
+                ],
               ),
-              OutlinedButton(
-                onPressed: !busy && pick(r, false) ? () => apply(false) : null,
-                child: const Text('선택 문항을 오답으로'),
-              ),
-              OutlinedButton(
-                onPressed: !busy && pick(r, null) ? () => apply(null) : null,
-                child: const Text('선택 문항을 자동 판정으로'),
-              ),
-            ],
-            if (previousItems != null)
-              _correctionIcon(
-                label: '되돌리기',
-                onPressed: busy ? null : undo,
-                icon: Icons.undo,
-              ),
-            if (hasOverrides)
-              _correctionIcon(
-                label: '모두 되돌리기',
-                onPressed: busy ? null : () => apply(null, allItems: true),
-                icon: Icons.restart_alt,
-              ),
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
-
-  Widget _correctionIcon({
-    required String label,
-    required IconData icon,
-    required VoidCallback? onPressed,
-  }) => Tooltip(
-    message: label,
-    excludeFromSemantics: true,
-    child: IconButton(
-      onPressed: onPressed,
-      icon: Icon(icon, semanticLabel: label),
-    ),
-  );
 
   Widget _scoreSummary(
     GradeResult r,

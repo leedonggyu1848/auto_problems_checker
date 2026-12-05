@@ -311,12 +311,9 @@ class _AppShellState extends State<AppShell> {
           child: AbsorbPointer(
             absorbing: c.busy,
             child: page == resultPage
-                ? Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: screens[page],
-                    ),
-                  )
+                // The result screen limits its own content width so its
+                // correction bar can span the whole window.
+                ? screens[page]
                 : SingleChildScrollView(
                     key: page == apiSettingsPage
                         ? const ValueKey(apiSettingsPage)

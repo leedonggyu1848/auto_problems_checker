@@ -38,8 +38,9 @@ class HeldGrader extends VlmProvider {
   }
 }
 
-Finder correctionTooltip(String label) => find.byWidgetPredicate(
-  (widget) => widget is Tooltip && widget.message == label,
+Finder correctionAction(String label) => find.ancestor(
+  of: find.text(label),
+  matching: find.byWidgetPredicate((widget) => widget is TextButton),
 );
 
 const wrongItems = [
@@ -243,8 +244,8 @@ void main() {
       await tester.ensureVisible(find.text('7번'));
       await tester.tap(find.text('7번'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('선택 문항을 정답으로'));
-      await tester.tap(find.text('선택 문항을 정답으로'));
+      await tester.ensureVisible(find.text('정답으로'));
+      await tester.tap(find.text('정답으로'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -254,7 +255,7 @@ void main() {
       expect(inCard('확인 필요', '0'), findsOneWidget);
       expect(find.text(scoreNote), findsNothing);
       expect(c.current!.score, 50);
-      await tester.tap(correctionTooltip('되돌리기'));
+      await tester.tap(correctionAction('되돌리기'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -308,7 +309,7 @@ void main() {
       Finder checkbox(int index) => find.byWidgetPredicate(
         (w) => w is Checkbox && w.semanticLabel == '$index번 선택',
       );
-      const reset = '선택 문항을 자동 판정으로';
+      const reset = '자동 판정';
       final resetButton = find.widgetWithText(OutlinedButton, reset);
       final first = checkbox(1);
       await tester.ensureVisible(first);
@@ -345,7 +346,7 @@ void main() {
       expect(c.current!.score, 5);
       expect(find.text('1개 선택됨'), findsNothing);
       expect(resetButton, findsNothing);
-      expect(correctionTooltip('되돌리기').hitTestable(), findsOneWidget);
+      expect(correctionAction('되돌리기').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -399,12 +400,8 @@ void main() {
       return c;
     }
 
-    Future<void> press(
-      WidgetTester tester,
-      String label, {
-      bool icon = false,
-    }) async {
-      final button = icon ? correctionTooltip(label) : find.text(label);
+    Future<void> press(WidgetTester tester, String label) async {
+      final button = find.text(label);
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.runAsync(
@@ -431,22 +428,37 @@ void main() {
         );
         await tester.tap(find.text('1번'));
         await tester.pumpAndSettle();
-        await press(tester, '선택 문항을 오답으로');
+        await press(tester, '오답으로');
         expect(c.current!.items.first.override, false);
         expect(c.current!.score, 0);
         expect(find.text('수동 수정'), findsOneWidget);
-        await press(tester, '되돌리기', icon: true);
+        await press(tester, '되돌리기');
         expect(c.current!.items.first.override, isNull);
         expect(c.current!.score, 50);
         await tester.tap(find.text('1번'));
         await tester.pumpAndSettle();
-        await press(tester, '선택 문항을 오답으로');
+        await press(tester, '오답으로');
         await tester.tap(find.text('1번'));
         await tester.pumpAndSettle();
-        await press(tester, '선택 문항을 자동 판정으로');
+        await press(tester, '자동 판정');
         expect(c.current!.items.first.override, isNull);
         expect(c.current!.score, 50);
         expect(find.text('수동 수정'), findsNothing);
+        // No selection and no override left: the lone undo says what it undoes.
+        expect(find.text('1개 선택됨'), findsNothing);
+        expect(find.textContaining('수동 수정 '), findsNothing);
+        expect(correctionAction('모두 되돌리기'), findsNothing);
+        expect(correctionAction('되돌리기'), findsOneWidget);
+        final status = find.text('방금 한 수정');
+        expect(status, findsOneWidget);
+        expect(
+          find.ancestor(of: status, matching: find.byType(Wrap)),
+          findsOneWidget,
+        );
+        await press(tester, '되돌리기');
+        expect(c.current!.items.first.override, false);
+        expect(status, findsNothing);
+        expect(find.text('수동 수정 1개'), findsOneWidget);
       },
     );
 
@@ -454,7 +466,7 @@ void main() {
       final c = await open(tester);
       await tester.tap(find.text('2번'));
       await tester.pumpAndSettle();
-      await press(tester, '선택 문항을 정답으로');
+      await press(tester, '정답으로');
       expect(c.current!.items.last.override, true);
       expect(c.current!.score, 100);
       expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
@@ -464,25 +476,25 @@ void main() {
       tester,
     ) async {
       final c = await open(tester, items: wrongItems);
-      expect(correctionTooltip('되돌리기'), findsNothing);
+      expect(correctionAction('되돌리기'), findsNothing);
       await press(tester, '3번');
-      await press(tester, '선택 문항을 정답으로');
+      await press(tester, '정답으로');
       await press(tester, '5번');
-      await press(tester, '선택 문항을 정답으로');
-      expect(find.bySemanticsLabel('되돌리기'), findsOneWidget);
+      await press(tester, '정답으로');
+      expect(correctionAction('되돌리기'), findsOneWidget);
       expect(find.byIcon(Icons.undo), findsOneWidget);
-      await press(tester, '되돌리기', icon: true);
+      await press(tester, '되돌리기');
       expect(c.current!.items.map((item) => item.override), [true, null]);
-      expect(correctionTooltip('되돌리기'), findsNothing);
+      expect(correctionAction('되돌리기'), findsNothing);
 
-      await press(tester, '모두 되돌리기', icon: true);
+      await press(tester, '모두 되돌리기');
       await press(tester, '3번');
       await press(tester, '5번');
-      await press(tester, '선택 문항을 정답으로');
+      await press(tester, '정답으로');
       expect(c.current!.items.map((item) => item.override), [true, true]);
-      await press(tester, '되돌리기', icon: true);
+      await press(tester, '되돌리기');
       expect(c.current!.items.map((item) => item.override), [null, null]);
-      expect(correctionTooltip('되돌리기'), findsNothing);
+      expect(correctionAction('되돌리기'), findsNothing);
     });
 
     for (final selectOne in [false, true]) {
@@ -496,16 +508,17 @@ void main() {
           items: wrongItems.map((item) => item.corrected(true)).toList(),
         );
         expect(c.current!.score, 100);
-        expect(correctionTooltip('되돌리기'), findsNothing);
-        expect(find.bySemanticsLabel('모두 되돌리기'), findsOneWidget);
+        expect(correctionAction('되돌리기'), findsNothing);
+        expect(correctionAction('모두 되돌리기'), findsOneWidget);
+        expect(find.text('수동 수정 2개'), findsOneWidget);
         expect(find.byIcon(Icons.restart_alt), findsOneWidget);
         if (selectOne) {
           await press(tester, '정답 2');
           await press(tester, '3번');
           expect(find.text('1개 선택됨'), findsOneWidget);
-          expect(find.text('선택 문항을 자동 판정으로'), findsOneWidget);
+          expect(find.text('자동 판정'), findsOneWidget);
         }
-        await press(tester, '모두 되돌리기', icon: true);
+        await press(tester, '모두 되돌리기');
         expect(c.current!.items.map((item) => item.override), [null, null]);
         expect(c.results.single.items.map((item) => item.override), [
           null,
@@ -522,10 +535,97 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(correctionTooltip('모두 되돌리기'), findsNothing);
+        expect(correctionAction('모두 되돌리기'), findsNothing);
         expect(provider.started, isFalse);
       });
     }
+
+    testWidgets('correction bar fits 360dp and labels every action', (
+      tester,
+    ) async {
+      final c = await open(
+        tester,
+        items: [
+          ...wrongItems,
+          const GradeItem(
+            index: 7,
+            expected: 'cat',
+            read: 'cat',
+            automaticCorrect: true,
+            override: false,
+          ),
+        ],
+      );
+      tester.view.physicalSize = const Size(360, 740);
+      await tester.pumpAndSettle();
+      // No selection: the bar states why it is there.
+      expect(find.text('수동 수정 1개'), findsOneWidget);
+      expect(find.textContaining('선택됨'), findsNothing);
+      await press(tester, '3번');
+      await press(tester, '정답으로');
+      expect(c.current!.items[0].override, isTrue);
+      expect(find.text('수동 수정 2개'), findsOneWidget);
+      await press(tester, '5번');
+      expect(find.text('수동 수정 2개'), findsNothing);
+      final bar = find.ancestor(
+        of: find.text('1개 선택됨'),
+        matching: find.byType(Wrap),
+      );
+      final labels = ['1개 선택됨', '정답으로', '오답으로', '자동 판정', '되돌리기', '모두 되돌리기'];
+      final rects = [
+        for (final label in labels)
+          tester.getRect(
+            label.endsWith('선택됨')
+                ? find.text(label)
+                : find.ancestor(
+                    of: find.descendant(of: bar, matching: find.text(label)),
+                    matching: find.byWidgetPredicate(
+                      (w) => w is ButtonStyleButton,
+                    ),
+                  ),
+          ),
+      ];
+      final barRect = tester.getRect(bar);
+      for (var i = 0; i < rects.length; i++) {
+        expect(barRect.contains(rects[i].topLeft), isTrue, reason: labels[i]);
+        expect(rects[i].right, lessThanOrEqualTo(360), reason: labels[i]);
+        for (var j = i + 1; j < rects.length; j++) {
+          // Touching rects would mean buttons pressed against each other.
+          expect(
+            rects[i].inflate(2).overlaps(rects[j]),
+            isFalse,
+            reason: '${labels[i]} / ${labels[j]}',
+          );
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('correction bar background spans a wide window', (
+      tester,
+    ) async {
+      await open(tester, items: wrongItems);
+      tester.view.physicalSize = const Size(1600, 900);
+      await tester.pumpAndSettle();
+      await press(tester, '3번');
+      final bar = find
+          .ancestor(of: find.text('1개 선택됨'), matching: find.byType(Material))
+          .first;
+      // Edge to edge of the result pane (beside the navigation rail),
+      // not just the 1200-wide content column.
+      final pane = tester.getRect(find.byType(ResultScreen));
+      expect(pane.width, greaterThan(1200 + 64));
+      expect(tester.getRect(bar).left, pane.left);
+      expect(tester.getRect(bar).right, pane.right);
+      // The actions start exactly where the centered content column starts.
+      final contentLeft = pane.left + (pane.width - 1200) / 2;
+      final questions = find
+          .ancestor(of: find.text('오답 2'), matching: find.byType(Panel))
+          .last;
+      expect(tester.getRect(questions).left, contentLeft);
+      expect(tester.getTopLeft(find.text('1개 선택됨')).dx, contentLeft);
+      expect(tester.takeException(), isNull);
+    });
   });
   testWidgets(
     'grading list groups answers by exam with one key link per exam',

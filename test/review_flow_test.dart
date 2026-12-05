@@ -207,13 +207,38 @@ void main() {
       ),
     );
     expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
-    expect(find.text('다음 확인 전 답안 1'), findsOneWidget);
+    expect(find.text('확인 대기 1'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Lee'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Park'), findsNothing);
-    expect(find.text('다음 학생: Lee'), findsOneWidget);
+    // One button carries the next student; no separate "다음 학생:" text.
+    expect(find.textContaining('다음 학생:'), findsNothing);
+    expect(find.text('Lee'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '확인 완료'), findsNothing);
     // The check button sits right under the wrong items, not in the heading.
-    final nextButton = find.widgetWithText(FilledButton, '확인 후 다음 학생');
+    final nextButton = find.widgetWithText(FilledButton, '확인 · 다음 Lee');
+    expect(nextButton, findsOneWidget);
+    expect(
+      find.descendant(
+        of: nextButton,
+        matching: find.byIcon(Icons.arrow_forward),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: nextButton,
+              matching: find.byIcon(Icons.arrow_forward),
+            ),
+          )
+          .semanticLabel,
+      '다음 학생으로 이동',
+    );
+    expect(
+      find.ancestor(of: nextButton, matching: find.byType(Tooltip)),
+      findsOneWidget,
+    );
     final lastWrongCard = find
         .ancestor(of: find.text('2번'), matching: find.byType(Material))
         .first;
@@ -231,7 +256,7 @@ void main() {
     );
 
     await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(FilledButton, '확인 후 다음 학생'));
+      await tester.tap(find.widgetWithText(FilledButton, '확인 · 다음 Lee'));
       for (var i = 0; i < 100 && (c.current?.id != 'b' || c.busy); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -240,10 +265,10 @@ void main() {
     expect(c.results.firstWhere((r) => r.id == 'a').checked, isTrue);
     expect(c.current!.id, 'b');
     expect(find.text('Exam · Lee · 1회차'), findsOneWidget);
-    expect(find.text('다음 확인 전 답안 0'), findsOneWidget);
+    expect(find.text('확인 대기 0'), findsOneWidget);
     expect(find.text('확인 전 답안이 없습니다.'), findsOneWidget);
     expect(find.textContaining('다음 학생:'), findsNothing);
-    expect(find.widgetWithText(FilledButton, '확인 후 다음 학생'), findsNothing);
+    expect(find.textContaining('확인 · 다음'), findsNothing);
     expect(find.widgetWithText(FilledButton, '확인 완료'), findsOneWidget);
 
     // With nothing left to check, the result stays open and can be unchecked.
@@ -273,7 +298,7 @@ void main() {
     await tester.pump();
     expect(c.current!.id, 'a');
     expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
-    expect(find.text('다음 학생: Lee'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '확인 · 다음 Lee'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

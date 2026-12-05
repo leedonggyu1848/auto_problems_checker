@@ -16,6 +16,7 @@ import 'package:wordmark/ui/capture_screen.dart';
 import 'package:wordmark/ui/key_screen.dart';
 
 import 'memory_draft_store.dart';
+import 'widget_wait.dart';
 
 class FakeScanner extends DocumentPhotoScanner {
   final List<Uint8List> images;
@@ -142,11 +143,16 @@ void main() {
             ),
           ),
         );
-        await tester.runAsync(() async {
-          await tester.tap(find.text(existing == 0 ? '촬영' : '한 장 더 촬영'));
-          await tester.pump();
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-        });
+        await tester.tap(find.text(existing == 0 ? '촬영' : '한 장 더 촬영'));
+        if (outcome == 'success') {
+          await waitForState(
+            tester,
+            () => c.drafts[kind]?.photos.length == 3,
+            'two scanned photos to be added',
+          );
+        } else if (outcome == 'failure') {
+          await waitForText(tester, '사진 1장 추가됨');
+        }
         await tester.pumpAndSettle();
         final max = key ? 20 : 10;
         expect(scanner.limits, [max - existing]);
@@ -169,15 +175,11 @@ void main() {
           expect(find.textContaining('장 추가됨'), findsNothing);
           expect(find.text('자동 자르기'), findsNothing);
           expect(find.text('전체 자동 자르기'), findsNothing);
-          await tester.runAsync(() async {
-            await tester.tap(find.text('직접 자르기'));
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          });
+          await tester.tap(find.text('직접 자르기'));
+          await waitForText(tester, '자르기');
           await tester.pumpAndSettle();
-          await tester.runAsync(() async {
-            await tester.tap(find.text('자르기'));
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          });
+          await tester.tap(find.text('자르기'));
+          await waitForText(tester, '원래대로');
           await tester.pumpAndSettle();
           expect(
             c.drafts[kind]!.photos.any((p) => p.uncropped != null && p.scanned),
@@ -187,11 +189,8 @@ void main() {
         if (outcome == 'failure') {
           expect(find.text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.'), findsOneWidget);
           expect(find.text('사진 1장 추가됨'), findsOneWidget);
-          await tester.runAsync(() async {
-            await tester.tap(find.text('한 장 더 촬영').last);
-            await tester.pump();
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          });
+          await tester.tap(find.text('한 장 더 촬영').last);
+          await waitForText(tester, '사진 2장 추가됨');
           await tester.pumpAndSettle();
           expect(scanner.limits, [max, max - 1]);
           expect(picker.calls, 2);
@@ -248,10 +247,8 @@ void main() {
           ),
         );
         for (final label in ['촬영', '한 장 더 촬영']) {
-          await tester.runAsync(() async {
-            await tester.tap(find.text(label).last);
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          });
+          await tester.tap(find.text(label).last);
+          await waitForText(tester, label == '촬영' ? '사진 1장 추가됨' : '사진 2장 추가됨');
           await tester.pumpAndSettle();
         }
         expect(scanner.limits, isEmpty);

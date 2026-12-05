@@ -115,14 +115,18 @@ void main() {
     await store.held;
     expect(c.results.map((r) => r.id), [graded.id]);
     final added = c.saveSubmission('Exam', 'Added', [photo]);
-    final Submission saved;
     try {
       await waitForSubmission(c, 'Added');
+    } catch (_) {
+      addTearDown(() async {
+        await (added, grading).wait;
+      });
+      rethrow;
     } finally {
       provider.gate!.completeError(failure);
-      saved = await added;
-      await grading;
     }
+    final saved = await added;
+    await grading;
     expect(c.results, isEmpty, reason: 'only the failed result is undone');
     expect(c.submissions.map((s) => s.id), [saved.id, graded.id]);
     expect(c.submissions.last.error, isNotNull);
@@ -147,15 +151,19 @@ void main() {
     // Meanwhile another answer is saved and b gets a result.
     final adding = c.saveSubmission('Exam', 'C', [photo]);
     final grading = c.saveResult(result(b.id), select: false);
-    final Submission added;
     try {
       await waitForSubmission(c, 'C');
+    } catch (_) {
+      addTearDown(() async {
+        await (deleting, adding, grading).wait;
+      });
+      rethrow;
     } finally {
       gate.completeError(failure);
-      await deleting;
-      added = await adding;
-      await grading;
     }
+    await deleting;
+    final added = await adding;
+    await grading;
     expect(c.submissions.map((s) => s.id), [added.id, b.id, a.id]);
     expect(c.results.map((r) => r.id), [b.id, a.id]);
     expect(c.current?.id, a.id, reason: 'the cleared selection comes back');

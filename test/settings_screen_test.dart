@@ -154,6 +154,59 @@ void main() {
     expect(find.text('9.8.7'), findsOneWidget);
   });
 
+  testWidgets('settings places app version below all other settings items', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Wordmark',
+      packageName: 'com.wordmark.wordmark',
+      version: '1.2.3',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+
+    Future<void> expectVersionLast(
+      TargetPlatform platform,
+      List<String> expectedTitles,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final c = AppController(
+        LocalStore(Directory.systemTemp),
+        settings: FakeSettings(),
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(WordmarkApp(key: ObjectKey(c), controller: c));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
+
+      final tiles = tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .map((tile) => (tile.title as Text).data)
+          .toList();
+      expect(tiles, expectedTitles);
+
+      final versionTop = tester
+          .getTopLeft(find.widgetWithText(ListTile, '앱 버전'))
+          .dy;
+      for (final title in expectedTitles.where((t) => t != '앱 버전')) {
+        expect(
+          versionTop,
+          greaterThan(
+            tester.getTopLeft(find.widgetWithText(ListTile, title)).dy,
+          ),
+        );
+      }
+    }
+
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await expectVersionLast(TargetPlatform.android, [
+      '기본 촬영 방식',
+      'API 설정',
+      '앱 버전',
+    ]);
+    await expectVersionLast(TargetPlatform.macOS, ['API 설정', '앱 버전']);
+  });
+
   testWidgets(
     'key loads dropdown, selection saves, changed key invalidates and failed fetch preserves config',
     (tester) async {

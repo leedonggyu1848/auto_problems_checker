@@ -63,6 +63,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: _chooseCaptureMethod,
               ),
             ListTile(
+              title: const Text('API 설정'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: widget.onApiSettings,
+            ),
+            ListTile(
               title: const Text('앱 버전'),
               trailing: FutureBuilder<PackageInfo>(
                 future: _packageInfo,
@@ -71,11 +76,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   return Text(snapshot.data?.version ?? '불러오는 중');
                 },
               ),
-            ),
-            ListTile(
-              title: const Text('API 설정'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: widget.onApiSettings,
             ),
           ],
         ),

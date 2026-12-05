@@ -195,4 +195,161 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'tapping a graded row opens its result while ungraded and failed rows open photo edit',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final provider = HeldGrader();
+      late Directory root;
+      late AppController c;
+      late Submission unchecked,
+          checked,
+          fresh,
+          unlinked,
+          failed,
+          regradeFailed;
+      late Submission sending;
+      final now = DateTime(2026, 12, 4, 9);
+      await tester.runAsync(() async {
+        root = await Directory.systemTemp.createTemp('grading-list-tap');
+        c = AppController(LocalStore(root), provider: provider)
+          ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+          ..clock = () => now;
+        await c.addKey('Exam', keyItems({1: 'apple'}));
+        final photo = Uint8List.fromList(
+          img.encodeJpg(img.Image(width: 10, height: 10)),
+        );
+        Future<Submission> save(String exam, String student) =>
+            c.saveSubmission(exam, student, [photo]);
+        unchecked = await save('Exam', 'Unchecked');
+        checked = await save('Exam', 'Checked');
+        fresh = await save('Exam', 'Fresh');
+        unlinked = await save('Other', 'Unlinked');
+        failed = await save('Exam', 'Failed');
+        regradeFailed = await save('Exam', 'RegradeFailed');
+        sending = await save('Exam', 'Sending');
+        Future<void> saveResult(Submission s, {bool isChecked = false}) =>
+            c.saveResult(
+              GradeResult(
+                id: s.id,
+                exam: s.exam,
+                student: s.student,
+                imagePaths: s.imagePaths,
+                date: now,
+                checked: isChecked,
+                items: const [
+                  GradeItem(
+                    index: 1,
+                    expected: 'apple',
+                    read: 'apple',
+                    automaticCorrect: true,
+                  ),
+                ],
+              ),
+              select: false,
+            );
+        await saveResult(unchecked);
+        await saveResult(checked, isChecked: true);
+        await saveResult(regradeFailed);
+        c.submissions = [
+          for (final s in c.submissions)
+            if (s.id == failed.id || s.id == regradeFailed.id)
+              s.copyWith(error: () => '사진을 읽지 못했습니다.')
+            else
+              s,
+        ];
+      });
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      final openedResults = <String?>[];
+      final editedIds = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () => openedResults.add(c.current?.id),
+                  onSettings: () {},
+                  onEdit: (s) => editedIds.add(s.id),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Finder rowOf(Submission s) =>
+          find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt)));
+
+      // Graded (unchecked and checked) rows open the grading result.
+      await tester.tap(rowOf(unchecked));
+      await tester.pump();
+      expect(openedResults, [unchecked.id]);
+      expect(editedIds, isEmpty);
+
+      await tester.tap(rowOf(checked));
+      await tester.pump();
+      expect(openedResults, [unchecked.id, checked.id]);
+      expect(editedIds, isEmpty);
+
+      // Photo edit remains accessible from the overflow menu on graded rows.
+      await tester.tap(
+        find.descendant(of: rowOf(unchecked), matching: find.byTooltip('더 보기')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('사진 편집'));
+      await tester.pumpAndSettle();
+      expect(editedIds, [unchecked.id]);
+      expect(openedResults, [unchecked.id, checked.id]);
+
+      // Not requested, unlinked, and failed rows open photo edit.
+      for (final s in [fresh, unlinked, failed, regradeFailed]) {
+        editedIds.clear();
+        openedResults.clear();
+        await tester.tap(rowOf(s));
+        await tester.pump();
+        expect(editedIds, [s.id], reason: s.student);
+        expect(openedResults, isEmpty, reason: s.student);
+      }
+
+      // A failed regrade row still lets the user open its prior result via the button.
+      await tester.tap(
+        find.descendant(of: rowOf(regradeFailed), matching: find.text('결과')),
+      );
+      await tester.pump();
+      expect(openedResults, [regradeFailed.id]);
+
+      // A submission currently being graded ignores row taps.
+      late Future<void> grading;
+      await tester.runAsync(() async {
+        grading = c
+            .gradeSubmissions([sending.id])
+            .then((_) {}, onError: (_) {});
+        for (var i = 0; i < 200 && provider.calls.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pump();
+      editedIds.clear();
+      openedResults.clear();
+      await tester.tap(rowOf(sending));
+      await tester.pump();
+      expect(editedIds, isEmpty);
+      expect(openedResults, isEmpty);
+
+      await tester.runAsync(() async {
+        provider.calls.single.complete('{"ok":[1],"wrong":[]}');
+        await grading;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

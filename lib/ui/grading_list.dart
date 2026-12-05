@@ -840,7 +840,11 @@ class _SubmissionTile extends StatelessWidget {
     VoidCallback openResult,
   ) => ListTile(
     key: ValueKey(('submission', s.exam, s.student, s.attempt)),
-    onTap: grading ? null : onEdit,
+    onTap: grading
+        ? null
+        : failed || result == null
+        ? onEdit
+        : openResult,
     contentPadding: EdgeInsets.zero,
     leading: Row(
       mainAxisSize: MainAxisSize.min,

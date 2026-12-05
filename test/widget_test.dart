@@ -37,6 +37,15 @@ class HeldGrader extends VlmProvider {
   }
 }
 
+Finder correctionTooltip(String label) => find.byWidgetPredicate(
+  (widget) => widget is Tooltip && widget.message == label,
+);
+
+const wrongItems = [
+  GradeItem(index: 3, expected: 'apple', read: 'aple', automaticCorrect: false),
+  GradeItem(index: 5, expected: 'book', read: 'bok', automaticCorrect: false),
+];
+
 void main() {
   testWidgets('grading runs in history while other work remains available', (
     tester,
@@ -206,8 +215,7 @@ void main() {
       expect(inCard('확인 필요', '0'), findsOneWidget);
       expect(find.text(scoreNote), findsNothing);
       expect(c.current!.score, 50);
-      await tester.ensureVisible(find.text('수정 취소'));
-      await tester.tap(find.text('수정 취소'));
+      await tester.tap(correctionTooltip('되돌리기'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -297,18 +305,26 @@ void main() {
       expect(c.current!.score, 5);
       expect(find.text('1개 선택됨'), findsNothing);
       expect(resetButton, findsNothing);
-      expect(find.text('수정 취소').hitTestable(), findsOneWidget);
+      expect(correctionTooltip('되돌리기').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    Future<AppController> open(WidgetTester tester) async {
+    Future<AppController> open(
+      WidgetTester tester, {
+      List<GradeItem>? items,
+      VlmProvider? provider,
+    }) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-corr');
       addTearDown(() => dir.deleteSync(recursive: true));
       tester.view.physicalSize = const Size(430, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
+      final c = AppController(
+        MemoryStore(dir),
+        draftStore: MemoryDraftStore(),
+        provider: provider,
+      )..config = const ApiConfig(Vendor.openai, 'vision', 'test');
       showResult(
         c,
         GradeResult(
@@ -317,20 +333,22 @@ void main() {
           student: 'Student',
           imagePaths: const ['missing.jpg'],
           date: DateTime(2026),
-          items: const [
-            GradeItem(
-              index: 1,
-              expected: 'apple',
-              read: '',
-              automaticCorrect: true,
-            ),
-            GradeItem(
-              index: 2,
-              expected: 'book',
-              read: 'bok',
-              automaticCorrect: false,
-            ),
-          ],
+          items:
+              items ??
+              const [
+                GradeItem(
+                  index: 1,
+                  expected: 'apple',
+                  read: '',
+                  automaticCorrect: true,
+                ),
+                GradeItem(
+                  index: 2,
+                  expected: 'book',
+                  read: 'bok',
+                  automaticCorrect: false,
+                ),
+              ],
         ),
       );
       await tester.pumpWidget(WordmarkApp(controller: c));
@@ -341,9 +359,14 @@ void main() {
       return c;
     }
 
-    Future<void> press(WidgetTester tester, String label) async {
-      await tester.ensureVisible(find.text(label));
-      await tester.tap(find.text(label));
+    Future<void> press(
+      WidgetTester tester,
+      String label, {
+      bool icon = false,
+    }) async {
+      final button = icon ? correctionTooltip(label) : find.text(label);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -372,7 +395,7 @@ void main() {
         expect(c.current!.items.first.override, false);
         expect(c.current!.score, 0);
         expect(find.text('수동 수정'), findsOneWidget);
-        await press(tester, '수정 취소');
+        await press(tester, '되돌리기', icon: true);
         expect(c.current!.items.first.override, isNull);
         expect(c.current!.score, 50);
         await tester.tap(find.text('1번'));
@@ -396,6 +419,64 @@ void main() {
       expect(c.current!.score, 100);
       expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
     });
+
+    testWidgets('undo restores one correction or one batch, then hides', (
+      tester,
+    ) async {
+      final c = await open(tester, items: wrongItems);
+      expect(correctionTooltip('되돌리기'), findsNothing);
+      await press(tester, '3번');
+      await press(tester, '선택 문항을 정답으로');
+      await press(tester, '5번');
+      await press(tester, '선택 문항을 정답으로');
+      expect(find.bySemanticsLabel('되돌리기'), findsOneWidget);
+      expect(find.byIcon(Icons.undo), findsOneWidget);
+      await press(tester, '되돌리기', icon: true);
+      expect(c.current!.items.map((item) => item.override), [true, null]);
+      expect(correctionTooltip('되돌리기'), findsNothing);
+
+      await press(tester, '모두 되돌리기', icon: true);
+      await press(tester, '3번');
+      await press(tester, '5번');
+      await press(tester, '선택 문항을 정답으로');
+      expect(c.current!.items.map((item) => item.override), [true, true]);
+      await press(tester, '되돌리기', icon: true);
+      expect(c.current!.items.map((item) => item.override), [null, null]);
+      expect(correctionTooltip('되돌리기'), findsNothing);
+    });
+
+    for (final selectOne in [false, true]) {
+      testWidgets('reset all overrides with selection = $selectOne', (
+        tester,
+      ) async {
+        final provider = HeldGrader();
+        final c = await open(
+          tester,
+          provider: provider,
+          items: wrongItems.map((item) => item.corrected(true)).toList(),
+        );
+        expect(c.current!.score, 100);
+        expect(correctionTooltip('되돌리기'), findsNothing);
+        expect(find.bySemanticsLabel('모두 되돌리기'), findsOneWidget);
+        expect(find.byIcon(Icons.restart_alt), findsOneWidget);
+        if (selectOne) {
+          await press(tester, '정답 2');
+          await press(tester, '3번');
+          expect(find.text('1개 선택됨'), findsOneWidget);
+          expect(find.text('선택 문항을 자동 판정으로'), findsOneWidget);
+        }
+        await press(tester, '모두 되돌리기', icon: true);
+        expect(c.current!.items.map((item) => item.override), [null, null]);
+        expect(c.results.single.items.map((item) => item.override), [
+          null,
+          null,
+        ]);
+        expect(c.current!.score, 0);
+        expect(find.text('정답 0개 · 오답 2개 · 확인 필요 0개 / 전체 2문항'), findsOneWidget);
+        expect(correctionTooltip('모두 되돌리기'), findsNothing);
+        expect(provider.started, isFalse);
+      });
+    }
   });
   testWidgets(
     'grading list groups answers by exam with one key link per exam',

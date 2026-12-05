@@ -21,7 +21,7 @@ class ResultScreen extends StatefulWidget {
 class _ResultScreenState extends State<ResultScreen> {
   final selected = <int>{};
   final _scroll = ScrollController();
-  GradeResult? previous;
+  List<GradeItem>? previousItems;
   String? activeId;
   bool showCorrect = false;
 
@@ -36,13 +36,13 @@ class _ResultScreenState extends State<ResultScreen> {
   bool changes(GradeItem i, bool? value) =>
       value == null ? i.override != null : i.correct != value;
 
-  Future<void> apply(bool? value) async {
+  Future<void> apply(bool? value, {bool allItems = false}) async {
     final c = widget.controller;
     final before = c.current!;
     final updated = before.copyWith(
       items: before.items
           .map(
-            (i) => selected.contains(i.index) && changes(i, value)
+            (i) => (allItems || selected.contains(i.index)) && changes(i, value)
                 ? i.corrected(value)
                 : i,
           )
@@ -54,18 +54,20 @@ class _ResultScreenState extends State<ResultScreen> {
     });
     if (ok == true && mounted) {
       setState(() {
-        previous = before;
+        previousItems = before.items;
         selected.clear();
       });
     }
   }
 
   Future<void> undo() async {
-    final ok = await widget.controller.run('수정 취소 중', () async {
-      await widget.controller.saveResult(previous!);
+    final c = widget.controller;
+    final restored = c.current!.copyWith(items: previousItems!);
+    final ok = await c.run('되돌리는 중', () async {
+      await c.saveResult(restored);
       return true;
     });
-    if (ok == true && mounted) setState(() => previous = null);
+    if (ok == true && mounted) setState(() => previousItems = null);
   }
 
   Future<void> deleteCurrent(GradeResult r) async {
@@ -373,8 +375,9 @@ class _ResultScreenState extends State<ResultScreen> {
     if (activeId != r.id) {
       activeId = r.id;
       selected.clear();
-      previous = null;
+      previousItems = null;
     }
+    final hasOverrides = r.items.any((item) => item.override != null);
     final right = r.items.where((i) => i.correct).toList(),
         wrong = r.items.where((i) => !i.correct).toList(),
         incorrect = wrong.where((i) => i.uncertainty == null).toList(),
@@ -425,7 +428,8 @@ class _ResultScreenState extends State<ResultScreen> {
             child: content,
           ),
         ),
-        if (selected.isNotEmpty || previous != null) _correctionBar(r),
+        if (selected.isNotEmpty || previousItems != null || hasOverrides)
+          _correctionBar(r, hasOverrides: hasOverrides),
       ],
     );
   }
@@ -462,7 +466,7 @@ class _ResultScreenState extends State<ResultScreen> {
     ),
   );
 
-  Widget _correctionBar(GradeResult r) {
+  Widget _correctionBar(GradeResult r, {required bool hasOverrides}) {
     final busy = widget.controller.busy;
     return Material(
       elevation: 3,
@@ -490,16 +494,36 @@ class _ResultScreenState extends State<ResultScreen> {
                 child: const Text('선택 문항을 자동 판정으로'),
               ),
             ],
-            if (previous != null)
-              OutlinedButton(
+            if (previousItems != null)
+              _correctionIcon(
+                label: '되돌리기',
                 onPressed: busy ? null : undo,
-                child: const Text('수정 취소'),
+                icon: Icons.undo,
+              ),
+            if (hasOverrides)
+              _correctionIcon(
+                label: '모두 되돌리기',
+                onPressed: busy ? null : () => apply(null, allItems: true),
+                icon: Icons.restart_alt,
               ),
           ],
         ),
       ),
     );
   }
+
+  Widget _correctionIcon({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) => Tooltip(
+    message: label,
+    excludeFromSemantics: true,
+    child: IconButton(
+      onPressed: onPressed,
+      icon: Icon(icon, semanticLabel: label),
+    ),
+  );
 
   Widget _scoreSummary(
     GradeResult r,

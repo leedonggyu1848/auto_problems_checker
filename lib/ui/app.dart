@@ -314,7 +314,11 @@ class _AppShellState extends State<AppShell> {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: BusyOverlay(busy: c.busy, phase: c.phase),
+                child: BusyOverlay(
+                  busy: c.busy,
+                  phase: c.phase,
+                  run: c.busyRun,
+                ),
               ),
             ],
           ),
@@ -350,10 +354,15 @@ class _AppShellState extends State<AppShell> {
 class BusyOverlay extends StatefulWidget {
   final bool busy;
   final String phase;
+
+  /// Identifies the current task; a new value restarts the text delay so
+  /// each task gets its own delay even when tasks start back to back.
+  final int run;
   final Duration textDelay;
   const BusyOverlay({
     required this.busy,
     required this.phase,
+    this.run = 0,
     this.textDelay = const Duration(milliseconds: 400),
     super.key,
   });
@@ -374,7 +383,7 @@ class _BusyOverlayState extends State<BusyOverlay> {
   @override
   void didUpdateWidget(BusyOverlay old) {
     super.didUpdateWidget(old);
-    if (widget.busy && !old.busy) start();
+    if (widget.busy && (!old.busy || widget.run != old.run)) start();
     if (!widget.busy && old.busy) {
       timer?.cancel();
       showText = false;

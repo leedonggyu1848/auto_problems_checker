@@ -33,6 +33,10 @@ void main() {
       findsOneWidget,
       reason: 'screen readers hear the phase right away',
     );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('확인 저장 중')),
+      isSemantics(label: '확인 저장 중', isLiveRegion: true),
+    );
     expect(find.text('확인 저장 중'), findsNothing, reason: 'no flash');
 
     // A short task finishes before the text would appear.
@@ -61,5 +65,34 @@ void main() {
     expect(find.text('답안지 연결 중'), findsNothing);
     expect(tester.getRect(body), before);
     semantics.dispose();
+  });
+
+  testWidgets('each back-to-back task gets its own text delay', (tester) async {
+    final c = AppController(MemoryStore(Directory.systemTemp));
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.pumpAndSettle();
+
+    final first = Completer<void>();
+    final firstDone = c.run('확인 저장 중', () => first.future);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // The next task starts in the same frame the first one ends, so the
+    // overlay never sees an idle frame in between.
+    first.complete();
+    await firstDone;
+    final second = Completer<void>();
+    final secondDone = c.run('답안지 연결 중', () => second.future);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('확인 저장 중'), findsNothing);
+    expect(
+      find.text('답안지 연결 중'),
+      findsNothing,
+      reason: 'the second task must not inherit the first task delay',
+    );
+    second.complete();
+    await secondDone;
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('답안지 연결 중'), findsNothing);
   });
 }

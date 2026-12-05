@@ -157,6 +157,9 @@ class AppController extends ChangeNotifier {
 
   bool busy = false;
   String phase = '';
+
+  /// Counts [run] calls so the UI can tell back-to-back tasks apart.
+  int busyRun = 0;
   String? error;
   String? startupError;
   AppController(
@@ -287,6 +290,7 @@ class AppController extends ChangeNotifier {
   Future<T?> run<T>(String label, Future<T> Function() action) async {
     if (busy) return null;
     busy = true;
+    busyRun++;
     phase = label;
     error = null;
     notifyListeners();

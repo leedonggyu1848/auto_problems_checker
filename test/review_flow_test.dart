@@ -78,15 +78,10 @@ void main() {
           ),
         ],
       );
-      final scroll = ScrollController();
-      addTearDown(scroll.dispose);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              controller: scroll,
-              child: ResultScreen(controller: c, onNext: () {}),
-            ),
+            body: ResultScreen(controller: c, onNext: () {}),
           ),
         ),
       );
@@ -102,7 +97,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final questionPosition = tester.getTopLeft(reviewQuestion);
-      final scrollPosition = scroll.offset;
+      final scroll = Scrollable.of(tester.element(reviewQuestion)).position;
+      final scrollPosition = scroll.pixels;
       expect(scrollPosition, greaterThan(0));
       expect(find.text('판독 불확실').hitTestable(), findsNothing);
       final card = find.ancestor(
@@ -123,7 +119,7 @@ void main() {
       await tester.tap(find.byTooltip('닫기'));
       await tester.pumpAndSettle();
       expect(find.byType(OriginalViewer), findsNothing);
-      expect(scroll.offset, scrollPosition);
+      expect(scroll.pixels, scrollPosition);
       expect(tester.getTopLeft(reviewQuestion), questionPosition);
       expect(original.hitTestable(), findsOneWidget);
       expect(find.text('1개 선택됨'), findsNothing);
@@ -203,12 +199,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: ListenableBuilder(
-              listenable: c,
-              builder: (context, _) =>
-                  ResultScreen(controller: c, onNext: () {}),
-            ),
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (context, _) => ResultScreen(controller: c, onNext: () {}),
           ),
         ),
       ),

@@ -7,9 +7,11 @@ import 'widgets.dart';
 class ResultScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onNext;
+  final EdgeInsets padding;
   const ResultScreen({
     required this.controller,
     required this.onNext,
+    this.padding = const EdgeInsets.all(16),
     super.key,
   });
   @override
@@ -18,9 +20,16 @@ class ResultScreen extends StatefulWidget {
 
 class _ResultScreenState extends State<ResultScreen> {
   final selected = <int>{};
+  final _scroll = ScrollController();
   GradeResult? previous;
   String? activeId;
   bool showCorrect = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// Whether [value] would change [i]: true/false only for items currently
   /// judged the other way, null only for items with a manual override.
@@ -107,7 +116,7 @@ class _ResultScreenState extends State<ResultScreen> {
     widget.controller.current = r;
     // The controller does not announce [current]; rebuild to show it.
     setState(() {});
-    Scrollable.maybeOf(context)?.position.jumpTo(0);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   /// Marks [r] checked and moves on to the next unchecked result, if any.
@@ -243,6 +252,14 @@ class _ResultScreenState extends State<ResultScreen> {
   /// place and the parts judged wrong in red. Tapping selects it.
   Widget tile(BuildContext context, GradeItem i, List<String> imagePaths) {
     final on = selected.contains(i.index);
+    void toggle() => setState(() {
+      if (on) {
+        selected.remove(i.index);
+      } else {
+        selected.add(i.index);
+      }
+    });
+
     final unsure = !i.correct && i.uncertainty != null;
     final note = i.correct ? null : i.uncertainty ?? i.reason;
     final body = Theme.of(context).textTheme.bodyLarge
@@ -266,9 +283,7 @@ class _ResultScreenState extends State<ResultScreen> {
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(
-              () => on ? selected.remove(i.index) : selected.add(i.index),
-            ),
+            onTap: toggle,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -292,20 +307,32 @@ class _ResultScreenState extends State<ResultScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Text(
-                        '${i.index}번',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      if (i.override != null) ...[
-                        const SizedBox(width: 10),
-                        const Text(
-                          '수동 수정',
-                          style: TextStyle(color: Colors.black54, fontSize: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '${i.index}번',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            if (i.override != null)
+                              const Text(
+                                '수동 수정',
+                                style: TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
                         ),
-                      ],
-                      const Spacer(),
-                      if (on) const Icon(Icons.check_circle, color: green),
+                      ),
+                      Checkbox(
+                        value: on,
+                        semanticLabel: '${i.index}번 선택',
+                        onChanged: (_) => toggle(),
+                      ),
                       if (imagePaths.isNotEmpty)
                         _originalButton(context, imagePaths),
                     ],
@@ -359,7 +386,7 @@ class _ResultScreenState extends State<ResultScreen> {
     );
     final saved = c.results.any((x) => x.id == r.id);
     final next = nextUnchecked(r);
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _resultHeading(r, c, saved, next.firstOrNull),
@@ -386,6 +413,19 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         const SizedBox(height: 16),
         nextList(context, next),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: widget.padding,
+            child: content,
+          ),
+        ),
+        if (selected.isNotEmpty || previous != null) _correctionBar(r),
       ],
     );
   }
@@ -418,34 +458,49 @@ class _ResultScreenState extends State<ResultScreen> {
             section(context, '오답 ${incorrect.length}', incorrect, r.imagePaths),
         ],
         if (right.isNotEmpty) correctSection(context, right, r.imagePaths),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (selected.isNotEmpty) Text('${selected.length}개 선택됨'),
-            OutlinedButton(
-              onPressed: previous == null ? null : undo,
-              child: const Text('수정 취소'),
-            ),
-            OutlinedButton(
-              onPressed: pick(r, true) ? () => apply(true) : null,
-              child: const Text('선택 문항을 정답으로'),
-            ),
-            OutlinedButton(
-              onPressed: pick(r, false) ? () => apply(false) : null,
-              child: const Text('선택 문항을 오답으로'),
-            ),
-            OutlinedButton(
-              onPressed: pick(r, null) ? () => apply(null) : null,
-              child: const Text('자동 판정으로'),
-            ),
-          ],
-        ),
       ],
     ),
   );
+
+  Widget _correctionBar(GradeResult r) {
+    final busy = widget.controller.busy;
+    return Material(
+      elevation: 3,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.padding.horizontal / 2,
+          vertical: 8,
+        ),
+        child: Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (selected.isNotEmpty) ...[
+              Text('${selected.length}개 선택됨'),
+              OutlinedButton(
+                onPressed: !busy && pick(r, true) ? () => apply(true) : null,
+                child: const Text('선택 문항을 정답으로'),
+              ),
+              OutlinedButton(
+                onPressed: !busy && pick(r, false) ? () => apply(false) : null,
+                child: const Text('선택 문항을 오답으로'),
+              ),
+              OutlinedButton(
+                onPressed: !busy && pick(r, null) ? () => apply(null) : null,
+                child: const Text('선택 문항을 자동 판정으로'),
+              ),
+            ],
+            if (previous != null)
+              OutlinedButton(
+                onPressed: busy ? null : undo,
+                child: const Text('수정 취소'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _scoreSummary(
     GradeResult r,
     ({int correct, int incorrect, int uncertain}) counts,

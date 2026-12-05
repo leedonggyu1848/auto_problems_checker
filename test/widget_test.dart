@@ -219,6 +219,88 @@ void main() {
     },
   );
   group('result corrections', () {
+    testWidgets('selection controls stay pinned on a narrow result screen', (
+      tester,
+    ) async {
+      final dir = Directory.systemTemp.createTempSync('wordmark-corr');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = AppController(MemoryStore(dir), draftStore: MemoryDraftStore());
+      showResult(
+        c,
+        GradeResult(
+          id: 'r',
+          exam: 'Exam',
+          student: 'Student',
+          imagePaths: const ['missing.jpg'],
+          date: DateTime(2026),
+          items: [
+            for (var i = 1; i <= 20; i++)
+              GradeItem(
+                index: i,
+                expected: 'apple',
+                read: 'aple',
+                automaticCorrect: i <= 2,
+                override: i <= 2 ? false : null,
+              ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('결과'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('결과'));
+      await tester.pumpAndSettle();
+
+      Finder checkbox(int index) => find.byWidgetPredicate(
+        (w) => w is Checkbox && w.semanticLabel == '$index번 선택',
+      );
+      const reset = '선택 문항을 자동 판정으로';
+      final resetButton = find.widgetWithText(OutlinedButton, reset);
+      final first = checkbox(1);
+      await tester.ensureVisible(first);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(first).value, isFalse);
+      expect(resetButton, findsNothing);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(first).value, isTrue);
+      expect(find.text('1개 선택됨').hitTestable(), findsOneWidget);
+      final actionPosition = tester.getTopLeft(resetButton);
+      expect(resetButton.hitTestable(), findsOneWidget);
+
+      final last = find.text('20번');
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      expect(first.hitTestable(), findsNothing);
+      expect(tester.getTopLeft(resetButton), actionPosition);
+      expect(resetButton.hitTestable(), findsOneWidget);
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(checkbox(20)).value, isTrue);
+      expect(find.text('2개 선택됨').hitTestable(), findsOneWidget);
+      await tester.tap(checkbox(20));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(checkbox(20)).value, isFalse);
+      expect(find.text('1개 선택됨').hitTestable(), findsOneWidget);
+
+      // The pinned action can be used with the selected card offscreen.
+      await tester.tap(resetButton);
+      await tester.pumpAndSettle();
+      expect(c.current!.items[0].override, isNull);
+      expect(c.current!.items[1].override, isFalse);
+      expect(c.current!.score, 5);
+      expect(find.text('1개 선택됨'), findsNothing);
+      expect(resetButton, findsNothing);
+      expect(find.text('수정 취소').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     Future<AppController> open(WidgetTester tester) async {
       final dir = Directory.systemTemp.createTempSync('wordmark-corr');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -298,7 +380,7 @@ void main() {
         await press(tester, '선택 문항을 오답으로');
         await tester.tap(find.text('1번'));
         await tester.pumpAndSettle();
-        await press(tester, '자동 판정으로');
+        await press(tester, '선택 문항을 자동 판정으로');
         expect(c.current!.items.first.override, isNull);
         expect(c.current!.score, 50);
         expect(find.text('수동 수정'), findsNothing);

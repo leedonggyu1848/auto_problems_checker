@@ -160,31 +160,35 @@ class _AppShellState extends State<AppShell> {
     listenable: widget.controller,
     builder: (context, _) {
       final c = widget.controller;
-      final screens = [
-        KeyScreen(
-          controller: c,
-          onGradeExam: (name) => initialExamName = name,
-          onGrade: () {
-            c.gradingView = false;
-            go(1);
-          },
-        ),
-        CaptureScreen(
-          controller: c,
-          initialExamName: initialExamName,
-          onResult: () => go(resultPage),
-          onSettings: () => go(settingsPage),
-        ),
-        TrendScreen(controller: c, onResult: () => go(resultPage)),
-        UsageScreen(controller: c),
-        SettingsScreen(onApiSettings: () => go(apiSettingsPage)),
-        ResultScreen(controller: c, onNext: toList),
-        ApiSettingsScreen(controller: c, onBack: back),
-      ];
       return LayoutBuilder(
         builder: (context, size) {
           final wide = size.maxWidth >= 900;
           final rail = size.maxWidth >= 600;
+          final screens = [
+            KeyScreen(
+              controller: c,
+              onGradeExam: (name) => initialExamName = name,
+              onGrade: () {
+                c.gradingView = false;
+                go(1);
+              },
+            ),
+            CaptureScreen(
+              controller: c,
+              initialExamName: initialExamName,
+              onResult: () => go(resultPage),
+              onSettings: () => go(settingsPage),
+            ),
+            TrendScreen(controller: c, onResult: () => go(resultPage)),
+            UsageScreen(controller: c),
+            SettingsScreen(onApiSettings: () => go(apiSettingsPage)),
+            ResultScreen(
+              controller: c,
+              onNext: toList,
+              padding: EdgeInsets.all(wide ? 32 : 16),
+            ),
+            ApiSettingsScreen(controller: c, onBack: back),
+          ];
           return PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
@@ -284,18 +288,25 @@ class _AppShellState extends State<AppShell> {
         Expanded(
           child: AbsorbPointer(
             absorbing: c.busy,
-            child: SingleChildScrollView(
-              key: page == apiSettingsPage
-                  ? const ValueKey(apiSettingsPage)
-                  : null,
-              padding: EdgeInsets.all(wide ? 32 : 16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: screens[page],
-                ),
-              ),
-            ),
+            child: page == resultPage
+                ? Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+                      child: screens[page],
+                    ),
+                  )
+                : SingleChildScrollView(
+                    key: page == apiSettingsPage
+                        ? const ValueKey(apiSettingsPage)
+                        : null,
+                    padding: EdgeInsets.all(wide ? 32 : 16),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1200),
+                        child: screens[page],
+                      ),
+                    ),
+                  ),
           ),
         ),
       ],

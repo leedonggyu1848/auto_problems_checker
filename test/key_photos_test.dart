@@ -17,6 +17,7 @@ import 'package:wordmark/domain/answer_key_draft.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/json_view.dart';
 import 'package:wordmark/ui/key_screen.dart';
+import 'package:wordmark/ui/widgets.dart';
 import 'package:dio/dio.dart';
 
 import 'data_test.dart' show Adapter;
@@ -578,7 +579,8 @@ Here is the reference:
       await tester.tap(find.text('사진 2장 저장'));
       await settle(tester, () => c.keySheets.isNotEmpty);
       expect(provider.calls, isEmpty, reason: 'saving never calls the API');
-      expect(find.text('추출 대기 · 사진 2장'), findsOneWidget);
+      expect(find.text('사진 2장'), findsOneWidget);
+      expect(find.textContaining('추출 대기'), findsNothing);
       expect(find.byType(ChoiceChip), findsNothing);
 
       await tester.tap(find.text('정답 추출'));
@@ -625,7 +627,8 @@ Here is the reference:
       expect(c.keySheets.single.items![1].context, 'I have a desk.');
       expect(c.keySheets.single.items![1].review, isNull);
       expect(c.keys, isEmpty);
-      expect(find.text('검수 필요 · 3문항'), findsOneWidget);
+      expect(find.text('3문항'), findsOneWidget);
+      expect(find.textContaining('검수 필요'), findsNothing);
 
       await tester.tap(find.text('검수'));
       await tester.pumpAndSettle();
@@ -864,7 +867,14 @@ Here is the reference:
         tester,
         () => find.text('사진 편집 · Day 11').evaluate().isNotEmpty,
       );
-      expect(find.text('사진 2장'), findsOneWidget);
+      final editorPanel = find.ancestor(
+        of: find.text('사진 편집 · Day 11'),
+        matching: find.byType(Panel),
+      );
+      expect(
+        find.descendant(of: editorPanel, matching: find.text('사진 2장')),
+        findsOneWidget,
+      );
       expect(find.text('등록된 답안지는 그대로 두고, 편집한 사진을 새로 저장합니다.'), findsNothing);
       expect(find.text('변경 저장'), findsOneWidget);
       expect(find.text('새 사진으로 저장'), findsNothing);
@@ -949,49 +959,174 @@ Here is the reference:
     expect(File(keyPhotos.single).existsSync(), isTrue);
     expect(c.keySheets.single.exam, 'Day 12');
     expect(c.keySheets.single.imagePaths.single, isNot(keyPhotos.single));
-    expect(find.text('추출 대기 · 사진 1장'), findsOneWidget);
+    expect(find.text('사진 1장'), findsOneWidget);
+    expect(find.textContaining('추출 대기'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('key sheet statuses use distinct icon shapes and tooltips', (
     tester,
   ) async {
-    final photo = Uint8List.fromList(
-      img.encodeJpg(img.Image(width: 20, height: 20)),
-    );
-    final c = await openKeys(tester, PhotoProvider(), const []);
-    await tester.runAsync(() async {
-      final waiting = await c.saveKeySheet('Waiting', [photo]);
-      final failed = await c.saveKeySheet('Failed', [photo]);
-      final review = await c.saveKeySheet('Review', [photo]);
-      c.keySheets = [
-        waiting,
-        failed.copyWith(error: () => '추출 오류'),
-        review.copyWith(
-          items: () => const [KeyItem(index: 1, context: 'I ate an apple.')],
-        ),
-      ];
-    });
-    await tester.pumpAndSettle();
-
-    (IconData, String) visualOf(String exam) {
-      final tile = tester.widget<ListTile>(
-        find.ancestor(of: find.text(exam), matching: find.byType(ListTile)),
+    final semanticsHandle = tester.ensureSemantics();
+    try {
+      final photo = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 20, height: 20)),
       );
-      final tooltip = tile.leading! as Tooltip;
-      final icon = tooltip.child! as Icon;
-      return (icon.icon!, tooltip.message!);
+      final c = await openKeys(
+        tester,
+        PhotoProvider(),
+        const [],
+        size: const Size(360, 640),
+      );
+      await tester.runAsync(() async {
+        final waiting = await c.saveKeySheet('Waiting', [photo]);
+        final failed = await c.saveKeySheet('Failed', [photo]);
+        final review = await c.saveKeySheet('Review', [photo]);
+        final flagged = await c.saveKeySheet('Flagged', [photo]);
+        c.keySheets = [
+          waiting,
+          failed.copyWith(error: () => '추출 오류'),
+          review.copyWith(
+            items: () => const [KeyItem(index: 1, context: 'I ate an apple.')],
+          ),
+          flagged.copyWith(
+            items: () => [
+              for (var i = 1; i <= 20; i++)
+                KeyItem(
+                  index: i,
+                  context: 'Sentence $i.',
+                  review: i <= 3 ? '판독 불가' : null,
+                ),
+            ],
+          ),
+        ];
+      });
+      await tester.pumpAndSettle();
+
+      Finder tileOf(String exam) =>
+          find.ancestor(of: find.text(exam), matching: find.byType(ListTile));
+
+      (IconData, String, String?, bool) visualOf(String exam) {
+        final tile = tester.widget<ListTile>(tileOf(exam));
+        final tooltip = tile.leading! as Tooltip;
+        final icon = tooltip.child! as Icon;
+        return (
+          icon.icon!,
+          tooltip.message!,
+          icon.semanticLabel,
+          tooltip.excludeFromSemantics ?? false,
+        );
+      }
+
+      final waitingVisual = visualOf('Waiting');
+      final reviewVisual = visualOf('Review');
+      final flaggedVisual = visualOf('Flagged');
+      final failedVisual = visualOf('Failed');
+
+      expect(waitingVisual, (
+        Icons.description_outlined,
+        '추출 대기',
+        '추출 대기',
+        true,
+      ));
+      expect(waitingVisual.$1, isNot(Icons.schedule));
+      expect(reviewVisual, (
+        Icons.rate_review_outlined,
+        '검수 필요',
+        '검수 필요',
+        true,
+      ));
+      expect(flaggedVisual, reviewVisual);
+      expect(failedVisual, (Icons.error_outline, '추출 실패', '추출 실패', true));
+      expect({
+        waitingVisual.$1,
+        reviewVisual.$1,
+        failedVisual.$1,
+      }, hasLength(3));
+
+      // Status words are not repeated in subtitles; failure reason stays.
+      expect(find.textContaining('추출 대기'), findsNothing);
+      expect(find.textContaining('검수 필요'), findsNothing);
+      expect(find.textContaining('확인 필요'), findsNothing);
+      expect(
+        find.descendant(of: tileOf('Waiting'), matching: find.text('사진 1장')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tileOf('Failed'), matching: find.text('추출 오류')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: tileOf('Failed'),
+                matching: find.text('추출 오류'),
+              ),
+            )
+            .style
+            ?.color,
+        const Color(0xffad5547),
+      );
+
+      // Clean extracted sheet shows only item count, without a warning badge.
+      expect(
+        find.descendant(of: tileOf('Review'), matching: find.text('1문항')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: tileOf('Review'),
+          matching: find.byIcon(Icons.warning_amber_rounded),
+        ),
+        findsNothing,
+      );
+
+      // Extracted sheet with pending items shows count + warning badge with tooltip/semantics.
+      final flaggedTile = tileOf('Flagged');
+      expect(
+        find.descendant(of: flaggedTile, matching: find.text('20문항')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: flaggedTile, matching: find.text('3')),
+        findsOneWidget,
+      );
+      final badgeIcon = find.descendant(
+        of: flaggedTile,
+        matching: find.byIcon(Icons.warning_amber_rounded),
+      );
+      expect(badgeIcon, findsOneWidget);
+      expect(tester.widget<Icon>(badgeIcon).semanticLabel, '확인 필요 3');
+      final badgeTooltip = find.descendant(
+        of: flaggedTile,
+        matching: find.byWidgetPredicate(
+          (w) => w is Tooltip && w.message == '확인 필요 3',
+        ),
+      );
+      expect(badgeTooltip, findsOneWidget);
+      expect(tester.widget<Tooltip>(badgeTooltip).excludeFromSemantics, isTrue);
+
+      final waitingSemantics = tester.getSemantics(tileOf('Waiting'));
+      expect(waitingSemantics.label, contains('추출 대기'));
+      expect(waitingSemantics.label, contains('사진 1장'));
+      expect(waitingSemantics.tooltip, isEmpty);
+
+      final failedSemantics = tester.getSemantics(tileOf('Failed'));
+      expect(failedSemantics.label, contains('추출 실패'));
+      expect(failedSemantics.label, contains('추출 오류'));
+      expect(failedSemantics.tooltip, isEmpty);
+
+      final flaggedSemantics = tester.getSemantics(flaggedTile);
+      expect(flaggedSemantics.label, contains('검수 필요'));
+      expect(flaggedSemantics.label, contains('20문항'));
+      expect(flaggedSemantics.label, contains('확인 필요 3'));
+      expect(flaggedSemantics.label.split('\n'), isNot(contains('3')));
+      expect(flaggedSemantics.tooltip, isEmpty);
+
+      expect(tester.takeException(), isNull);
+    } finally {
+      semanticsHandle.dispose();
     }
-
-    final waitingVisual = visualOf('Waiting');
-    final reviewVisual = visualOf('Review');
-    final failedVisual = visualOf('Failed');
-
-    expect(waitingVisual, (Icons.description_outlined, '추출 대기'));
-    expect(waitingVisual.$1, isNot(Icons.schedule));
-    expect(reviewVisual, (Icons.rate_review_outlined, '검수 필요'));
-    expect(failedVisual, (Icons.error_outline, '추출 실패'));
-    expect({waitingVisual.$1, reviewVisual.$1, failedVisual.$1}, hasLength(3));
-    expect(tester.takeException(), isNull);
   });
 }

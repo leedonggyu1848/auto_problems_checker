@@ -122,7 +122,7 @@ class KeySheetList extends StatelessWidget {
     final (icon, color, status) = k.items != null
         ? (Icons.rate_review_outlined, _amber, '검수 필요')
         : k.error != null
-        ? (Icons.error_outline, const Color(0xffad5547), '추출 실패')
+        ? (Icons.error_outline, _red, '추출 실패')
         : (Icons.description_outlined, ink, '추출 대기');
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -130,21 +130,11 @@ class KeySheetList extends StatelessWidget {
       onTap: () => onEdit(k),
       leading: Tooltip(
         message: status,
-        child: Icon(icon, color: color),
+        excludeFromSemantics: true,
+        child: Icon(icon, color: color, semanticLabel: status),
       ),
       title: Text(k.exam),
-      subtitle: Text(
-        k.items != null
-            ? '검수 필요${k.pendingReview > 0 ? ' · 확인 필요 ${k.pendingReview}' : ''} · ${k.items!.length}문항'
-            : k.error ?? '추출 대기 · 사진 ${k.imagePaths.length}장',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: k.items == null && k.error != null
-              ? const Color(0xffad5547)
-              : null,
-        ),
-      ),
+      subtitle: _sheetSubtitle(k),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -182,6 +172,71 @@ class KeySheetList extends StatelessWidget {
       ),
     );
   }
+
+  Widget _sheetSubtitle(KeySheet k) {
+    if (k.items case final items?) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('${items.length}문항'),
+          if (k.pendingReview > 0) _pendingReviewBadge(k.pendingReview),
+        ],
+      );
+    }
+    if (k.error case final error?) {
+      return Text(
+        error,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: _red),
+      );
+    }
+    return Text(
+      '사진 ${k.imagePaths.length}장',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget _pendingReviewBadge(int count) {
+    final label = '확인 필요 $count';
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: const Color(0xfffdf6ea),
+          border: Border.all(color: const Color(0xffe8cfa4)),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              size: 14,
+              color: _amber,
+              semanticLabel: label,
+            ),
+            const SizedBox(width: 3),
+            ExcludeSemantics(
+              child: Text(
+                '$count',
+                style: const TextStyle(
+                  color: _amber,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-const _amber = Color(0xff976422);
+const _red = Color(0xffad5547), _amber = Color(0xff976422);

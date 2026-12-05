@@ -253,4 +253,112 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'submission editor confirms custom exam name draft but not auto-filled default',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('draft-exam-confirm');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 20, height: 30)),
+      );
+      final imageFile = File('${dir.path}/saved.jpg')..writeAsBytesSync(photo);
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      c.submissions = [
+        Submission(
+          id: 'saved',
+          exam: 'Saved exam',
+          student: 'Other',
+          attempt: 1,
+          imagePaths: [imageFile.path],
+          savedAt: DateTime(2026),
+        ),
+      ];
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+      Finder input(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+      expect(
+        tester.widget<TextField>(input('문제 이름')).controller!.text,
+        'Saved exam',
+      );
+
+      // Auto-filled default exam name alone opens saved submission without confirmation.
+      await tester.tap(find.text('채점 목록 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey(('submission', 'Saved exam', 'Other', 1))),
+      );
+      for (var i = 0; i < 100 && c.busy; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('작성 중인 작업을 바꿀까요?'), findsNothing);
+      expect(
+        tester.widget<TextField>(input('학생 이름')).controller!.text,
+        'Other',
+      );
+
+      // Cancelling edit restores the default exam name with no user input.
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('답안 저장'));
+      await tester.pumpAndSettle();
+
+      // Typing a custom exam name alone triggers the text-only confirmation.
+      await tester.enterText(input('문제 이름'), 'Custom exam');
+      await tester.tap(find.text('채점 목록 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey(('submission', 'Saved exam', 'Other', 1))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('작성 중인 작업을 바꿀까요?'), findsOneWidget);
+      expect(find.text('작성 중인 입력 내용이 사라집니다.'), findsOneWidget);
+      expect(find.text('계속 작성'), findsOneWidget);
+      expect(find.text('바꾸기'), findsOneWidget);
+      await tester.tap(find.text('계속 작성'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('답안 저장'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(input('문제 이름')).controller!.text,
+        'Custom exam',
+      );
+
+      // Confirming replacement loads the saved submission.
+      await tester.tap(find.text('채점 목록 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey(('submission', 'Saved exam', 'Other', 1))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('바꾸기'));
+      for (var i = 0; i < 100 && c.busy; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(input('문제 이름')).controller!.text,
+        'Saved exam',
+      );
+      expect(
+        tester.widget<TextField>(input('학생 이름')).controller!.text,
+        'Other',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

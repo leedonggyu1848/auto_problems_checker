@@ -54,6 +54,17 @@ class _CaptureScreenState extends State<CaptureScreen>
   final exam = TextEditingController();
   final student = TextEditingController();
 
+  /// Exam name filled in automatically; on its own it is not user input.
+  String defaultExam = '';
+
+  /// Whether the draft holds anything the user entered, beyond the
+  /// automatically filled exam name.
+  bool get hasInput =>
+      student.text.isNotEmpty ||
+      pages.isNotEmpty ||
+      editing != null ||
+      (exam.text.trim().isNotEmpty && exam.text != defaultExam);
+
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
 
@@ -63,6 +74,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     final c = widget.controller;
     exam.text = c.examNames.firstOrNull ?? '';
     if (widget.initialExamName != null) exam.text = widget.initialExamName!;
+    defaultExam = exam.text;
     final draft = c.drafts[DraftKind.submission];
     if (draft != null && !draft.isEmpty) {
       exam.text = draft.name;
@@ -85,7 +97,7 @@ class _CaptureScreenState extends State<CaptureScreen>
           .where((s) => s.id == draft.submissionId)
           .firstOrNull;
     }
-    student.addListener(stashDraft);
+    student.addListener(() => change(() {}));
     exam.addListener(() => change(() {}));
   }
 
@@ -162,6 +174,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     pages.clear();
     shown = 0;
     student.clear();
+    defaultExam = exam.text;
     widget.controller.gradingView = true;
   });
 
@@ -202,6 +215,8 @@ class _CaptureScreenState extends State<CaptureScreen>
       pages.clear();
       shown = 0;
       student.clear();
+      // The exam name stays for the next student, so it is the new default.
+      defaultExam = exam.text;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -251,8 +266,11 @@ class _CaptureScreenState extends State<CaptureScreen>
             onSettings: widget.onSettings,
             onEdit: edit,
           )
-        else
+        else ...[
+          if (hasInput && c.draftError == null)
+            DraftSavedIndicator(saved: c.draftSaved(DraftKind.submission)),
           saveForm(c),
+        ],
       ],
     );
   }
@@ -288,9 +306,7 @@ class _CaptureScreenState extends State<CaptureScreen>
               enabled: editing == null,
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
-            const SizedBox(height: 12),
-            const Text('사진과 입력 내용은 자동으로 임시 저장됩니다.'),
-            const SizedBox(height: 12),
+            const SizedBox(height: 24),
             Wrap(
               spacing: 12,
               runSpacing: 12,

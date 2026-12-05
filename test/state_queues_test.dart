@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wordmark/app_controller.dart';
+import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/state_migration.dart';
 import 'package:wordmark/data/draft_queue.dart';
 import 'package:wordmark/domain/grading_queue.dart';
@@ -8,6 +13,43 @@ import 'package:wordmark/domain/editor_draft.dart';
 import 'memory_draft_store.dart';
 
 void main() {
+  test(
+    'a write superseded by a newer one of its kind does not notify',
+    () async {
+      final store = GatedDraftStore()..gate = Completer<void>();
+      var notifications = 0;
+      final queue = DraftQueue(store, () => notifications++);
+      queue.update(DraftKind.key, const EditorDraft(name: 'first'));
+      await Future<void>.delayed(Duration.zero);
+      queue.update(DraftKind.key, const EditorDraft(name: 'latest'));
+      store.release();
+      await queue.flush();
+      expect(store.writes, 2);
+      expect(store.saved[DraftKind.key]!.name, 'latest');
+      expect(queue.isSaved(DraftKind.key), isTrue);
+      expect(notifications, 1);
+    },
+  );
+
+  test(
+    'draft writes finishing after dispose neither throw nor stall',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('draft-dispose');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = GatedDraftStore()..gate = Completer<void>();
+      final c = AppController(LocalStore(dir), draftStore: store);
+      c.updateDraft(DraftKind.key, const EditorDraft(name: 'first'));
+      await Future<void>.delayed(Duration.zero);
+      c.updateDraft(DraftKind.submission, const EditorDraft(name: 'next'));
+      c.dispose();
+      store.release();
+      await c.flushDrafts();
+      expect(store.saved[DraftKind.key]!.name, 'first');
+      expect(store.saved[DraftKind.submission]!.name, 'next');
+      expect(c.draftError, isNull);
+    },
+  );
+
   test('draft errors remain until every failed kind is saved', () async {
     final store = FailingDraftStore();
     var notifications = 0;
@@ -16,7 +58,9 @@ void main() {
     queue.update(DraftKind.submission, const EditorDraft(name: 'student'));
     await queue.flush();
     expect(queue.failed, {DraftKind.key, DraftKind.submission});
-    expect(notifications, 2);
+    expect(queue.isSaved(DraftKind.key), isFalse);
+    // The second failure leaves the shown status unchanged.
+    expect(notifications, 1);
     store.fail = false;
     queue.update(DraftKind.key, const EditorDraft(name: 'retry'));
     await queue.flush();
@@ -24,7 +68,14 @@ void main() {
     queue.update(DraftKind.submission, const EditorDraft(name: 'retry'));
     await queue.flush();
     expect(queue.error, isNull);
+    // Each retry changes a saved status, the last also clears the error.
     expect(notifications, 3);
+    expect(queue.isSaved(DraftKind.key), isTrue);
+    expect(queue.isSaved(DraftKind.submission), isTrue);
+    queue.update(DraftKind.key, const EditorDraft(name: 'pending'));
+    expect(queue.isSaved(DraftKind.key), isFalse);
+    await queue.flush();
+    expect(queue.isSaved(DraftKind.key), isTrue);
   });
   test(
     'legacy pending uses supplied time and replaces the interrupted job',
@@ -98,6 +149,23 @@ void main() {
     expect(queue.sendingElapsed('missing'), isNull);
     queue.release();
   });
+}
+
+/// Holds draft writes until [release] is called.
+class GatedDraftStore extends MemoryDraftStore {
+  Completer<void>? gate;
+  var writes = 0;
+  @override
+  Future<void> save(DraftKind kind, EditorDraft draft) async {
+    await gate?.future;
+    writes++;
+    await super.save(kind, draft);
+  }
+
+  void release() {
+    gate?.complete();
+    gate = null;
+  }
 }
 
 class FailingDraftStore extends MemoryDraftStore {

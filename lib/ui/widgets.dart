@@ -368,12 +368,20 @@ class _OriginalViewerState extends State<OriginalViewer> {
   }
 }
 
-Future<bool> confirmReplaceDraft(BuildContext context) async =>
+Future<bool> confirmReplaceDraft(
+  BuildContext context, {
+  required int photos,
+  bool hasText = false,
+}) async =>
     await confirm(
       context,
       title: '작성 중인 작업을 바꿀까요?',
-      body: '현재 임시 작업의 사진과 입력 내용이 새로 여는 작업으로 바뀝니다. 보관하려면 먼저 저장하세요.',
-      action: '작업 바꾸기',
+      body: switch ((photos > 0, hasText)) {
+        (true, true) => '작성 중인 사진 $photos장과 입력 내용이 사라집니다.',
+        (true, false) => '작성 중인 사진 $photos장이 사라집니다.',
+        (false, _) => '작성 중인 입력 내용이 사라집니다.',
+      },
+      action: '바꾸기',
       cancel: '계속 작성',
     ) ==
     true;

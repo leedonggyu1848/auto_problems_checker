@@ -57,13 +57,15 @@ class _CaptureScreenState extends State<CaptureScreen>
   /// Exam name filled in automatically; on its own it is not user input.
   String defaultExam = '';
 
+  /// Whether the draft holds any user-entered text beyond the automatically
+  /// filled exam name.
+  bool get hasTextInput =>
+      student.text.isNotEmpty ||
+      (exam.text.trim().isNotEmpty && exam.text != defaultExam);
+
   /// Whether the draft holds anything the user entered, beyond the
   /// automatically filled exam name.
-  bool get hasInput =>
-      student.text.isNotEmpty ||
-      pages.isNotEmpty ||
-      editing != null ||
-      (exam.text.trim().isNotEmpty && exam.text != defaultExam);
+  bool get hasInput => hasTextInput || pages.isNotEmpty || editing != null;
 
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
@@ -137,8 +139,13 @@ class _CaptureScreenState extends State<CaptureScreen>
   /// Loads a saved submission's photos into the form so they can be
   /// cropped, reordered, added to or removed like new ones.
   Future<void> edit(Submission s) async {
-    if ((pages.isNotEmpty || student.text.isNotEmpty) &&
-        !await confirmReplaceDraft(context)) {
+    final hasText = hasTextInput;
+    if ((pages.isNotEmpty || hasText) &&
+        !await confirmReplaceDraft(
+          context,
+          photos: pages.length,
+          hasText: hasText,
+        )) {
       return;
     }
     if (!mounted) return;

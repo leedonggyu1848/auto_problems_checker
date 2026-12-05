@@ -7,34 +7,27 @@ import '../app_controller.dart';
 import '../domain/document_crop.dart';
 import 'widgets.dart';
 
-/// Cuts the paper out of [source]. Automatic mode crops right away when a
-/// sheet is found in [preview]; otherwise, or in manual mode, the corner
-/// editor opens (starting from the detected corners when there are any).
+/// Opens the corner editor with the detected paper bounds when available.
 /// Returns the cropped JPEG, or null when nothing was cut.
 Future<Uint8List?> cropToPaper(
   BuildContext context,
   AppController controller, {
   required Uint8List source,
   required Uint8List preview,
-  required bool manual,
 }) async {
   final found = await controller.run(
     '종이 영역 찾는 중',
     () async => (corners: await detectPaper(source)),
   );
   if (found == null || !context.mounted) return null;
-  var corners = found.corners;
-  if (manual || corners == null) {
-    corners = await showCropDialog(
-      context,
-      preview,
-      initial: corners,
-      detectSource: source,
-    );
-    if (corners == null) return null;
-  }
-  final cut = corners;
-  return controller.run('종이 영역 자르는 중', () => cropPaper(source, cut));
+  final corners = await showCropDialog(
+    context,
+    preview,
+    initial: found.corners,
+    detectSource: source,
+  );
+  if (corners == null) return null;
+  return controller.run('종이 영역 자르는 중', () => cropPaper(source, corners));
 }
 
 /// Opens the four-corner editor over [preview] (an upright photo). Starts
@@ -310,11 +303,10 @@ class _OutlinePainter extends CustomPainter {
 /// Buttons under a photo preview for cutting out the paper.
 class PaperCropBar extends StatelessWidget {
   final bool cropped;
-  final VoidCallback onAuto, onManual, onUndo;
+  final VoidCallback onManual, onUndo;
   final VoidCallback? onAutoAll, onUndoAll;
   const PaperCropBar({
     required this.cropped,
-    required this.onAuto,
     required this.onManual,
     required this.onUndo,
     this.onAutoAll,
@@ -326,11 +318,6 @@ class PaperCropBar extends StatelessWidget {
     spacing: 4,
     runSpacing: 4,
     children: [
-      TextButton.icon(
-        onPressed: onAuto,
-        icon: const Icon(Icons.auto_fix_high, size: 18),
-        label: const Text('자동 자르기'),
-      ),
       TextButton.icon(
         onPressed: onManual,
         icon: const Icon(Icons.crop, size: 18),

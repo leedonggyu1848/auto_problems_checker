@@ -458,7 +458,8 @@ Here is the reference:
         tester.widget<TextField>(find.byType(TextField).first).enabled,
         isFalse,
       );
-      expect(find.text('자동 자르기'), findsOneWidget);
+      expect(find.text('전체 자동 자르기'), findsOneWidget);
+      expect(find.text('자동 자르기'), findsNothing);
       expect(find.text('텍스트로 직접 입력'), findsNothing);
       await tester.tap(find.text('1페이지 삭제'));
       await tester.pumpAndSettle();

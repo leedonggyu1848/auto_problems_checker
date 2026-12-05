@@ -161,7 +161,7 @@ void main() {
             isTrue,
           );
           expect(find.textContaining('장 추가됨'), findsNothing);
-          // All scanned pages leave the bulk auto-crop action disabled.
+          expect(find.text('자동 자르기'), findsNothing);
           expect(find.text('전체 자동 자르기'), findsNothing);
           await tester.runAsync(() async {
             await tester.tap(find.text('직접 자르기'));

@@ -1,7 +1,6 @@
 export 'key_review_dialog.dart';
 import 'key_sheet_list.dart';
 import 'key_review_dialog.dart';
-import 'crop_dialog.dart';
 import 'photo_editor.dart';
 import '../domain/limits.dart';
 
@@ -286,7 +285,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                     ),
                   ),
                   _pageActions(),
-                  _cropActions(),
+                  cropActions(),
                 ],
                 const SizedBox(height: 16),
                 if (editing != null)
@@ -332,20 +331,6 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         label: Text('${shown + 1}페이지 삭제'),
       ),
     ],
-  );
-  Widget _cropActions() => PaperCropBar(
-    cropped: pages[shown].uncropped != null,
-    onAuto: () => crop(shown, manual: false),
-    onManual: () => crop(shown, manual: true),
-    onUndo: () => undoCrop(shown),
-    onAutoAll:
-        pages.length > 1 &&
-            pages.any((p) => p.uncropped == null && scanned[p.original] != true)
-        ? cropAll
-        : null,
-    onUndoAll: pages.length > 1 && pages.any((p) => p.uncropped != null)
-        ? undoAllCrops
-        : null,
   );
   Widget _photoSources() => Wrap(
     spacing: 12,

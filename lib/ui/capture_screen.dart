@@ -1,4 +1,3 @@
-import 'crop_dialog.dart';
 import 'photo_editor.dart';
 import '../domain/limits.dart';
 
@@ -394,25 +393,7 @@ class _CaptureScreenState extends State<CaptureScreen>
                   ),
                 ],
               ),
-              PaperCropBar(
-                cropped: pages[shown].uncropped != null,
-                onAuto: () => crop(shown, manual: false),
-                onManual: () => crop(shown, manual: true),
-                onUndo: () => undoCrop(shown),
-                onAutoAll:
-                    pages.length > 1 &&
-                        pages.any(
-                          (p) =>
-                              p.uncropped == null &&
-                              scanned[p.original] != true,
-                        )
-                    ? cropAll
-                    : null,
-                onUndoAll:
-                    pages.length > 1 && pages.any((p) => p.uncropped != null)
-                    ? undoAllCrops
-                    : null,
-              ),
+              cropActions(),
               if (pages.length > 1)
                 SizedBox(
                   height: 72,

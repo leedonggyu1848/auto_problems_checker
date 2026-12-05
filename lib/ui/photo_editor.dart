@@ -128,15 +128,27 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     }
   }
 
+  Widget cropActions() => PaperCropBar(
+    cropped: pages[shown].uncropped != null,
+    onManual: () => cropManually(shown),
+    onUndo: () => undoCrop(shown),
+    onAutoAll: pages.any(_canAutoCrop) ? cropAll : null,
+    onUndoAll: pages.length > 1 && pages.any((p) => p.uncropped != null)
+        ? undoAllCrops
+        : null,
+  );
+
+  bool _canAutoCrop(DraftPhoto page) =>
+      page.uncropped == null && scanned[page.original] != true;
+
   /// Cuts the paper out of page [index], keeping the uncut photo for undo.
-  Future<void> crop(int index, {required bool manual}) async {
+  Future<void> cropManually(int index) async {
     final page = pages[index];
     final cut = await cropToPaper(
       context,
       editorApp,
       source: page.original,
       preview: page.prepared,
-      manual: manual,
     );
     if (cut == null || !mounted) return;
     final prepared = await editorApp.run('사진 준비 중', () => prepareImage(cut));
@@ -176,9 +188,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     final snapshot = List.of(pages);
     final targets = [
       for (var i = 0; i < snapshot.length; i++)
-        if (snapshot[i].uncropped == null &&
-            scanned[snapshot[i].original] != true)
-          i,
+        if (_canAutoCrop(snapshot[i])) i,
     ];
     if (targets.isEmpty) return;
     final result = await editorApp.run('전체 자동 자르기 중', () async {

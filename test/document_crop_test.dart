@@ -294,7 +294,10 @@ void main() {
     );
     await tester.tap(find.text('사진 추가'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('자동 자르기'));
+    expect(find.text('전체 자동 자르기'), findsOneWidget);
+    expect(find.text('자동 자르기'), findsNothing);
+    expect(find.text('직접 자르기'), findsOneWidget);
+    await tester.tap(find.text('전체 자동 자르기'));
     for (var i = 0; i < 200 && find.text('원래대로').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -302,6 +305,7 @@ void main() {
       await tester.pump();
     }
     expect(find.text('원래대로'), findsOneWidget);
+    expect(find.text('전체 자동 자르기'), findsNothing);
     expect(c.error, isNull);
     final shown =
         tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
@@ -320,6 +324,7 @@ void main() {
       img.decodeImage(original)!.width,
     );
     expect(find.text('원래대로'), findsNothing);
+    expect(find.text('전체 자동 자르기'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -340,6 +345,8 @@ void main() {
       final blankImage = img.Image(width: 600, height: 400);
       img.fill(blankImage, color: img.ColorRgb8(90, 90, 90));
       final blank = Uint8List.fromList(img.encodeJpg(blankImage));
+      final scanned = Uint8List.fromList(sheet);
+      final alreadyCropped = Uint8List.fromList(sheet);
       final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
       c.drafts[DraftKind.submission] = EditorDraft(
         name: 'Exam',
@@ -347,6 +354,12 @@ void main() {
         photos: [
           DraftPhoto(original: sheet, prepared: sheet),
           DraftPhoto(original: blank, prepared: blank),
+          DraftPhoto(original: scanned, prepared: scanned, scanned: true),
+          DraftPhoto(
+            original: alreadyCropped,
+            prepared: alreadyCropped,
+            uncropped: Uint8List.fromList(sheet),
+          ),
         ],
       );
       await tester.pumpWidget(
@@ -365,6 +378,7 @@ void main() {
           ),
         ),
       );
+      expect(find.text('자동 자르기'), findsNothing);
       await tester.tap(find.text('전체 자동 자르기'));
       for (
         var i = 0;
@@ -379,7 +393,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1장 완료 · 1장 자동 인식 실패'), findsOneWidget);
       expect(find.text('2페이지 확인'), findsOneWidget);
-      expect(c.drafts[DraftKind.submission]!.photos.last.cropFailed, isTrue);
+      final photos = c.drafts[DraftKind.submission]!.photos;
+      expect(photos[1].cropFailed, isTrue);
+      expect(photos[2].original, same(scanned));
+      expect(photos[2].uncropped, isNull);
+      expect(photos[3].original, same(alreadyCropped));
       await tester.tap(find.text('2페이지 확인'));
       await tester.pumpAndSettle();
       final preview =
@@ -391,7 +409,11 @@ void main() {
       await tester.tap(find.byTooltip('이 페이지 삭제'));
       await tester.pumpAndSettle();
       expect(find.text('자동 자르기 실패'), findsNothing);
-      expect(c.drafts[DraftKind.submission]!.photos.single.cropFailed, isFalse);
+      expect(find.text('전체 자동 자르기'), findsNothing);
+      expect(
+        c.drafts[DraftKind.submission]!.photos.any((p) => p.cropFailed),
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
     },
   );

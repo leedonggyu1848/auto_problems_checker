@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
@@ -7,6 +9,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/trend_screen.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 import 'memory_draft_store.dart';
 
@@ -500,7 +503,7 @@ void main() {
       final rect = tester.getRect(chartFinder);
       final g = TrendChartGeometry(chart.points, rect.size);
       final retakeX = g.centerOf(1);
-      // The straight first-attempt segment crosses the retake column at 65%.
+      // The straight first-attempt segment crosses the retake column at 65 points.
       expect(
         chartFinder,
         paints
@@ -575,4 +578,156 @@ void main() {
     expect(find.byType(TrendChart), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('formatTrendScore formats integer and rounded scores in 점 units', () {
+    expect(formatTrendScore(0), '0점');
+    expect(formatTrendScore(85), '85점');
+    expect(formatTrendScore(85.4), '85점');
+    expect(formatTrendScore(85.5), '86점');
+    expect(formatTrendScore(2 / 3 * 100), '67점');
+    expect(formatTrendScore(100), '100점');
+    expect(TrendChartGeometry.yTicks.map(formatTrendScore), [
+      '0점',
+      '25점',
+      '50점',
+      '75점',
+      '100점',
+    ]);
+  });
+
+  testWidgets(
+    'displays scores in 점 units across summaries, list, chart, tooltip, and semantics',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+      try {
+        final c = makeController();
+        c.submissions = [
+          _submission(
+            id: 'd1-a1',
+            exam: 'Day 1',
+            student: '민수',
+            attempt: 1,
+            savedAt: DateTime(2026, 12, 1),
+          ),
+          _submission(
+            id: 'd1-a2',
+            exam: 'Day 1',
+            student: '민수',
+            attempt: 2,
+            savedAt: DateTime(2026, 12, 2),
+          ),
+          _submission(
+            id: 'd2-a1',
+            exam: 'Day 2',
+            student: '민수',
+            attempt: 1,
+            savedAt: DateTime(2026, 12, 3),
+          ),
+        ];
+        c.results = [
+          _result(
+            id: 'd1-a1',
+            exam: 'Day 1',
+            student: '민수',
+            date: DateTime(2026, 12, 1),
+            correct: 17,
+            total: 20, // 85.0 -> 85점
+          ),
+          _result(
+            id: 'd1-a2',
+            exam: 'Day 1',
+            student: '민수',
+            date: DateTime(2026, 12, 2),
+            correct: 19,
+            total: 20, // 95.0 -> 95점 (retake)
+          ),
+          _result(
+            id: 'd2-a1',
+            exam: 'Day 2',
+            student: '민수',
+            date: DateTime(2026, 12, 3),
+            correct: 2,
+            total: 3, // 66.666... -> 67점
+          ),
+        ];
+        c.trendStudent = '민수';
+
+        await tester.pumpWidget(WordmarkApp(controller: c));
+        await tester.tap(find.text('성적 추이').last);
+        await tester.pumpAndSettle();
+
+        Finder inCard(String label, String value) => find.descendant(
+          of: find.ancestor(of: find.text(label), matching: find.byType(Panel)),
+          matching: find.text(value),
+        );
+        Finder inItem(String id, String value) => find.descendant(
+          of: find.byKey(ValueKey(('trend-item', id))),
+          matching: find.text(value),
+        );
+
+        // Summary cards (average of 85 and 66.666... is 75.833... -> 76점).
+        expect(inCard('평균 점수', '76점'), findsOneWidget);
+        expect(inCard('최근 점수', '67점'), findsOneWidget);
+        expect(inCard('최고 점수', '85점'), findsOneWidget);
+
+        // First-attempt exam list.
+        expect(inItem('d1-a1', '85점'), findsOneWidget);
+        expect(inItem('d2-a1', '67점'), findsOneWidget);
+        expect(find.textContaining('%'), findsNothing);
+
+        // Chart paints 5 Y-axis ticks + 3 score labels + 3 date labels + 3 exam labels.
+        final chartFinder = find.byType(TrendChart);
+        final chart = tester.widget<TrendChart>(chartFinder);
+        expect(chartFinder, paintsExactlyCountTimes(#drawParagraph, 14));
+
+        // Tooltip shows selected attempt score in 점 units for first attempt and retake.
+        final rect = tester.getRect(chartFinder);
+        final g = TrendChartGeometry(chart.points, rect.size);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        await mouse.moveTo(rect.topLeft + g.pointOf(0));
+        await tester.pump();
+        expect(find.text('12월 1일 · 1회차 · 85점'), findsOneWidget);
+        expect(find.textContaining('%'), findsNothing);
+
+        await mouse.moveTo(rect.topLeft + g.pointOf(1));
+        await tester.pump();
+        expect(find.text('12월 2일 · 2회차 · 95점'), findsOneWidget);
+
+        await mouse.moveTo(rect.topLeft + g.pointOf(2));
+        await tester.pump();
+        expect(find.text('12월 3일 · 1회차 · 67점'), findsOneWidget);
+
+        // Screen reader semantics announce scores in 점 units.
+        final labels = <String>[];
+        void collect(SemanticsNode node) {
+          if (node.label.isNotEmpty) labels.add(node.label);
+          node.visitChildren((child) {
+            collect(child);
+            return true;
+          });
+        }
+
+        collect(tester.getSemantics(chartFinder));
+        expect(
+          labels,
+          containsAllInOrder([
+            'Day 1, 12월 1일, 1회차, 85점, 결과 보기',
+            'Day 1, 12월 2일, 2회차, 95점, 결과 보기',
+            'Day 2, 12월 3일, 1회차, 67점, 결과 보기',
+          ]),
+        );
+        expect(labels.where((label) => label.contains('%')), isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 }

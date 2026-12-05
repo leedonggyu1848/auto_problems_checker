@@ -12,6 +12,9 @@ const _muted = Color(0xff6b7570),
     _axis = Color(0xffb7bfb9),
     _retake = Color(0xff315e87);
 
+/// Formats a 0-100 score using the integer point unit.
+String formatTrendScore(num score) => '${score.toStringAsFixed(0)}점';
+
 /// Shows one student's score trend across exams in date order.
 class TrendScreen extends StatefulWidget {
   final AppController controller;
@@ -108,7 +111,7 @@ class _TrendScreenState extends State<TrendScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${p.result.score.toStringAsFixed(0)}%',
+                          formatTrendScore(p.result.score),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(width: 4),
@@ -135,13 +138,13 @@ class _TrendScreenState extends State<TrendScreen> {
             children: [
               for (final (label, value, note) in [
                 ('1회차 시험', '${points.length}회', null),
-                ('평균 점수', '${average.toStringAsFixed(0)}%', null),
+                ('평균 점수', formatTrendScore(average), null),
                 (
                   '최근 점수',
-                  '${points.last.result.score.toStringAsFixed(0)}%',
+                  formatTrendScore(points.last.result.score),
                   points.last.result.exam,
                 ),
-                ('최고 점수', '${best.toStringAsFixed(0)}%', null),
+                ('최고 점수', formatTrendScore(best), null),
               ])
                 SizedBox(
                   width: width,
@@ -311,7 +314,7 @@ class _TrendChartState extends State<TrendChart> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${d.month}월 ${d.day}일 · ${p.attempt}회차 · ${p.result.score.toStringAsFixed(0)}%',
+                    '${d.month}월 ${d.day}일 · ${p.attempt}회차 · ${formatTrendScore(p.result.score)}',
                   ),
                   Text(
                     '정답 ${p.result.correctCount}/${p.result.items.length} · 눌러서 결과 보기',
@@ -327,10 +330,11 @@ class _TrendChartState extends State<TrendChart> {
   }
 }
 
-/// Shared layout of plot area, 0-100% scale, and point hit-testing.
+/// Shared layout of plot area, 0-100 score scale, and point hit-testing.
 class TrendChartGeometry {
   final List<TrendPoint> points;
   final Size size;
+  static const yTicks = [0, 25, 50, 75, 100];
   static const left = 44.0, right = 24.0, top = 24.0, bottom = 44.0;
   late final double plotWidth = math.max(0, size.width - left - right);
   late final double plotHeight = math.max(0, size.height - top - bottom);
@@ -392,7 +396,7 @@ class _TrendChartPainter extends CustomPainter {
     final gridPaint = Paint()
       ..color = _grid
       ..strokeWidth = 1;
-    for (final v in [0, 25, 50, 75, 100]) {
+    for (final v in TrendChartGeometry.yTicks) {
       final y = g.yOf(v.toDouble());
       canvas.drawLine(
         Offset(TrendChartGeometry.left, y),
@@ -401,7 +405,7 @@ class _TrendChartPainter extends CustomPainter {
       );
       _text(
         canvas,
-        '$v%',
+        formatTrendScore(v),
         Offset(TrendChartGeometry.left - 6, y),
         alignRight: true,
       );
@@ -475,7 +479,7 @@ class _TrendChartPainter extends CustomPainter {
       if (isActive || g.slot >= 36) {
         _text(
           canvas,
-          '${p.result.score.toStringAsFixed(0)}%',
+          formatTrendScore(p.result.score),
           Offset(pt.dx, pt.dy - 19),
           center: true,
           style: label.copyWith(
@@ -554,7 +558,7 @@ class _TrendChartPainter extends CustomPainter {
                 button: true,
                 textDirection: TextDirection.ltr,
                 label:
-                    '${p.result.exam}, ${d.month}월 ${d.day}일, ${p.attempt}회차, ${p.result.score.toStringAsFixed(0)}%, 결과 보기',
+                    '${p.result.exam}, ${d.month}월 ${d.day}일, ${p.attempt}회차, ${formatTrendScore(p.result.score)}, 결과 보기',
                 onTap: () => onSelect(p.result),
               ),
             );

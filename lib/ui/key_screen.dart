@@ -253,11 +253,6 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                   editing == null ? '새 답안지' : '사진 편집 · ${name.text}',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                if (editing?.keyName != null)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text('등록된 답안지는 그대로 두고, 편집한 사진을 새로 저장합니다.'),
-                  ),
                 const SizedBox(height: 16),
                 ExamNameField(
                   controller: name,
@@ -317,19 +312,24 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         ),
     ],
   );
-  Widget _editActions() => Row(
-    children: [
-      Expanded(
-        child: FilledButton.icon(
-          onPressed: pages.isNotEmpty ? saveEdit : null,
-          icon: const Icon(Icons.save_outlined),
-          label: const Text('변경 저장'),
+  Widget _editActions() {
+    final savesAsNew = editing?.keyName != null;
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: pages.isNotEmpty ? saveEdit : null,
+            icon: Icon(
+              savesAsNew ? Icons.save_as_outlined : Icons.save_outlined,
+            ),
+            label: Text(savesAsNew ? '새 사진으로 저장' : '변경 저장'),
+          ),
         ),
-      ),
-      const SizedBox(width: 12),
-      OutlinedButton(onPressed: cancelEdit, child: const Text('취소')),
-    ],
-  );
+        const SizedBox(width: 12),
+        OutlinedButton(onPressed: cancelEdit, child: const Text('취소')),
+      ],
+    );
+  }
 
   Widget _registeredKeys(AppController c, BuildContext context) => Column(
     children: [

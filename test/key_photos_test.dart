@@ -865,6 +865,11 @@ Here is the reference:
         () => find.text('사진 편집 · Day 11').evaluate().isNotEmpty,
       );
       expect(find.text('사진 2장'), findsOneWidget);
+      expect(find.text('등록된 답안지는 그대로 두고, 편집한 사진을 새로 저장합니다.'), findsNothing);
+      expect(find.text('변경 저장'), findsOneWidget);
+      expect(find.text('새 사진으로 저장'), findsNothing);
+      expect(find.byIcon(Icons.save_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.save_as_outlined), findsNothing);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).enabled,
         isFalse,
@@ -933,7 +938,12 @@ Here is the reference:
       () => find.text('사진 편집 · Day 12').evaluate().isNotEmpty,
     );
     expect(find.text('사진 1장'), findsOneWidget);
-    await tester.tap(find.text('변경 저장'));
+    expect(find.text('등록된 답안지는 그대로 두고, 편집한 사진을 새로 저장합니다.'), findsNothing);
+    expect(find.text('변경 저장'), findsNothing);
+    expect(find.text('새 사진으로 저장'), findsOneWidget);
+    expect(find.byIcon(Icons.save_as_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.save_outlined), findsNothing);
+    await tester.tap(find.text('새 사진으로 저장'));
     await settle(tester, () => c.keySheets.isNotEmpty);
     expect(c.keys.single.imagePaths, keyPhotos);
     expect(File(keyPhotos.single).existsSync(), isTrue);

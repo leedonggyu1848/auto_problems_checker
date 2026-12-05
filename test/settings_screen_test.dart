@@ -151,8 +151,8 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'API 설정'));
     await tester.pumpAndSettle();
     expect(find.text('vision-a'), findsOneWidget);
-    expect(find.text('설정으로 돌아가기'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('설정으로 돌아가기'));
+    expect(find.text('뒤로'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('뒤로'));
     await tester.pumpAndSettle();
     expect(find.text('9.8.7'), findsOneWidget);
   });
@@ -195,18 +195,18 @@ void main() {
         final backTooltip = find.descendant(
           of: heading,
           matching: find.byWidgetPredicate(
-            (w) => w is Tooltip && w.message == '설정으로 돌아가기',
+            (w) => w is Tooltip && w.message == '뒤로',
           ),
         );
 
-        expect(find.text('설정으로 돌아가기'), findsNothing);
+        expect(find.text('뒤로'), findsNothing);
         expect(
           find.descendant(of: heading, matching: find.byType(TextButton)),
           findsNothing,
         );
         expect(backButton, findsOneWidget);
         expect(backTooltip, findsOneWidget);
-        expect(find.bySemanticsLabel('설정으로 돌아가기'), findsOneWidget);
+        expect(find.bySemanticsLabel('뒤로'), findsOneWidget);
         expect(
           find.descendant(
             of: backButton,
@@ -228,10 +228,10 @@ void main() {
                 ),
               )
               .semanticLabel,
-          '설정으로 돌아가기',
+          '뒤로',
         );
         final semantics = tester.getSemantics(backButton);
-        expect(semantics.label, '설정으로 돌아가기');
+        expect(semantics.label, '뒤로');
         expect(semantics.tooltip, isEmpty);
         expect(
           tester.getTopRight(backButton).dx,
@@ -256,7 +256,7 @@ void main() {
         expect(tester.widget<IconButton>(backButton).onPressed, isNotNull);
         await tester.longPress(backButton);
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('설정으로 돌아가기'), findsOneWidget);
+        expect(find.text('뒤로'), findsOneWidget);
         await tester.tap(backButton);
         await tester.pump();
         expect(backed, 1);
@@ -525,7 +525,7 @@ void main() {
             .selectedIndex,
         4,
       );
-      await tester.tap(find.text('설정으로 돌아가기'));
+      await tester.tap(find.bySemanticsLabel('뒤로'));
       await tester.pumpAndSettle();
       expect(find.text('API 미연결'), findsOneWidget, reason: 'back to keys');
     },

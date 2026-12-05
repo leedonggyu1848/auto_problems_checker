@@ -256,6 +256,35 @@ Here is the reference:
   }
 
   testWidgets(
+    'a registered key card uses a card title, labeled actions, and a menu',
+    (tester) async {
+      final c = await openKeys(tester, PhotoProvider(), []);
+      await c.addKey('Card', [const KeyItem(index: 1, context: 'Before')]);
+      await tester.pumpAndSettle();
+      final theme = Theme.of(tester.element(find.text('Card')));
+      expect(
+        tester.widget<Text>(find.text('Card')).style?.fontSize,
+        theme.textTheme.titleMedium!.fontSize,
+      );
+      expect(find.widgetWithText(FilledButton, '답안 저장'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'JSON 수정'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, '채점'), findsNothing);
+      expect(find.byTooltip('답안지 삭제'), findsNothing);
+
+      await tester.tap(find.byTooltip('더 보기'));
+      await tester.pumpAndSettle();
+      expect(find.text('사진 편집'), findsNothing);
+      await tester.tap(find.text('답안지 삭제'));
+      await tester.pumpAndSettle();
+      expect(find.text('Card 삭제'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await settle(tester, () => c.keys.isEmpty);
+      expect(c.keys, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'registered JSON can be edited repeatedly without replacing the key',
     (tester) async {
       final c = await openKeys(tester, PhotoProvider(), []);
@@ -263,7 +292,7 @@ Here is the reference:
       await tester.pumpAndSettle();
       final id = c.keys.single.id;
       for (final context in ['After', 'Edited again']) {
-        await tester.tap(find.byTooltip('JSON 수정'));
+        await tester.tap(find.widgetWithText(OutlinedButton, 'JSON 수정'));
         await tester.pumpAndSettle();
         final editor = find.descendant(
           of: find.byType(KeyReviewDialog),
@@ -293,7 +322,7 @@ Here is the reference:
         expect(c.keys.single.contexts, {1: context});
         expect(c.examKeys['Editable'], id);
       }
-      await tester.tap(find.byTooltip('JSON 수정'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'JSON 수정'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
@@ -318,14 +347,14 @@ Here is the reference:
     final dialog = find.byType(KeyReviewDialog);
 
     // Unchanged: X closes at once.
-    await tester.tap(find.byTooltip('JSON 수정'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'JSON 수정'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
     expect(dialog, findsNothing);
 
     // Changed: X and back ask; keep editing leaves the text, discard drops it.
-    await tester.tap(find.byTooltip('JSON 수정'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'JSON 수정'));
     await tester.pumpAndSettle();
     final editor = find.descendant(
       of: dialog,
@@ -430,7 +459,7 @@ Here is the reference:
     // A registered key's JSON can be saved from the close confirmation.
     await c.addKey('Saved', [const KeyItem(index: 1, context: 'Before')]);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('JSON 수정'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'JSON 수정'));
     await tester.pumpAndSettle();
     await tester.enterText(editor, '{bad');
     await tester.pump();
@@ -618,7 +647,11 @@ Here is the reference:
       expect(c.keys.single.imagePaths, paths);
       expect(c.keySheets, isEmpty);
       expect(find.text('저장된 사진 1'), findsNothing);
-      expect(find.byTooltip('사진 2장 보기'), findsOneWidget);
+      await tester.tap(find.byTooltip('더 보기'));
+      await tester.pumpAndSettle();
+      expect(find.text('사진 2장 보기'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );
@@ -892,7 +925,9 @@ Here is the reference:
       keyPhotos = c.keys.single.imagePaths;
     });
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('사진 편집'));
+    await tester.tap(find.byTooltip('더 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사진 편집'));
     await settle(
       tester,
       () => find.text('사진 편집 · Day 12').evaluate().isNotEmpty,

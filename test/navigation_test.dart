@@ -23,7 +23,7 @@ void main() {
       ]),
     ];
     await tester.pumpWidget(WordmarkApp(controller: c));
-    await tester.tap(find.text('채점').last);
+    await tester.tap(find.widgetWithText(FilledButton, '답안 저장'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, 'Selected exam'), findsOneWidget);
   });

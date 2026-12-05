@@ -217,9 +217,11 @@ void main() {
     expect(find.text('다음 확인 전 답안 1'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Lee'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Park'), findsNothing);
+    expect(find.text('다음 학생: Lee'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '확인 완료'), findsNothing);
 
     await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+      await tester.tap(find.widgetWithText(FilledButton, '확인 후 다음 학생'));
       for (var i = 0; i < 100 && (c.current?.id != 'b' || c.busy); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -230,6 +232,9 @@ void main() {
     expect(find.text('Exam · Lee · 1회차'), findsOneWidget);
     expect(find.text('다음 확인 전 답안 0'), findsOneWidget);
     expect(find.text('확인 전 답안이 없습니다.'), findsOneWidget);
+    expect(find.textContaining('다음 학생:'), findsNothing);
+    expect(find.widgetWithText(FilledButton, '확인 후 다음 학생'), findsNothing);
+    expect(find.widgetWithText(FilledButton, '확인 완료'), findsOneWidget);
 
     // With nothing left to check, the result stays open and can be unchecked.
     await tester.runAsync(() async {
@@ -258,6 +263,7 @@ void main() {
     await tester.pump();
     expect(c.current!.id, 'a');
     expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
+    expect(find.text('다음 학생: Lee'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

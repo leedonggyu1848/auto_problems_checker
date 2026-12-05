@@ -111,9 +111,8 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 
   /// Marks [r] checked and moves on to the next unchecked result, if any.
-  Future<void> markChecked(GradeResult r) async {
+  Future<void> markChecked(GradeResult r, GradeResult? next) async {
     final c = widget.controller;
-    final next = nextUnchecked(r).firstOrNull;
     final ok = await c.run('확인 저장 중', () async {
       await c.setChecked(r.id, true);
       return true;
@@ -141,8 +140,8 @@ class _ResultScreenState extends State<ResultScreen> {
   );
 
   /// The unchecked results after this one, to open the next straight away.
-  Widget nextList(BuildContext context, GradeResult r) {
-    final c = widget.controller, next = nextUnchecked(r);
+  Widget nextList(BuildContext context, List<GradeResult> next) {
+    final c = widget.controller;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,10 +358,11 @@ class _ResultScreenState extends State<ResultScreen> {
       uncertain: uncertain.length,
     );
     final saved = c.results.any((x) => x.id == r.id);
+    final next = nextUnchecked(r);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _resultHeading(r, c, saved),
+        _resultHeading(r, c, saved, next.firstOrNull),
         _scoreSummary(r, counts),
         _questionGroups(wrong, incorrect, context, uncertain, right, r),
         Wrap(
@@ -385,7 +385,7 @@ class _ResultScreenState extends State<ResultScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        nextList(context, r),
+        nextList(context, next),
       ],
     );
   }
@@ -493,6 +493,7 @@ class _ResultScreenState extends State<ResultScreen> {
     GradeResult r,
     AppController c,
     bool saved,
+    GradeResult? next,
   ) => PageHeading(
     [r.exam, r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
     action: Wrap(
@@ -509,12 +510,14 @@ class _ResultScreenState extends State<ResultScreen> {
             onPressed: () => unmarkChecked(r),
             child: const Text('확인 취소'),
           ),
-        ] else if (saved)
+        ] else if (saved) ...[
           FilledButton.icon(
-            onPressed: () => markChecked(r),
+            onPressed: () => markChecked(r, next),
             icon: const Icon(Icons.done),
-            label: const Text('확인 완료'),
+            label: Text(next == null ? '확인 완료' : '확인 후 다음 학생'),
           ),
+          if (next != null) Text('다음 학생: ${next.student}'),
+        ],
         OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
       ],
     ),

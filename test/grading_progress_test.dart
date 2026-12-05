@@ -75,9 +75,6 @@ Future<(AppController, Directory)> setUpController(VlmProvider provider) async {
 Future<Submission> save(AppController c, String student, int width) =>
     c.saveSubmission('Exam', student, [photoOf(width)]);
 
-/// Lets pending microtasks and file work settle.
-Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
-
 void main() {
   test('gradingConcurrency is two', () {
     expect(AppController.gradingConcurrency, 2);
@@ -100,7 +97,6 @@ void main() {
     }
     expect(c.gradingSummary, '채점 진행 0/3 · 전송 대기 3 · 전송 중 0 · 완료 0 · 실패 0');
     await provider.started(2);
-    await settle();
     expect(provider.sent, {11, 12}, reason: 'the first two in request order');
     expect(c.gradingStatus(a.id), GradingStatus.sending);
     expect(c.gradingStatus(b.id), GradingStatus.sending);
@@ -143,9 +139,9 @@ void main() {
         for (var i = 0; i < 6; i++) (await save(c, 'S$i', 20 + i)).id,
       ];
       final grading = c.gradeSubmissions(ids, selectResult: false);
+      await provider.started(2);
       for (var n = 1; n <= 6; n++) {
         await provider.started(n);
-        await settle();
         expect(provider.inFlight, lessThanOrEqualTo(2));
         expect(c.gradingCount(GradingStatus.sending), lessThanOrEqualTo(2));
         // Answer the oldest open request; the next one takes its slot.
@@ -171,12 +167,22 @@ void main() {
     final d = await save(c, 'D', 13);
     final grading = c.gradeSubmissions([stuck.id, b.id, d.id]);
     await provider.started(2);
-    await settle();
     provider.call(12).complete(okJson);
     await provider.started(3);
     provider.call(13).complete(okJson);
-    for (var i = 0; i < 40 && c.gradingFinished < 2; i++) {
-      await settle();
+    final completed = Completer<void>();
+    void checkFinished() {
+      if (c.gradingFinished >= 2 && !completed.isCompleted) {
+        completed.complete();
+      }
+    }
+
+    c.addListener(checkFinished);
+    try {
+      checkFinished();
+      await completed.future.timeout(const Duration(seconds: 5));
+    } finally {
+      c.removeListener(checkFinished);
     }
     expect(c.gradingStatus(stuck.id), GradingStatus.sending);
     expect(c.gradingStatus(b.id), GradingStatus.completed);
@@ -195,14 +201,12 @@ void main() {
     await provider.started(2);
     expect(() => c.gradeSubmissions([s[1].id, s[2].id]), throwsFormatException);
     final second = c.gradeSubmissions([s[2].id, s[3].id]);
-    await settle();
     expect(provider.calls, hasLength(2), reason: 'both slots are taken');
     expect(c.gradingStatus(s[2].id), GradingStatus.waiting);
     expect(c.gradingStatus(s[3].id), GradingStatus.waiting);
     expect(c.gradingTotal, 4);
     provider.call(30).complete(okJson);
     await provider.started(3);
-    await settle();
     expect(provider.calls, hasLength(3));
     expect(c.gradingStatus(s[2].id), GradingStatus.sending);
     expect(c.gradingStatus(s[3].id), GradingStatus.waiting);
@@ -228,7 +232,6 @@ void main() {
     final grading = c.gradeSubmissions([a.id, b.id, d.id]);
     expect(c.sendingElapsed(a.id), isNull, reason: 'still queued');
     await provider.started(2);
-    await settle();
     now = now.add(const Duration(minutes: 1, seconds: 20));
     expect(c.sendingElapsed(a.id), const Duration(minutes: 1, seconds: 20));
     expect(c.sendingElapsed(d.id), isNull);

@@ -14,6 +14,7 @@ import 'package:wordmark/ui/grading_list.dart';
 import 'package:wordmark/ui/capture_screen.dart';
 
 import 'memory_draft_store.dart';
+import 'widget_wait.dart';
 
 void main() {
   late AppController c;
@@ -318,10 +319,12 @@ void main() {
     await t.enterText(field, '새 학생');
     await t.pump();
     expect(c.drafts[DraftKind.submission]!.student, '새 학생');
-    await t.runAsync(() async {
-      await t.tap(find.text('저장'));
-      await Future<void>.delayed(const Duration(seconds: 1));
-    });
+    await t.tap(find.text('저장'));
+    await waitForState(
+      t,
+      () => (c.drafts[DraftKind.submission]?.student ?? '').isEmpty,
+      'saved submission draft to clear',
+    );
     await t.pumpAndSettle();
     expect(c.submissions.any((s) => s.student == '새 학생'), isTrue);
     expect(c.drafts[DraftKind.submission]?.student ?? '', isEmpty);

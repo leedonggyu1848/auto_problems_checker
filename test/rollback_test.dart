@@ -91,7 +91,12 @@ GradeResult result(String id) => GradeResult(
 // The held write blocks persistence and listener notifications. Wait for the
 // concurrent submission to appear in memory before triggering the rollback.
 Future<void> waitForSubmission(AppController controller, String student) async {
+  const timeout = Duration(seconds: 5);
+  final elapsed = Stopwatch()..start();
   while (!controller.submissions.any((s) => s.student == student)) {
+    if (elapsed.elapsed >= timeout) {
+      fail('Submission "$student" did not appear within $timeout.');
+    }
     await Future<void>.delayed(Duration.zero);
   }
 }
@@ -110,8 +115,16 @@ void main() {
     await store.held;
     expect(c.results.map((r) => r.id), [graded.id]);
     final added = c.saveSubmission('Exam', 'Added', [photo]);
-    await waitForSubmission(c, 'Added');
-    provider.gate!.completeError(failure);
+    try {
+      await waitForSubmission(c, 'Added');
+    } catch (_) {
+      addTearDown(() async {
+        await (added, grading).wait;
+      });
+      rethrow;
+    } finally {
+      provider.gate!.completeError(failure);
+    }
     final saved = await added;
     await grading;
     expect(c.results, isEmpty, reason: 'only the failed result is undone');
@@ -138,8 +151,16 @@ void main() {
     // Meanwhile another answer is saved and b gets a result.
     final adding = c.saveSubmission('Exam', 'C', [photo]);
     final grading = c.saveResult(result(b.id), select: false);
-    await waitForSubmission(c, 'C');
-    gate.completeError(failure);
+    try {
+      await waitForSubmission(c, 'C');
+    } catch (_) {
+      addTearDown(() async {
+        await (deleting, adding, grading).wait;
+      });
+      rethrow;
+    } finally {
+      gate.completeError(failure);
+    }
     await deleting;
     final added = await adding;
     await grading;

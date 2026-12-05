@@ -567,17 +567,15 @@ class _ResultScreenState extends State<ResultScreen> {
     ({int correct, int incorrect, int uncertain}) counts,
   ) => SummaryCards(
     [
-      (
-        label: '점수',
-        value: '${r.score.toStringAsFixed(0)}점',
-        note: counts.uncertain > 0 ? '확인 필요 ${counts.uncertain}개 0점 처리' : null,
-      ),
+      (label: '점수', value: '${r.score.toStringAsFixed(0)}점', note: null),
       (label: 'O 정답', value: '${counts.correct}', note: null),
       (label: 'X 오답', value: '${counts.incorrect}', note: null),
       (label: '확인 필요', value: '${counts.uncertain}', note: null),
     ],
     valueSize: 32,
-    wrapNotes: true,
+    labelTips: {
+      if (counts.uncertain > 0) '점수': '확인 필요 ${counts.uncertain}개는 0점으로 계산됩니다',
+    },
   );
 
   /// The title with the way back and, for a saved result, a menu holding

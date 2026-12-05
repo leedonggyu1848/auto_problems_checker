@@ -373,14 +373,14 @@ class SummaryCards extends StatelessWidget {
   final List<SummaryStat> stats;
   final double valueSize;
 
-  /// Whether notes may wrap onto several lines. Off by default, so a long
-  /// note (such as an exam name) is cut to one line instead of making every
-  /// card in its row taller; turn it on for notes that must be read whole.
-  final bool wrapNotes;
+  /// Extra explanations by card label, shown as a small info icon beside
+  /// the label whose tooltip (and screen reader label) is the explanation.
+  /// Unlike a note, the icon never makes the card taller.
+  final Map<String, String> labelTips;
   const SummaryCards(
     this.stats, {
     this.valueSize = 26,
-    this.wrapNotes = false,
+    this.labelTips = const {},
     super.key,
   });
 
@@ -419,14 +419,33 @@ class SummaryCards extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(s.label, style: const TextStyle(fontSize: 12)),
+        Row(
+          children: [
+            Flexible(
+              child: Text(s.label, style: const TextStyle(fontSize: 12)),
+            ),
+            if (labelTips[s.label] case final tip?) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: tip,
+                excludeFromSemantics: true,
+                child: Icon(
+                  Icons.info_outline,
+                  size: 14,
+                  color: _muted,
+                  semanticLabel: tip,
+                ),
+              ),
+            ],
+          ],
+        ),
         const SizedBox(height: 10),
         Text(s.value, style: TextStyle(fontSize: valueSize)),
         if (s.note case final note?)
           Text(
             note,
-            maxLines: wrapNotes ? null : 1,
-            overflow: wrapNotes ? null : TextOverflow.ellipsis,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: _muted),
           ),
       ],

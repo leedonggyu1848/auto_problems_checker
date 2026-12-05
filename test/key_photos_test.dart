@@ -544,7 +544,7 @@ Here is the reference:
       await tester.tap(find.text('사진 추가'));
       await tester.pumpAndSettle();
       expect(find.text('사진 2장'), findsOneWidget);
-      await tester.tap(find.byTooltip('다음 순서로 이동'));
+      await tester.tap(find.text('뒤로 옮기기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('사진 2장 저장'));
       await settle(tester, () => c.keySheets.isNotEmpty);

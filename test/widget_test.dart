@@ -765,15 +765,29 @@ void main() {
       await tester.pump();
     }
     expect(find.text('사진 편집 · 민수 · 1회차'), findsOneWidget);
-    expect(find.text('1 / 2페이지'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '1페이지'))
+          .selected,
+      isTrue,
+    );
     expect(find.text('전체 자동 자르기'), findsOneWidget);
     expect(find.text('자동 자르기'), findsNothing);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).enabled,
       isFalse,
     );
-    await tester.tap(find.byTooltip('이 페이지 삭제'));
+    await tester.tap(find.text('1페이지 삭제'));
     await tester.pump();
+    expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip)).selected, isTrue);
+    for (final label in ['앞으로 옮기기', '뒤로 옮기기']) {
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, label))
+            .onPressed,
+        isNull,
+      );
+    }
     expect(find.text('전체 자동 자르기'), findsOneWidget);
     await tester.tap(find.text('변경 저장'));
     for (

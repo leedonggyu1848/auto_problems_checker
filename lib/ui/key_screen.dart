@@ -129,8 +129,6 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     }
   }
 
-  void removePhoto(int index) => removePage(index);
-  void movePhoto(int index, int direction) => movePage(index, direction);
   String? keyNameHelper() {
     final exam = name.text.trim();
     if (exam.isEmpty) return null;
@@ -272,20 +270,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 12),
-                  _pageSelector(),
-                  if (pages.any((p) => cropFailed[p.original] == true))
-                    _cropFailureNotice(),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 240,
-                    child: InteractiveViewer(
-                      key: ValueKey(pages[shown]),
-                      maxScale: 5,
-                      child: Image.memory(pages[shown].prepared),
-                    ),
-                  ),
-                  _pageActions(),
-                  cropActions(),
+                  pageEditor(),
                 ],
                 const SizedBox(height: 16),
                 if (editing != null)
@@ -311,27 +296,6 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     );
   }
 
-  Widget _pageActions() => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      IconButton(
-        onPressed: shown > 0 ? () => movePhoto(shown, -1) : null,
-        icon: const Icon(Icons.arrow_back),
-        tooltip: '이전 순서로 이동',
-      ),
-      IconButton(
-        onPressed: shown < pages.length - 1 ? () => movePhoto(shown, 1) : null,
-        icon: const Icon(Icons.arrow_forward),
-        tooltip: '다음 순서로 이동',
-      ),
-      TextButton.icon(
-        onPressed: () => removePhoto(shown),
-        icon: const Icon(Icons.delete_outline),
-        label: Text('${shown + 1}페이지 삭제'),
-      ),
-    ],
-  );
   Widget _photoSources() => Wrap(
     spacing: 12,
     runSpacing: 12,
@@ -346,21 +310,6 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
           onPressed: pages.length < maxKeyPhotos ? () => pick(true) : null,
           icon: const Icon(Icons.camera_alt_outlined),
           label: Text(pages.isEmpty ? '촬영' : '한 장 더 촬영'),
-        ),
-    ],
-  );
-  Widget _pageSelector() => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (var i = 0; i < pages.length; i++)
-        ChoiceChip(
-          avatar: cropFailed[pages[i].original] == true
-              ? const Icon(Icons.warning_amber_rounded, color: _amber, size: 18)
-              : null,
-          label: Text('${i + 1}페이지'),
-          selected: shown == i,
-          onSelected: (_) => change(() => shown = i),
         ),
     ],
   );
@@ -455,43 +404,4 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         ),
     ],
   );
-  Widget _cropFailureNotice() => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(top: 12),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: const Color(0xfffdf6ea),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '자동 자르기 실패',
-          style: TextStyle(color: _amber, fontWeight: FontWeight.bold),
-        ),
-        const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var i = 0; i < pages.length; i++)
-              if (cropFailed[pages[i].original] == true)
-                ActionChip(
-                  avatar: const Icon(
-                    Icons.warning_amber_rounded,
-                    size: 18,
-                    color: _amber,
-                  ),
-                  label: Text('${i + 1}페이지 확인'),
-                  onPressed: () => change(() => shown = i),
-                ),
-          ],
-        ),
-      ],
-    ),
-  );
 }
-
-const _amber = Color(0xff976422);

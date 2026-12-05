@@ -77,11 +77,16 @@ void main() {
         tester.widget<TextField>(input('학생 이름')).controller!.text,
         'Student',
       );
-      expect(find.text('2 / 2페이지'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '2페이지'))
+            .selected,
+        isTrue,
+      );
       await tester.enterText(input('학생 이름'), 'Edited student');
       await tester.tap(find.text('2페이지 확인'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('앞 페이지로 이동'));
+      await tester.tap(find.text('앞으로 옮기기'));
       await tester.pumpAndSettle();
       expect(find.text('1페이지 확인'), findsOneWidget);
       await tester.tap(find.text('답안지').last);
@@ -98,7 +103,12 @@ void main() {
         tester.widget<TextField>(input('학생 이름')).controller!.text,
         'Edited student',
       );
-      expect(find.text('1 / 2페이지'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '1페이지'))
+            .selected,
+        isTrue,
+      );
       expect(find.text('1페이지 확인'), findsOneWidget);
       await tester.tap(find.text('채점 목록 1'));
       await tester.pumpAndSettle();

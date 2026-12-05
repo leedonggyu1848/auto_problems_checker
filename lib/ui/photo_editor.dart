@@ -274,7 +274,103 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     });
   }
 
+  Widget pageEditor() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _pageSelector(),
+      if (pages.any((p) => cropFailed[p.original] == true))
+        _cropFailureNotice(),
+      const SizedBox(height: 12),
+      SizedBox(
+        height: 240,
+        child: InteractiveViewer(
+          key: ValueKey(pages[shown]),
+          maxScale: 5,
+          child: Image.memory(pages[shown].prepared),
+        ),
+      ),
+      _pageActions(),
+      cropActions(),
+    ],
+  );
+  Widget _pageActions() => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      TextButton.icon(
+        onPressed: shown > 0 ? () => movePage(shown, -1) : null,
+        icon: const Icon(Icons.move_up),
+        label: const Text('앞으로 옮기기'),
+      ),
+      TextButton.icon(
+        onPressed: shown < pages.length - 1 ? () => movePage(shown, 1) : null,
+        icon: const Icon(Icons.move_down),
+        label: const Text('뒤로 옮기기'),
+      ),
+      TextButton.icon(
+        onPressed: () => removePage(shown),
+        icon: const Icon(Icons.delete_outline),
+        label: Text('${shown + 1}페이지 삭제'),
+      ),
+    ],
+  );
+
+  Widget _pageSelector() => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (var i = 0; i < pages.length; i++)
+        ChoiceChip(
+          avatar: cropFailed[pages[i].original] == true
+              ? const Icon(Icons.warning_amber_rounded, color: _amber, size: 18)
+              : null,
+          label: Text('${i + 1}페이지'),
+          selected: shown == i,
+          onSelected: (_) => change(() => shown = i),
+        ),
+    ],
+  );
+
+  Widget _cropFailureNotice() => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xfffdf6ea),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '자동 자르기 실패',
+          style: TextStyle(color: _amber, fontWeight: FontWeight.bold),
+        ),
+        const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < pages.length; i++)
+              if (cropFailed[pages[i].original] == true)
+                ActionChip(
+                  avatar: const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: _amber,
+                  ),
+                  label: Text('${i + 1}페이지 확인'),
+                  onPressed: () => change(() => shown = i),
+                ),
+          ],
+        ),
+      ],
+    ),
+  );
   void removePage(int index) => change(() => photoEditor.remove(index));
   void movePage(int index, int offset) =>
       change(() => photoEditor.move(index, offset));
 }
+
+const _amber = Color(0xff976422);

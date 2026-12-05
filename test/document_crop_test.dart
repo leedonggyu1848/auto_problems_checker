@@ -403,10 +403,10 @@ void main() {
       final preview =
           tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
       expect(identical(preview.bytes, blank), isTrue);
-      await tester.tap(find.byTooltip('앞 페이지로 이동'));
+      await tester.tap(find.text('앞으로 옮기기'));
       await tester.pumpAndSettle();
       expect(find.text('1페이지 확인'), findsOneWidget);
-      await tester.tap(find.byTooltip('이 페이지 삭제'));
+      await tester.tap(find.text('1페이지 삭제'));
       await tester.pumpAndSettle();
       expect(find.text('자동 자르기 실패'), findsNothing);
       expect(find.text('전체 자동 자르기'), findsNothing);
@@ -507,7 +507,7 @@ void main() {
       );
       await tester.tap(find.text('3페이지 확인'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('이전 순서로 이동'));
+      await tester.tap(find.text('앞으로 옮기기'));
       await tester.pumpAndSettle();
       expect(find.text('2페이지 확인'), findsOneWidget);
       expect(find.text('3페이지 확인'), findsNothing);

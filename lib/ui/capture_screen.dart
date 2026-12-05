@@ -54,6 +54,17 @@ class _CaptureScreenState extends State<CaptureScreen>
   final exam = TextEditingController();
   final student = TextEditingController();
 
+  /// Exam name filled in automatically; on its own it is not user input.
+  String defaultExam = '';
+
+  /// Whether the draft holds anything the user entered, beyond the
+  /// automatically filled exam name.
+  bool get hasInput =>
+      student.text.isNotEmpty ||
+      pages.isNotEmpty ||
+      editing != null ||
+      (exam.text.trim().isNotEmpty && exam.text != defaultExam);
+
   /// The saved submission whose photos are open for editing, if any.
   Submission? editing;
 
@@ -63,6 +74,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     final c = widget.controller;
     exam.text = c.examNames.firstOrNull ?? '';
     if (widget.initialExamName != null) exam.text = widget.initialExamName!;
+    defaultExam = exam.text;
     final draft = c.drafts[DraftKind.submission];
     if (draft != null && !draft.isEmpty) {
       exam.text = draft.name;
@@ -162,6 +174,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     pages.clear();
     shown = 0;
     student.clear();
+    defaultExam = exam.text;
     widget.controller.gradingView = true;
   });
 
@@ -202,6 +215,8 @@ class _CaptureScreenState extends State<CaptureScreen>
       pages.clear();
       shown = 0;
       student.clear();
+      // The exam name stays for the next student, so it is the new default.
+      defaultExam = exam.text;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -252,9 +267,8 @@ class _CaptureScreenState extends State<CaptureScreen>
             onEdit: edit,
           )
         else ...[
-          if ((student.text.isNotEmpty || pages.isNotEmpty) &&
-              c.draftError == null)
-            const DraftSavedIndicator(),
+          if (hasInput && c.draftError == null)
+            DraftSavedIndicator(saved: c.draftSaved(DraftKind.submission)),
           saveForm(c),
         ],
       ],

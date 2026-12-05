@@ -16,6 +16,7 @@ void main() {
     queue.update(DraftKind.submission, const EditorDraft(name: 'student'));
     await queue.flush();
     expect(queue.failed, {DraftKind.key, DraftKind.submission});
+    expect(queue.isSaved(DraftKind.key), isFalse);
     expect(notifications, 2);
     store.fail = false;
     queue.update(DraftKind.key, const EditorDraft(name: 'retry'));
@@ -24,7 +25,14 @@ void main() {
     queue.update(DraftKind.submission, const EditorDraft(name: 'retry'));
     await queue.flush();
     expect(queue.error, isNull);
-    expect(notifications, 3);
+    // Every finished write notifies so the saved status can refresh.
+    expect(notifications, 4);
+    expect(queue.isSaved(DraftKind.key), isTrue);
+    expect(queue.isSaved(DraftKind.submission), isTrue);
+    queue.update(DraftKind.key, const EditorDraft(name: 'pending'));
+    expect(queue.isSaved(DraftKind.key), isFalse);
+    await queue.flush();
+    expect(queue.isSaved(DraftKind.key), isTrue);
   });
   test(
     'legacy pending uses supplied time and replaces the interrupted job',

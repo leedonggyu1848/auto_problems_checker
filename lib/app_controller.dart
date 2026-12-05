@@ -29,6 +29,7 @@ class AppController extends ChangeNotifier {
   late final _draftQueue = DraftQueue(draftStore, notifyListeners);
   Map<DraftKind, EditorDraft> get drafts => _draftQueue.drafts;
   String? get draftError => _draftQueue.error;
+  bool draftSaved(DraftKind kind) => _draftQueue.isSaved(kind);
   set draftError(String? value) => _draftQueue.error = value;
   void updateDraft(DraftKind kind, EditorDraft draft) =>
       _draftQueue.update(kind, draft);

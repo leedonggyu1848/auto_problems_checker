@@ -239,7 +239,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       children: [
         const PageHeading('답안지'),
         if ((name.text.isNotEmpty || pages.isNotEmpty) && c.draftError == null)
-          const DraftSavedIndicator(),
+          DraftSavedIndicator(saved: c.draftSaved(DraftKind.key)),
         TwoColumns(
           Panel(
             key: editorKey,

@@ -10,6 +10,11 @@ class DraftQueue {
   Future<void>? _saving;
   String? error;
   final failed = <DraftKind>{};
+  DraftKind? _writing;
+
+  /// Whether the latest [update] for [kind] has been written to the store.
+  bool isSaved(DraftKind kind) =>
+      !_pending.containsKey(kind) && _writing != kind && !failed.contains(kind);
 
   void update(DraftKind kind, EditorDraft draft) {
     drafts[kind] = draft;
@@ -24,18 +29,18 @@ class DraftQueue {
       while (_pending.isNotEmpty) {
         final kind = _pending.keys.first;
         final draft = _pending.remove(kind)!;
+        _writing = kind;
         try {
           await draftStore.save(kind, draft);
           failed.remove(kind);
-          if (failed.isEmpty && error != null) {
-            error = null;
-            onChanged();
-          }
+          if (failed.isEmpty) error = null;
         } catch (_) {
           failed.add(kind);
           error = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
-          onChanged();
+        } finally {
+          _writing = null;
         }
+        onChanged();
       }
     } finally {
       _saving = null;

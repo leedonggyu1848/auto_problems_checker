@@ -168,7 +168,7 @@ void main() {
           .selected,
       isTrue,
     );
-    expect(find.text('답안 없음'), findsOneWidget);
+    expect(find.text('확인 전 답안이 없습니다'), findsOneWidget);
     expect(find.text('가'), findsNothing);
     expect(find.text('나'), findsNothing);
 
@@ -188,6 +188,23 @@ void main() {
     );
     expect(find.text('가'), findsOneWidget);
     expect(find.text('나'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전체 답안 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사용량').last);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전체 2'))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('가'), findsOneWidget);
+    expect(find.text('나'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

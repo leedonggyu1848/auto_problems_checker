@@ -838,7 +838,7 @@ void main() {
       expect(c.submissions, isEmpty);
       expect(c.current, isNull);
       expect(c.gradingView, isTrue);
-      expect(find.text('답안 없음'), findsOneWidget);
+      expect(find.text('등록된 답안이 없습니다'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

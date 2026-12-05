@@ -130,7 +130,7 @@ void main() {
       expect(find.text('시험 B'), findsNothing);
       await t.tap(find.text('확인 전 0'));
       await t.pump();
-      expect(find.text('검색 결과 없음'), findsOneWidget);
+      expect(find.text('확인 전 · 학생 이름 “김민” 조건에 맞는 답안이 없습니다'), findsOneWidget);
       await t.tap(find.text('전체 2'));
       await t.pump();
       await t.tap(find.byTooltip('검색 지우기'));
@@ -140,7 +140,7 @@ void main() {
   );
 
   testWidgets(
-    'date picker filters saved day with search and status, and clears',
+    'empty results name the active date, student, and status and reset them',
     (t) async {
       await mount(t);
       await t.tap(find.text('날짜 선택'));
@@ -159,14 +159,37 @@ void main() {
       expect(find.text('시험 A'), findsOneWidget);
       await t.tap(find.text('확인 전 0'));
       await t.pump();
-      expect(find.text('검색 결과 없음'), findsOneWidget);
-      await t.tap(find.text('전체 2'));
-      await t.pump();
-      await t.tap(find.text('전체 날짜'));
-      await t.pump();
+      expect(
+        find.text('확인 전 · 학생 이름 “민 수” · 2026년 12월 4일 조건에 맞는 답안이 없습니다'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('전체 답안 보기'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(find.text('날짜 선택'), findsOneWidget);
+      expect(
+        t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전체 2')).selected,
+        isTrue,
+      );
+      expect(find.text('전체 답안 보기'), findsNothing);
+      expect(find.text('시험 A'), findsOneWidget);
       expect(find.text('시험 B'), findsOneWidget);
     },
   );
+
+  testWidgets('an empty grading list explains that no answers are registered', (
+    t,
+  ) async {
+    c.submissions = [];
+    await mount(t);
+    await t.tap(find.text('확인 전 0'));
+    await t.pumpAndSettle();
+    expect(find.text('등록된 답안이 없습니다'), findsOneWidget);
+    expect(find.text('전체 답안 보기'), findsNothing);
+  });
 
   testWidgets('capture suggestions select into draft and allow new names', (
     t,

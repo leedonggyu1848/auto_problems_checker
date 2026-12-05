@@ -247,13 +247,10 @@ class _GradingListState extends State<GradingList> {
       counts[statusOf(s)] = counts[statusOf(s)]! + 1;
     }
     counts[GradingListFilter.all] = c.submissions.length;
+    final query = normalizeStudentName(search.text);
     final shown = c.submissions
         .where((s) => filter == GradingListFilter.all || statusOf(s) == filter)
-        .where(
-          (s) =>
-              normalizeStudentName(s.student)
-                  .contains(normalizeStudentName(search.text)),
-        )
+        .where((s) => normalizeStudentName(s.student).contains(query))
         .where(
           (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
         )
@@ -304,16 +301,7 @@ class _GradingListState extends State<GradingList> {
           ),
         ),
         if (shown.isEmpty)
-          Panel(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  search.text.isNotEmpty || date != null ? '검색 결과 없음' : '답안 없음',
-                ),
-              ),
-            ),
-          )
+          _emptyResults(hasSearch: query.isNotEmpty)
         else
           for (final MapEntry(key: exam, value: items) in exams.entries)
             _ExamGroup(
@@ -330,6 +318,44 @@ class _GradingListState extends State<GradingList> {
               onToggle: () => setState(() {}),
             ),
       ],
+    );
+  }
+
+  Widget _emptyResults({required bool hasSearch}) {
+    final c = widget.controller;
+    final pickedDate = date;
+    final conditions = [
+      if (filter != GradingListFilter.all) filter.label,
+      if (hasSearch) '학생 이름 “${search.text.trim()}”',
+      if (pickedDate != null)
+        '${pickedDate.year}년 ${pickedDate.month}월 ${pickedDate.day}일',
+    ];
+    final registered = c.submissions.isNotEmpty;
+    final message = !registered
+        ? '등록된 답안이 없습니다'
+        : !hasSearch && pickedDate == null
+        ? '${filter.label} 답안이 없습니다'
+        : '${conditions.join(' · ')} 조건에 맞는 답안이 없습니다';
+    return Panel(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Column(
+            children: [
+              Text(message, textAlign: TextAlign.center),
+              if (registered)
+                TextButton(
+                  onPressed: () => setState(() {
+                    search.clear();
+                    date = null;
+                    c.gradingListFilter = GradingListFilter.all;
+                  }),
+                  child: const Text('전체 답안 보기'),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

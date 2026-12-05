@@ -299,6 +299,67 @@ void main() {
     expectListState();
   });
 
+  testWidgets('a trend result does not scroll the grading list', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('navigation-trend-result');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    final date = DateTime(2026);
+    c.gradingView = true;
+    c.trendStudent = '김민수';
+    c.results = [
+      GradeResult(
+        id: 'result',
+        exam: 'Day 1',
+        student: '김민수',
+        imagePaths: const [],
+        date: date,
+        items: const [
+          GradeItem(index: 1, expected: 'a', read: 'a', automaticCorrect: true),
+        ],
+      ),
+    ];
+    c.submissions = withOrphanResults([
+      for (var i = 1; i <= 12; i++)
+        Submission(
+          id: 's$i',
+          exam: 'Day 1',
+          student: '이나경',
+          attempt: i,
+          imagePaths: const [],
+          savedAt: date,
+        ),
+    ], c.results);
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('성적 추이'));
+    await tester.pumpAndSettle();
+    final trendResult = find.byKey(const ValueKey(('trend-item', 'result')));
+    await tester.ensureVisible(trendResult);
+    await tester.pumpAndSettle();
+    await tester.tap(trendResult);
+    await tester.pumpAndSettle();
+    expect(find.text('Day 1 · 김민수 · 1회차'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(trendResult, findsOneWidget);
+    await tester.tap(find.text('채점하기'));
+    await tester.pumpAndSettle();
+
+    final listResult = find.text('결과');
+    expect(listResult, findsOneWidget);
+    expect(listResult.hitTestable(), findsNothing);
+    expect(
+      find.widgetWithText(TextField, '학생 이름 검색').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   test('results without a submission get one with later attempts', () {
     final existing = Submission(
       id: 's',

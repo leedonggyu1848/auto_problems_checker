@@ -392,9 +392,17 @@ class _ResultScreenState extends State<ResultScreen> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _resultHeading(r, c, saved, next.firstOrNull),
+        _resultHeading(r, c),
         _scoreSummary(r, counts),
-        _questionGroups(wrong, incorrect, context, uncertain, right, r),
+        _questionGroups(
+          wrong,
+          incorrect,
+          context,
+          uncertain,
+          right,
+          r,
+          check: saved ? _checkActions(r, next.firstOrNull) : null,
+        ),
         Wrap(
           spacing: 18,
           runSpacing: 12,
@@ -440,8 +448,9 @@ class _ResultScreenState extends State<ResultScreen> {
     BuildContext context,
     List<GradeItem> uncertain,
     List<GradeItem> right,
-    GradeResult r,
-  ) => Panel(
+    GradeResult r, {
+    Widget? check,
+  }) => Panel(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -461,6 +470,9 @@ class _ResultScreenState extends State<ResultScreen> {
           if (incorrect.isNotEmpty)
             section(context, '오답 ${incorrect.length}', incorrect, r.imagePaths),
         ],
+        // Right under the items to review, so checking needs no scroll back.
+        if (check != null)
+          Padding(padding: const EdgeInsets.only(bottom: 20), child: check),
         if (right.isNotEmpty) correctSection(context, right, r.imagePaths),
       ],
     ),
@@ -568,38 +580,39 @@ class _ResultScreenState extends State<ResultScreen> {
       );
     },
   );
-  Widget _resultHeading(
-    GradeResult r,
-    AppController c,
-    bool saved,
-    GradeResult? next,
-  ) => PageHeading(
+  Widget _resultHeading(GradeResult r, AppController c) => PageHeading(
     [r.exam, r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
-    action: Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (saved && r.checked) ...[
-          const Chip(
-            avatar: Icon(Icons.check_circle, color: green, size: 18),
-            label: Text('확인 완료'),
-          ),
-          OutlinedButton(
-            onPressed: () => unmarkChecked(r),
-            child: const Text('확인 취소'),
-          ),
-        ] else if (saved) ...[
-          FilledButton.icon(
-            onPressed: () => markChecked(r, next),
-            icon: const Icon(Icons.done),
-            label: Text(next == null ? '확인 완료' : '확인 후 다음 학생'),
-          ),
-          if (next != null) Text('다음 학생: ${next.student}'),
-        ],
-        OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
-      ],
+    action: OutlinedButton(
+      onPressed: widget.onNext,
+      child: const Text('채점 목록'),
     ),
+  );
+
+  /// Marks the saved result [r] checked (moving on to [next]) or unchecks it.
+  Widget _checkActions(GradeResult r, GradeResult? next) => Wrap(
+    key: const ValueKey('check-actions'),
+    spacing: 12,
+    runSpacing: 12,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (r.checked) ...[
+        const Chip(
+          avatar: Icon(Icons.check_circle, color: green, size: 18),
+          label: Text('확인 완료'),
+        ),
+        OutlinedButton(
+          onPressed: () => unmarkChecked(r),
+          child: const Text('확인 취소'),
+        ),
+      ] else ...[
+        FilledButton.icon(
+          onPressed: () => markChecked(r, next),
+          icon: const Icon(Icons.done),
+          label: Text(next == null ? '확인 완료' : '확인 후 다음 학생'),
+        ),
+        if (next != null) Text('다음 학생: ${next.student}'),
+      ],
+    ],
   );
 }
 

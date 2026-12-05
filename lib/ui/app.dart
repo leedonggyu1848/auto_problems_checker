@@ -61,6 +61,7 @@ class _AppShellState extends State<AppShell> {
   ];
   static const settingsPage = 4;
   static const apiSettingsPage = 6;
+  static const _gradingList = (page: 1, list: true);
 
   /// The result screen has no tab of its own: it opens from the grading
   /// list or trend screen, and the originating tab stays highlighted while
@@ -76,7 +77,7 @@ class _AppShellState extends State<AppShell> {
   /// Back to the grading list: a step back when the result was opened from
   /// it, so the list is not stacked again behind the result.
   void toList() {
-    if (history.lastOrNull == (page: 1, list: true)) return back();
+    if (history.lastOrNull == _gradingList) return back();
     widget.controller.gradingView = true;
     go(1);
   }
@@ -114,8 +115,21 @@ class _AppShellState extends State<AppShell> {
   }
 
   void go(int n) {
+    _rememberResult(
+      returningToList:
+          n == _gradingList.page &&
+          widget.controller.gradingView &&
+          history.lastOrNull == _gradingList,
+    );
     setState(() => page = n);
     _track();
+  }
+
+  void _rememberResult({required bool returningToList}) {
+    if (page == resultPage) {
+      final c = widget.controller;
+      c.gradingListRevealId = returningToList ? c.current?.id : null;
+    }
   }
 
   /// Returns to the previous screen, then to the first tab, and only then
@@ -126,6 +140,7 @@ class _AppShellState extends State<AppShell> {
     while (history.isNotEmpty) {
       final previous = history.removeLast();
       if (previous == _now) continue;
+      _rememberResult(returningToList: previous == _gradingList);
       page = previous.page;
       _at = previous;
       if (previous.page == 1) c.gradingView = previous.list;
@@ -133,6 +148,7 @@ class _AppShellState extends State<AppShell> {
       return;
     }
     if (page != 0) {
+      _rememberResult(returningToList: false);
       page = 0;
       _at = _now;
       setState(() {});

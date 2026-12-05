@@ -511,6 +511,7 @@ void main() {
         final leading = tile.leading! as Row;
         final tooltip = leading.children.whereType<Tooltip>().single;
         final icon = tooltip.child! as Icon;
+        expect(icon.semanticLabel, tooltip.message);
         return (icon.icon!, tooltip.message!);
       }
 

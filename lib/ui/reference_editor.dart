@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'widgets.dart';
 
+import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'json_view.dart';
 
@@ -93,9 +94,17 @@ class ReferenceEditor extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: reviewColor),
+            const Tooltip(
+              message: StatusLabel.uncertain,
+              excludeFromSemantics: true,
+              child: Icon(
+                Icons.warning_amber_rounded,
+                color: reviewColor,
+                semanticLabel: StatusLabel.uncertain,
+              ),
+            ),
             const SizedBox(width: 8),
-            Text('확인 필요 ${review.length}', style: title),
+            Text('${StatusLabel.uncertain} ${review.length}', style: title),
           ],
         ),
         for (final item in review)

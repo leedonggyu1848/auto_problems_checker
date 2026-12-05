@@ -1,3 +1,12 @@
+abstract final class StatusLabel {
+  static const notRequested = '채점 전';
+  static const unchecked = '확인 전';
+  static const checked = '확인 완료';
+  static const uncertain = '판독 불확실';
+  static const keyReview = '검수 필요';
+  static const keyConfirmed = '정답 확인 완료';
+}
+
 /// Where a requested submission is in a grading batch.
 enum GradingStatus {
   /// Reserved in a running batch, waiting for a free send slot.
@@ -15,7 +24,7 @@ enum GradingListFilter {
   all('전체'),
 
   /// Linked to a key, never requested and not graded yet.
-  notRequested('채점 전'),
+  notRequested(StatusLabel.notRequested),
 
   /// Reserved in a running batch, waiting for a free send slot.
   queued('전송 대기'),
@@ -24,10 +33,10 @@ enum GradingListFilter {
   failed('실패'),
 
   /// Graded, and no teacher has checked the result yet.
-  unchecked('확인 전'),
+  unchecked(StatusLabel.unchecked),
 
   /// Graded and checked on the result screen.
-  checked('확인 완료');
+  checked(StatusLabel.checked);
 
   final String label;
   const GradingListFilter(this.label);

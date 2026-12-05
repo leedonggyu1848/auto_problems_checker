@@ -845,7 +845,8 @@ class _SubmissionTile extends StatelessWidget {
         ),
         Tooltip(
           message: status,
-          child: Icon(icon, color: color),
+          excludeFromSemantics: true,
+          child: Icon(icon, color: color, semanticLabel: status),
         ),
       ],
     ),

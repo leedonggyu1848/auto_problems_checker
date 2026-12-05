@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'key_review_dialog.dart';
 import 'widgets.dart';
@@ -120,7 +121,7 @@ class KeySheetList extends StatelessWidget {
 
   Widget _sheetTile(KeySheet k, BuildContext context, AppController c) {
     final (icon, color, status) = k.items != null
-        ? (Icons.rate_review_outlined, reviewColor, '검수 필요')
+        ? (Icons.fact_check_outlined, reviewColor, StatusLabel.keyReview)
         : k.error != null
         ? (Icons.error_outline, failureColor, '추출 실패')
         : (Icons.description_outlined, ink, '추출 대기');
@@ -201,7 +202,7 @@ class KeySheetList extends StatelessWidget {
   }
 
   Widget _pendingReviewBadge(int count) {
-    final label = '확인 필요 $count';
+    final label = '${StatusLabel.uncertain} $count';
     return Tooltip(
       message: label,
       excludeFromSemantics: true,

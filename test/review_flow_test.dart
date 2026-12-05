@@ -207,7 +207,7 @@ void main() {
       ),
     );
     expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
-    expect(find.text('확인 대기 1'), findsOneWidget);
+    expect(find.text('확인 전 1'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Lee'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Park'), findsNothing);
     // One button carries the next student; no separate "다음 학생:" text.
@@ -265,7 +265,7 @@ void main() {
     expect(c.results.firstWhere((r) => r.id == 'a').checked, isTrue);
     expect(c.current!.id, 'b');
     expect(find.text('Exam · Lee · 1회차'), findsOneWidget);
-    expect(find.text('확인 대기 0'), findsOneWidget);
+    expect(find.text('확인 전 0'), findsOneWidget);
     expect(find.text('확인 전 답안이 없습니다.'), findsOneWidget);
     expect(find.textContaining('다음 학생:'), findsNothing);
     expect(find.textContaining('확인 · 다음'), findsNothing);

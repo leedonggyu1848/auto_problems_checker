@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../domain/answer_key_draft.dart';
+import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'json_view.dart';
 import 'reference_editor.dart';
@@ -119,7 +120,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
           registered
               ? canSave
                     ? '저장하지 않은 JSON 수정 내용을 저장하고 닫을까요?'
-                    : 'JSON 오류나 확인 필요 문항이 있어 저장할 수 없습니다. 버리고 닫을까요?'
+                    : 'JSON 오류나 ${StatusLabel.uncertain} 문항이 있어 저장할 수 없습니다. 버리고 닫을까요?'
               : canKeep
               ? '고친 내용을 보관하고 닫을까요?'
               : 'JSON 오류가 있어 보관할 수 없습니다. 버리고 닫을까요?',
@@ -265,12 +266,12 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
           onChanged: pending > 0 || saving
               ? null
               : (v) => setState(() => confirmed = v!),
-          title: const Text('정답 확인 완료'),
+          title: const Text(StatusLabel.keyConfirmed),
           subtitle: pending > 0
               ? Text(
                   e.error != null
                       ? 'JSON 오류를 수정하면 확인할 수 있습니다.'
-                      : '확인 필요 $pending개 문항을 먼저 검토하세요.',
+                      : '${StatusLabel.uncertain} $pending개 문항을 먼저 검토하세요.',
                 )
               : null,
         ),

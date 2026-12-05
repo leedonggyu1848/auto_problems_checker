@@ -350,7 +350,7 @@ class AppController extends ChangeNotifier {
   }) async {
     if (items.isEmpty) throw const FormatException('문항이 없습니다.');
     if (items.any((i) => i.needsReview)) {
-      throw const FormatException('확인 필요 문항의 정답(_)을 채우세요.');
+      throw const FormatException('${StatusLabel.uncertain} 문항의 정답(_)을 채우세요.');
     }
     items = [for (final i in items) i.copyWith(review: () => null)];
     final paths = photos.isEmpty

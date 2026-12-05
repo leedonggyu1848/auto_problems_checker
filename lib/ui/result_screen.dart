@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
 
@@ -137,8 +138,8 @@ class _ResultScreenState extends State<ResultScreen> {
         SnackBar(
           content: Text(
             next == null
-                ? '${r.student} 확인 완료 · 확인 전 답안 없음'
-                : '${r.student} 확인 완료 · 다음: ${next.student}',
+                ? '${r.student} ${StatusLabel.checked} · ${StatusLabel.unchecked} 답안 없음'
+                : '${r.student} ${StatusLabel.checked} · 다음: ${next.student}',
           ),
         ),
       );
@@ -160,23 +161,28 @@ class _ResultScreenState extends State<ResultScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '확인 대기 ${next.length}',
+            '${StatusLabel.unchecked} ${next.length}',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
           if (next.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('확인 전 답안이 없습니다.'),
+              child: Text('${StatusLabel.unchecked} 답안이 없습니다.'),
             )
           else
             for (final x in next)
               ListTile(
                 key: ValueKey(('next', x.id)),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.rate_review_outlined,
-                  color: reviewColor,
+                leading: const Tooltip(
+                  message: StatusLabel.unchecked,
+                  excludeFromSemantics: true,
+                  child: Icon(
+                    Icons.rate_review_outlined,
+                    color: reviewColor,
+                    semanticLabel: StatusLabel.unchecked,
+                  ),
                 ),
                 title: Text(x.student),
                 subtitle: Text(
@@ -276,7 +282,7 @@ class _ResultScreenState extends State<ResultScreen> {
           '${i.index}번 ${i.correct
               ? '정답'
               : unsure
-              ? '확인 필요'
+              ? StatusLabel.uncertain
               : '오답'}',
       selected: on,
       button: true,
@@ -313,21 +319,24 @@ class _ResultScreenState extends State<ResultScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        i.correct
-                            ? 'O'
-                            : unsure
-                            ? '?'
-                            : 'X',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: i.correct
-                              ? correctColor
-                              : unsure
-                              ? reviewColor
-                              : failureColor,
+                      if (unsure)
+                        const Tooltip(
+                          message: StatusLabel.uncertain,
+                          excludeFromSemantics: true,
+                          child: Icon(
+                            Icons.warning_amber_rounded,
+                            color: reviewColor,
+                            semanticLabel: StatusLabel.uncertain,
+                          ),
+                        )
+                      else
+                        Text(
+                          i.correct ? 'O' : 'X',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: i.correct ? correctColor : failureColor,
+                          ),
                         ),
-                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Wrap(
@@ -480,7 +489,7 @@ class _ResultScreenState extends State<ResultScreen> {
           if (uncertain.isNotEmpty)
             section(
               context,
-              '확인 필요 ${uncertain.length}',
+              '${StatusLabel.uncertain} ${uncertain.length}',
               uncertain,
               r.imagePaths,
             ),
@@ -573,11 +582,12 @@ class _ResultScreenState extends State<ResultScreen> {
       (label: '점수', value: '${r.score.toStringAsFixed(0)}점', note: null),
       (label: 'O 정답', value: '${counts.correct}', note: null),
       (label: 'X 오답', value: '${counts.incorrect}', note: null),
-      (label: '확인 필요', value: '${counts.uncertain}', note: null),
+      (label: StatusLabel.uncertain, value: '${counts.uncertain}', note: null),
     ],
     valueSize: 32,
     labelTips: {
-      if (counts.uncertain > 0) '점수': '확인 필요 ${counts.uncertain}개는 0점으로 계산됩니다',
+      if (counts.uncertain > 0)
+        '점수': '${StatusLabel.uncertain} ${counts.uncertain}개는 0점으로 계산됩니다',
     },
   );
 
@@ -622,8 +632,17 @@ class _ResultScreenState extends State<ResultScreen> {
     children: [
       if (r.checked) ...[
         const Chip(
-          avatar: Icon(Icons.check_circle, color: correctColor, size: 18),
-          label: Text('확인 완료'),
+          avatar: Tooltip(
+            message: StatusLabel.checked,
+            excludeFromSemantics: true,
+            child: Icon(
+              Icons.check_circle,
+              color: correctColor,
+              size: 18,
+              semanticLabel: StatusLabel.checked,
+            ),
+          ),
+          label: Text(StatusLabel.checked),
         ),
         OutlinedButton(
           onPressed: () => unmarkChecked(r),
@@ -633,12 +652,19 @@ class _ResultScreenState extends State<ResultScreen> {
         if (next == null)
           FilledButton.icon(
             onPressed: () => markChecked(r, next),
-            icon: const Icon(Icons.done),
-            label: const Text('확인 완료'),
+            icon: const Tooltip(
+              message: StatusLabel.checked,
+              excludeFromSemantics: true,
+              child: Icon(
+                Icons.check_circle,
+                semanticLabel: StatusLabel.checked,
+              ),
+            ),
+            label: const Text(StatusLabel.checked),
           )
         else
           Tooltip(
-            message: '확인 완료로 표시하고 ${next.student} 답안 열기',
+            message: '${StatusLabel.checked}로 표시하고 ${next.student} 답안 열기',
             child: FilledButton.icon(
               onPressed: () => markChecked(r, next),
               iconAlignment: IconAlignment.end,

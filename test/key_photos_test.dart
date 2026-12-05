@@ -590,7 +590,7 @@ Here is the reference:
       expect(provider.calls, hasLength(1));
       expect(provider.calls.single.first, second);
       expect(provider.calls.single.last, first);
-      expect(find.text('확인 필요 1'), findsOneWidget);
+      expect(find.text('판독 불확실 1'), findsOneWidget);
       final dialog = find.byType(KeyReviewDialog);
       expect(
         tester
@@ -632,7 +632,7 @@ Here is the reference:
 
       await tester.tap(find.text('검수'));
       await tester.pumpAndSettle();
-      expect(find.text('확인 필요 1'), findsNothing);
+      expect(find.text('판독 불확실 1'), findsNothing);
       await tester.tap(
         find.descendant(of: dialog, matching: find.byType(CheckboxListTile)),
       );
@@ -1030,12 +1030,7 @@ Here is the reference:
         true,
       ));
       expect(waitingVisual.$1, isNot(Icons.schedule));
-      expect(reviewVisual, (
-        Icons.rate_review_outlined,
-        '검수 필요',
-        '검수 필요',
-        true,
-      ));
+      expect(reviewVisual, (Icons.fact_check_outlined, '검수 필요', '검수 필요', true));
       expect(flaggedVisual, reviewVisual);
       expect(failedVisual, (Icons.error_outline, '추출 실패', '추출 실패', true));
       expect({
@@ -1047,7 +1042,7 @@ Here is the reference:
       // Status words are not repeated in subtitles; failure reason stays.
       expect(find.textContaining('추출 대기'), findsNothing);
       expect(find.textContaining('검수 필요'), findsNothing);
-      expect(find.textContaining('확인 필요'), findsNothing);
+      expect(find.textContaining('판독 불확실'), findsNothing);
       expect(
         find.descendant(of: tileOf('Waiting'), matching: find.text('사진 1장')),
         findsOneWidget,
@@ -1097,11 +1092,11 @@ Here is the reference:
         matching: find.byIcon(Icons.warning_amber_rounded),
       );
       expect(badgeIcon, findsOneWidget);
-      expect(tester.widget<Icon>(badgeIcon).semanticLabel, '확인 필요 3');
+      expect(tester.widget<Icon>(badgeIcon).semanticLabel, '판독 불확실 3');
       final badgeTooltip = find.descendant(
         of: flaggedTile,
         matching: find.byWidgetPredicate(
-          (w) => w is Tooltip && w.message == '확인 필요 3',
+          (w) => w is Tooltip && w.message == '판독 불확실 3',
         ),
       );
       expect(badgeTooltip, findsOneWidget);
@@ -1120,7 +1115,7 @@ Here is the reference:
       final flaggedSemantics = tester.getSemantics(flaggedTile);
       expect(flaggedSemantics.label, contains('검수 필요'));
       expect(flaggedSemantics.label, contains('20문항'));
-      expect(flaggedSemantics.label, contains('확인 필요 3'));
+      expect(flaggedSemantics.label, contains('판독 불확실 3'));
       expect(flaggedSemantics.label.split('\n'), isNot(contains('3')));
       expect(flaggedSemantics.tooltip, isEmpty);
 

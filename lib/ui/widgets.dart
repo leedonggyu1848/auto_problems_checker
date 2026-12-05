@@ -8,29 +8,43 @@ const ink = Color(0xff20362d),
 
 class PageHeading extends StatelessWidget {
   final String title;
+  final Widget? leading;
   final Widget? action;
-  const PageHeading(this.title, {this.action, super.key});
+  const PageHeading(this.title, {this.leading, this.action, super.key});
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
-    child: SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 24,
-        runSpacing: 12,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          ?action,
-        ],
+  Widget build(BuildContext context) {
+    final heading = Text(
+      title,
+      style: Theme.of(context).textTheme.headlineSmall
+          ?.copyWith(fontWeight: FontWeight.bold),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 24,
+          runSpacing: 12,
+          children: [
+            if (leading != null)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  leading!,
+                  const SizedBox(width: 4),
+                  Flexible(child: heading),
+                ],
+              )
+            else
+              heading,
+            ?action,
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Exam name input that offers earlier exam names; a typed name that is not

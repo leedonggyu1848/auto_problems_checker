@@ -11,6 +11,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/ui/api_settings_screen.dart';
 import 'package:wordmark/ui/app.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 class FakeSettings extends ApiSettings {
   ApiConfig? saved;
@@ -149,10 +150,96 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'API 설정'));
     await tester.pumpAndSettle();
     expect(find.text('vision-a'), findsOneWidget);
-    await tester.tap(find.text('설정으로 돌아가기'));
+    expect(find.text('설정으로 돌아가기'), findsNothing);
+    await tester.tap(find.byTooltip('설정으로 돌아가기'));
     await tester.pumpAndSettle();
     expect(find.text('9.8.7'), findsOneWidget);
   });
+
+  testWidgets(
+    'API settings places back icon left of heading and disables it while busy',
+    (tester) async {
+      final c = AppController(
+        LocalStore(Directory.systemTemp),
+        settings: FakeSettings(),
+        provider: FakeProvider(),
+      );
+      addTearDown(c.dispose);
+      var backed = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, _) =>
+                    ApiSettingsScreen(controller: c, onBack: () => backed++),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final heading = find.byType(PageHeading);
+      final title = find.descendant(of: heading, matching: find.text('API 설정'));
+      final backButton = find.descendant(
+        of: heading,
+        matching: find.byType(IconButton),
+      );
+
+      expect(find.text('설정으로 돌아가기'), findsNothing);
+      expect(
+        find.descendant(of: heading, matching: find.byType(TextButton)),
+        findsNothing,
+      );
+      expect(backButton, findsOneWidget);
+      expect(find.byTooltip('설정으로 돌아가기'), findsOneWidget);
+      expect(find.bySemanticsLabel('설정으로 돌아가기'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: backButton,
+          matching: find.byIcon(Icons.arrow_back),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(backButton).tooltip, '설정으로 돌아가기');
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(
+                of: backButton,
+                matching: find.byIcon(Icons.arrow_back),
+              ),
+            )
+            .semanticLabel,
+        '설정으로 돌아가기',
+      );
+      expect(
+        tester.getTopRight(backButton).dx,
+        lessThanOrEqualTo(tester.getTopLeft(title).dx),
+      );
+      expect(
+        (tester.getCenter(backButton).dy - tester.getCenter(title).dy).abs(),
+        lessThan(4),
+      );
+
+      final pending = Completer<void>();
+      final running = c.run('작업 중', () => pending.future);
+      await tester.pump();
+      expect(tester.widget<IconButton>(backButton).onPressed, isNull);
+      await tester.tap(backButton);
+      await tester.pump();
+      expect(backed, 0);
+
+      pending.complete();
+      await running;
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(backButton).onPressed, isNotNull);
+      await tester.tap(backButton);
+      await tester.pump();
+      expect(backed, 1);
+    },
+  );
 
   testWidgets('settings places app version below all other settings items', (
     tester,

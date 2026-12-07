@@ -273,10 +273,7 @@ class _GradingListState extends State<GradingList> {
           (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
         )
         .toList();
-    final exams = <String, List<Submission>>{};
-    for (final s in shown) {
-      (exams[s.exam] ??= []).add(s);
-    }
+    final exams = groupSubmissions(shown);
     final ready = c.readySubmissions;
     final exportable = chosenResults;
     return Column(
@@ -304,11 +301,11 @@ class _GradingListState extends State<GradingList> {
         if (shown.isEmpty)
           _emptyResults(hasSearch: query.isNotEmpty)
         else
-          for (final MapEntry(key: exam, value: items) in exams.entries)
+          for (final MapEntry(key: exam, value: students) in exams.entries)
             _ExamGroup(
               controller: c,
               exam: exam,
-              items: items,
+              students: students,
               onGradeExam: (ready) => gradeMany(ready, exam: exam),
               onGrade: gradeOne,
               onDelete: delete,
@@ -424,7 +421,7 @@ class _GradingListState extends State<GradingList> {
   );
 
   Widget _listActions(
-    Map<String, List<Submission>> exams,
+    Map<String, Map<String, List<Submission>>> exams,
     List<Submission> ready,
     AppController c,
     int gradable,
@@ -508,7 +505,7 @@ class _GradingListState extends State<GradingList> {
 class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
-  final List<Submission> items;
+  final Map<String, List<Submission>> students;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
   final VoidCallback onResult, onToggle;
@@ -520,7 +517,7 @@ class _ExamGroup extends StatelessWidget {
     required this.onSelect,
     required this.controller,
     required this.exam,
-    required this.items,
+    required this.students,
     required this.onGradeExam,
     required this.onGrade,
     required this.onDelete,
@@ -542,15 +539,11 @@ class _ExamGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller, key = c.keyForExam(exam);
     final ready = c.readySubmissions.where((s) => s.exam == exam).toList();
-    final students = <String, List<Submission>>{};
-    for (final s in items) {
-      (students[s.student] ??= []).add(s);
-    }
-    for (final attempts in students.values) {
-      attempts.sort((a, b) => a.attempt.compareTo(b.attempt));
-    }
     final collapsed = c.collapsedExams.contains(exam);
-    final selectable = [for (final s in items) s.id];
+    final selectable = [
+      for (final attempts in students.values)
+        for (final s in attempts) s.id,
+    ];
     final chosen = selectable.where(selected.contains).length;
     return Panel(
       child: Column(

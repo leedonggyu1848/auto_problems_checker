@@ -646,17 +646,13 @@ class AppController extends ChangeNotifier {
       for (final r in results)
         if (!r.checked) r.id: r,
     };
-    final groups = <String, Map<String, List<Submission>>>{};
-    for (final s in submissions) {
-      if (!byId.containsKey(s.id)) continue;
-      ((groups[s.exam] ??= {})[s.student] ??= []).add(s);
-    }
+    final groups = groupSubmissions(
+      submissions.where((s) => byId.containsKey(s.id)),
+    );
     return [
       for (final students in groups.values)
         for (final attempts in students.values)
-          for (final s
-              in attempts..sort((a, b) => a.attempt.compareTo(b.attempt)))
-            byId[s.id]!,
+          for (final s in attempts) byId[s.id]!,
     ];
   }
 

@@ -307,6 +307,23 @@ class Submission {
   );
 }
 
+/// Groups [submissions] by exam and student in the order each first appears,
+/// with each student's attempts sorted in ascending order.
+Map<String, Map<String, List<Submission>>> groupSubmissions(
+  Iterable<Submission> submissions,
+) {
+  final groups = <String, Map<String, List<Submission>>>{};
+  for (final s in submissions) {
+    ((groups[s.exam] ??= {})[s.student] ??= []).add(s);
+  }
+  for (final students in groups.values) {
+    for (final attempts in students.values) {
+      attempts.sort((a, b) => a.attempt.compareTo(b.attempt));
+    }
+  }
+  return groups;
+}
+
 /// Answer-key photos saved first and sent for extraction later, like a
 /// student [Submission]. It becomes an [AnswerKey] once a person confirms
 /// the extracted reference.

@@ -36,6 +36,32 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
 
   final cropFailed = Expando<bool>();
   final scanned = Expando<bool>();
+
+  void restoreDraftPhotos(EditorDraft draft) {
+    pages
+      ..clear()
+      ..addAll(draft.photos);
+    for (final photo in pages) {
+      cropFailed[photo.original] = photo.cropFailed;
+      scanned[photo.original] = photo.scanned;
+    }
+    shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
+  }
+
+  ({List<DraftPhoto> photos, int selected}) snapshotDraftPhotos() => (
+    photos: [
+      for (final photo in pages)
+        DraftPhoto(
+          original: photo.original,
+          prepared: photo.prepared,
+          uncropped: photo.uncropped,
+          cropFailed: cropFailed[photo.original] == true,
+          scanned: scanned[photo.original] == true,
+        ),
+    ],
+    selected: shown,
+  );
+
   Future<void> pick(bool camera) async {
     if (camera &&
         editorApp.captureMethod == CaptureMethod.documentScanner &&

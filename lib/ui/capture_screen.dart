@@ -81,20 +81,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     if (draft != null && !draft.isEmpty) {
       exam.text = draft.name;
       student.text = draft.student;
-      pages.addAll(
-        draft.photos.map(
-          (p) => DraftPhoto(
-            original: p.original,
-            prepared: p.prepared,
-            uncropped: p.uncropped,
-          ),
-        ),
-      );
-      for (final p in draft.photos) {
-        cropFailed[p.original] = p.cropFailed;
-        scanned[p.original] = p.scanned;
-      }
-      shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
+      restoreDraftPhotos(draft);
       editing = c.submissions
           .where((s) => s.id == draft.submissionId)
           .firstOrNull;
@@ -109,25 +96,19 @@ class _CaptureScreenState extends State<CaptureScreen>
     stashDraft();
   }
 
-  void stashDraft() => widget.controller.updateDraft(
-    DraftKind.submission,
-    EditorDraft(
-      name: exam.text,
-      student: student.text,
-      selected: shown,
-      submissionId: editing?.id,
-      photos: [
-        for (final p in pages)
-          DraftPhoto(
-            original: p.original,
-            prepared: p.prepared,
-            uncropped: p.uncropped,
-            cropFailed: cropFailed[p.original] == true,
-            scanned: scanned[p.original] == true,
-          ),
-      ],
-    ),
-  );
+  void stashDraft() {
+    final snapshot = snapshotDraftPhotos();
+    widget.controller.updateDraft(
+      DraftKind.submission,
+      EditorDraft(
+        name: exam.text,
+        student: student.text,
+        selected: snapshot.selected,
+        submissionId: editing?.id,
+        photos: snapshot.photos,
+      ),
+    );
+  }
 
   @override
   void dispose() {

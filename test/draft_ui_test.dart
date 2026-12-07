@@ -14,6 +14,78 @@ import 'package:wordmark/ui/widgets.dart';
 import 'memory_draft_store.dart';
 
 void main() {
+  for (final kind in DraftKind.values) {
+    testWidgets('${kind.name} round-trips draft photo state', (tester) async {
+      tester.view.physicalSize = const Size(1300, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('draft-photos');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      Uint8List photo(int width) => Uint8List.fromList(
+        img.encodeJpg(img.Image(width: width, height: 20)),
+      );
+      final scanned = photo(20);
+      final cropped = photo(30);
+      final uncropped = photo(40);
+      final photos = [
+        DraftPhoto(original: scanned, prepared: scanned, scanned: true),
+        DraftPhoto(original: cropped, prepared: scanned, uncropped: uncropped),
+        DraftPhoto(original: uncropped, prepared: uncropped, cropFailed: true),
+      ];
+      final name = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == '문제 이름',
+      );
+      Finder page(int number) => find.widgetWithText(ChoiceChip, '$number페이지');
+
+      Future<void> open(EditorDraft draft) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        c.updateDraft(kind, draft);
+        await tester.pumpWidget(WordmarkApp(controller: c));
+        if (kind == DraftKind.submission) {
+          await tester.tap(find.text('채점하기').last);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await open(EditorDraft(name: 'Exam', selected: 1, photos: photos));
+      expect(tester.widget<ChoiceChip>(page(2)).selected, isTrue);
+      expect(find.text('원래대로'), findsOneWidget);
+      expect(find.text('3페이지 확인'), findsOneWidget);
+      await tester.enterText(name, 'Edited exam');
+      final saved = c.drafts[kind]!;
+      expect(saved.selected, 1);
+      expect(saved.photos.map((p) => p.original), [
+        scanned,
+        cropped,
+        uncropped,
+      ]);
+      expect(saved.photos.map((p) => p.prepared), [
+        scanned,
+        scanned,
+        uncropped,
+      ]);
+      expect(saved.photos.map((p) => p.uncropped), [null, uncropped, null]);
+      expect(saved.photos.map((p) => p.scanned), [true, false, false]);
+      expect(saved.photos.map((p) => p.cropFailed), [false, false, true]);
+
+      for (final (selected, pageNumber) in [(-1, 1), (99, 3)]) {
+        await open(
+          EditorDraft(name: 'Exam', selected: selected, photos: photos),
+        );
+        expect(tester.widget<ChoiceChip>(page(pageNumber)).selected, isTrue);
+      }
+
+      await open(const EditorDraft(name: 'Exam', selected: 99));
+      expect(page(1), findsNothing);
+      await tester.enterText(name, 'Edited empty exam');
+      expect(c.drafts[kind]!.photos, isEmpty);
+      expect(c.drafts[kind]!.selected, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'tabs preserve both editor drafts and saving clears student photos',
     (tester) async {

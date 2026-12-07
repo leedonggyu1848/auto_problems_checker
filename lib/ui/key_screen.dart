@@ -69,12 +69,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       name.text = draft.name;
       text.text = draft.text;
       typing = draft.typing;
-      pages.addAll(draft.photos);
-      for (final p in draft.photos) {
-        cropFailed[p.original] = p.cropFailed;
-        scanned[p.original] = p.scanned;
-      }
-      shown = pages.isEmpty ? 0 : draft.selected.clamp(0, pages.length - 1);
+      restoreDraftPhotos(draft);
       if (draft.sheetId != null &&
           widget.controller.keySheets.any((s) => s.id == draft.sheetId)) {
         editing = (sheetId: draft.sheetId, keyName: null);
@@ -92,27 +87,21 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     stashDraft();
   }
 
-  void stashDraft() => widget.controller.updateDraft(
-    DraftKind.key,
-    EditorDraft(
-      name: name.text,
-      text: text.text,
-      typing: typing,
-      selected: shown,
-      sheetId: editing?.sheetId,
-      keyName: editing?.keyName,
-      photos: [
-        for (final p in pages)
-          DraftPhoto(
-            original: p.original,
-            prepared: p.prepared,
-            uncropped: p.uncropped,
-            scanned: scanned[p.original] == true,
-            cropFailed: cropFailed[p.original] == true,
-          ),
-      ],
-    ),
-  );
+  void stashDraft() {
+    final snapshot = snapshotDraftPhotos();
+    widget.controller.updateDraft(
+      DraftKind.key,
+      EditorDraft(
+        name: name.text,
+        text: text.text,
+        typing: typing,
+        selected: snapshot.selected,
+        sheetId: editing?.sheetId,
+        keyName: editing?.keyName,
+        photos: snapshot.photos,
+      ),
+    );
+  }
 
   @override
   void dispose() {

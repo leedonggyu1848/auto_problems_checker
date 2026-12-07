@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 
-import 'model_catalog_test.dart' show CatalogAdapter;
+import 'support/http_adapters.dart';
 
 class TimeoutAdapter implements HttpClientAdapter {
   @override

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/ui/app.dart';
 
-import 'widget_test.dart' show MemoryStore;
+import 'support/memory_store.dart';
 
 void main() {
   testWidgets('busy progress overlays the page without moving it', (

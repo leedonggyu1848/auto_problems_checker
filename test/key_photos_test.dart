@@ -21,7 +21,7 @@ import 'package:wordmark/ui/key_screen.dart';
 import 'package:wordmark/ui/widgets.dart';
 import 'package:dio/dio.dart';
 
-import 'data_test.dart' show Adapter;
+import 'support/http_adapters.dart';
 
 class CountingAdapter extends Adapter {
   int calls = 0;

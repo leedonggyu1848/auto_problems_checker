@@ -17,13 +17,8 @@ import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/result_screen.dart' show ResultScreen;
 import 'package:wordmark/ui/widgets.dart' show Panel;
 
-import 'data_test.dart' show Adapter;
-
-class MemoryStore extends LocalStore {
-  MemoryStore(super.root);
-  @override
-  Future<void> save(Map<String, dynamic> state) async {}
-}
+import 'support/http_adapters.dart';
+import 'support/memory_store.dart';
 
 class HeldGrader extends VlmProvider {
   final response = Completer<String>();

@@ -17,12 +17,19 @@ class DraftPhoto {
 
 class EditorDraft {
   final String name, student;
+
+  /// Answer-key text typed instead of photos, and whether the key editor
+  /// is showing the text input.
+  final String text;
+  final bool typing;
   final String? sheetId, keyName, submissionId;
   final int selected;
   final List<DraftPhoto> photos;
   const EditorDraft({
     this.name = '',
     this.student = '',
+    this.text = '',
+    this.typing = false,
     this.sheetId,
     this.keyName,
     this.submissionId,
@@ -32,6 +39,8 @@ class EditorDraft {
   bool get isEmpty =>
       name.isEmpty &&
       student.isEmpty &&
+      text.isEmpty &&
+      !typing &&
       photos.isEmpty &&
       sheetId == null &&
       keyName == null &&

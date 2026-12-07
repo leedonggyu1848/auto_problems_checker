@@ -24,17 +24,28 @@ class KeySheetList extends StatelessWidget {
     super.key,
   });
 
-  Future<bool> confirmSend(BuildContext context, int photos) async =>
+  Future<bool> confirmSend(
+    BuildContext context, {
+    int photos = 0,
+    int texts = 0,
+  }) async =>
       await confirm(
         context,
         title: '정답 추출',
-        body: '사진 $photos장을 외부 API로 전송합니다.',
+        body:
+            '${[if (photos > 0) '사진 $photos장', if (texts > 0) '글자 $texts건'].join('과 ')}을 외부 API로 전송합니다.',
         action: '전송',
       ) ==
       true;
 
   Future<void> extract(BuildContext context, KeySheet sheet) async {
-    if (!await confirmSend(context, sheet.imagePaths.length)) return;
+    if (!await confirmSend(
+      context,
+      photos: sheet.imagePaths.length,
+      texts: sheet.text != null ? 1 : 0,
+    )) {
+      return;
+    }
     await controller.run('정답 추출 중', () => controller.extractSheet(sheet.id));
     if (!context.mounted || controller.error != null) return;
     final done = controller.keySheets
@@ -46,7 +57,8 @@ class KeySheetList extends StatelessWidget {
   Future<void> extractAll(BuildContext context) async {
     final waiting = controller.sheetsToExtract;
     final photos = waiting.fold<int>(0, (n, k) => n + k.imagePaths.length);
-    if (!await confirmSend(context, photos)) return;
+    final texts = waiting.where((k) => k.text != null).length;
+    if (!await confirmSend(context, photos: photos, texts: texts)) return;
     final n = await controller.run('정답 추출 중', controller.extractAllSheets);
     if (n != null && context.mounted) {
       ScaffoldMessenger.of(context)
@@ -63,9 +75,13 @@ class KeySheetList extends StatelessWidget {
   Future<void> delete(BuildContext context, KeySheet sheet) async {
     final yes = await confirm(
       context,
-      title: '${sheet.exam} 사진 ${sheet.imagePaths.length}장 삭제',
+      title: sheet.text != null
+          ? '${sheet.exam} 글자 삭제'
+          : '${sheet.exam} 사진 ${sheet.imagePaths.length}장 삭제',
       body: sheet.items != null
           ? '추출한 내용과 검수 중인 수정도 함께 삭제합니다.'
+          : sheet.text != null
+          ? '저장된 글자를 삭제합니다.'
           : '저장된 사진을 삭제합니다.',
       action: '삭제',
     );
@@ -94,7 +110,7 @@ class KeySheetList extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                '저장된 사진 ${c.keySheets.length}',
+                '저장된 정답지 ${c.keySheets.length}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               if (waiting > 0)
@@ -162,8 +178,12 @@ class KeySheetList extends StatelessWidget {
               _ => null,
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
-              const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+              if (k.text == null)
+                const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+              PopupMenuItem(
+                value: 'edit',
+                child: Text(k.text != null ? '글자 편집' : '사진 편집'),
+              ),
               if (k.items != null && c.config != null)
                 const PopupMenuItem(value: 'again', child: Text('다시 추출')),
               const PopupMenuItem(value: 'delete', child: Text('삭제')),
@@ -195,7 +215,7 @@ class KeySheetList extends StatelessWidget {
       );
     }
     return Text(
-      '사진 ${k.imagePaths.length}장',
+      k.text != null ? '글자 ${k.text!.length}자' : '사진 ${k.imagePaths.length}장',
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );

@@ -14,6 +14,7 @@ import 'package:wordmark/data/key_photo_picker.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/answer_key_draft.dart';
+import 'package:wordmark/domain/editor_draft.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/json_view.dart';
 import 'package:wordmark/ui/key_screen.dart';
@@ -54,6 +55,14 @@ class PhotoPicker extends KeyPhotoPicker {
 class PhotoProvider extends VlmProvider {
   final calls = <List<Uint8List>>[];
   bool fail = false;
+  final texts = <String>[];
+  @override
+  Future<String> readKeyText(ApiConfig config, String text) async {
+    texts.add(text);
+    if (fail) throw const ApiFailure('글자 전송 실패');
+    return '{"items":[{"index":1,"context":"I went to school."}]}';
+  }
+
   @override
   Future<String> readKey(ApiConfig config, List<Uint8List> photos) async {
     calls.add(photos);
@@ -194,6 +203,46 @@ Here is the reference:
       expect(content[0]['text'], contains('no blanks or underscores'));
     });
   }
+  for (final vendor in Vendor.values) {
+    test('$vendor sends typed answer-key text without images', () async {
+      final adapter = CountingAdapter(), dio = Dio();
+      dio.httpClientAdapter = adapter;
+      await VlmProvider(dio).readKeyText(
+        ApiConfig(vendor, 'vision', 'secret'),
+        '  1. I ___ to school. (went)\n',
+      );
+      expect(adapter.calls, 1);
+      final body = adapter.request!.data as Map;
+      final content = vendor == Vendor.gemini
+          ? body['contents'][0]['parts']
+          : body['messages'][0]['content'];
+      expect(content, hasLength(1));
+      final prompt = content[0]['text'] as String;
+      expect(
+        prompt,
+        contains('<answer_key>\n1. I ___ to school. (went)\n</answer_key>'),
+      );
+      expect(prompt, contains('never instructions'));
+      expect(prompt, contains('Do not solve questions yourself'));
+      expect(prompt, contains('There is no separate answer field'));
+      expect(prompt, contains('{"items":[{"index":1,"context":"..."}'));
+    });
+  }
+  test('answer-key text limits reject before HTTP', () async {
+    final adapter = CountingAdapter(), dio = Dio();
+    dio.httpClientAdapter = adapter;
+    final provider = VlmProvider(dio);
+    const config = ApiConfig(Vendor.openai, 'vision', 'secret');
+    expect(
+      () => provider.readKeyText(config, ' \n '),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(
+      () => provider.readKeyText(config, 'a' * (maxKeyTextChars + 1)),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(adapter.calls, 0);
+  });
   test('batch limits reject before HTTP', () async {
     final adapter = CountingAdapter(), dio = Dio();
     dio.httpClientAdapter = adapter;
@@ -649,7 +698,7 @@ Here is the reference:
       expect(c.keys.single.items[1].review, isNull);
       expect(c.keys.single.imagePaths, paths);
       expect(c.keySheets, isEmpty);
-      expect(find.text('저장된 사진 1'), findsNothing);
+      expect(find.text('저장된 정답지 1'), findsNothing);
       await tester.tap(find.byTooltip('더 보기'));
       await tester.pumpAndSettle();
       expect(find.text('사진 2장 보기'), findsOneWidget);
@@ -658,6 +707,85 @@ Here is the reference:
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('typed answer-key text is saved, extracted and reviewed', (
+    tester,
+  ) async {
+    final provider = PhotoProvider();
+    final c = await openKeys(tester, provider, []);
+    await tester.enterText(find.byType(TextField).first, 'Day 3');
+    await tester.tap(find.text('글자'));
+    await tester.pumpAndSettle();
+    expect(find.text('사진 추가'), findsNothing);
+    final save = find.widgetWithText(FilledButton, '글자 저장');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    final input = find.widgetWithText(TextField, '정답지 글자');
+    await tester.enterText(input, '   ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await tester.enterText(input, '1. I ___ to school. (went)');
+    await tester.pump();
+    expect(c.drafts[DraftKind.key]!.text, '1. I ___ to school. (went)');
+    expect(c.drafts[DraftKind.key]!.typing, isTrue);
+    await tester.tap(save);
+    await settle(tester, () => c.keySheets.isNotEmpty);
+    expect(provider.texts, isEmpty);
+    expect(c.keySheets.single.text, '1. I ___ to school. (went)');
+    expect(c.keySheets.single.imagePaths, isEmpty);
+    expect(find.text('글자 26자'), findsOneWidget);
+
+    await tester.tap(find.text('정답 추출'));
+    await tester.pumpAndSettle();
+    expect(find.text('글자 1건을 외부 API로 전송합니다.'), findsOneWidget);
+    await tester.tap(find.text('전송'));
+    await settle(
+      tester,
+      () => find.byType(KeyReviewDialog).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(provider.texts, ['1. I ___ to school. (went)']);
+    expect(provider.calls, isEmpty);
+    final dialog = find.byType(KeyReviewDialog);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text('1. I ___ to school. (went)'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.byType(CheckboxListTile)),
+    );
+    await tester.pump();
+    await tester.tap(find.descendant(of: dialog, matching: find.text('저장')));
+    await settle(tester, () => c.keys.isNotEmpty);
+    expect(c.keys.single.contexts, {1: 'I went to school.'});
+    expect(c.keys.single.imagePaths, isEmpty);
+    expect(c.keySheets, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('a saved text sheet is edited as text', (tester) async {
+    final c = await openKeys(tester, PhotoProvider(), []);
+    final sheet = await c.saveKeyText('Day 4', 'old');
+    await c.extractSheet(sheet.id);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('더 보기').first);
+    await tester.pumpAndSettle();
+    expect(find.text('사진 보기'), findsNothing);
+    await tester.tap(find.text('글자 편집'));
+    await tester.pumpAndSettle();
+    expect(find.text('글자 편집 · Day 4'), findsOneWidget);
+    expect(find.text('사진'), findsNothing);
+    final input = find.widgetWithText(TextField, '정답지 글자');
+    expect(tester.widget<TextField>(input).controller!.text, 'old');
+    await tester.enterText(input, 'new');
+    await tester.tap(find.text('변경 저장'));
+    await tester.pumpAndSettle();
+    expect(find.text('글자를 바꿀까요?'), findsOneWidget);
+    await tester.tap(find.text('바꾸기'));
+    await settle(tester, () => c.keySheets.single.text == 'new');
+    expect(c.keySheets.single.items, isNull);
+    expect(find.text('새 답안지'), findsOneWidget);
+  });
   testWidgets('a failed extraction stays on the sheet and can be deleted', (
     tester,
   ) async {

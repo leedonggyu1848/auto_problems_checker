@@ -135,6 +135,16 @@ class VlmProvider {
     return _generate(config, keyPrompt, photos);
   }
 
+  /// Builds the same reference as [readKey] from typed or pasted text.
+  Future<String> readKeyText(ApiConfig config, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) throw const ApiFailure('정답지 글자를 입력하세요.');
+    if (trimmed.length > maxKeyTextChars) {
+      throw const ApiFailure('정답지 글자가 $maxKeyTextChars자를 넘습니다. 나눠서 입력하세요.');
+    }
+    return _generate(config, prompts.keyTextPrompt(trimmed), const []);
+  }
+
   /// Sends every page in one request so answers split across pages keep
   /// their question indices.
   Future<String> readStudent(

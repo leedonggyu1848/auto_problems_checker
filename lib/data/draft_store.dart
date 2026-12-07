@@ -33,6 +33,8 @@ class DraftStore {
     final manifest = {
       'name': draft.name,
       'student': draft.student,
+      'text': draft.text,
+      'typing': draft.typing,
       'sheetId': draft.sheetId,
       'keyName': draft.keyName,
       'submissionId': draft.submissionId,
@@ -90,6 +92,8 @@ class DraftStore {
     return EditorDraft(
       name: data['name'] as String,
       student: data['student'] as String,
+      text: data['text'] as String? ?? '',
+      typing: data['typing'] == true,
       sheetId: data['sheetId'] as String?,
       keyName: data['keyName'] as String?,
       submissionId: data['submissionId'] as String?,

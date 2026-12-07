@@ -1,3 +1,5 @@
+import 'package:wordmark/domain/limits.dart';
+
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -493,6 +495,49 @@ void main() {
     expect(restarted.keySheets, isEmpty);
     expect(File(other.imagePaths.single).existsSync(), isFalse);
   });
+  test(
+    'answer-key text is saved, extracted and kept across restarts',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('wordmark-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final provider = _KeyProvider();
+      final store = LocalStore(dir);
+      final c = AppController(store, provider: provider)
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'secret');
+      await expectLater(c.saveKeyText('Day 7', '  '), throwsFormatException);
+      await expectLater(
+        c.saveKeyText('Day 7', 'a' * (maxKeyTextChars + 1)),
+        throwsFormatException,
+      );
+      final sheet = await c.saveKeyText(' Day 7 ', '  1. apple\n');
+      expect(provider.texts, isEmpty);
+      expect(sheet.exam, 'Day 7');
+      expect(sheet.text, '1. apple');
+      expect(sheet.imagePaths, isEmpty);
+      expect(c.sheetsToExtract.single.id, sheet.id);
+
+      final restarted = AppController(store, provider: provider)
+        ..config = c.config;
+      await restarted.initialize();
+      expect(restarted.keySheets.single.text, '1. apple');
+      await restarted.extractSheet(sheet.id);
+      expect(provider.texts, ['1. apple']);
+      expect(provider.calls, 0);
+      expect(restarted.keySheets.single.items, hasLength(2));
+
+      await restarted.replaceSheetText(sheet.id, ' 1. pear ');
+      expect(restarted.keySheets.single.text, '1. pear');
+      expect(restarted.keySheets.single.items, isNull);
+      await expectLater(
+        restarted.replaceSheetText(sheet.id, ''),
+        throwsFormatException,
+      );
+
+      provider.fail = true;
+      await restarted.run('x', () => restarted.extractSheet(sheet.id));
+      expect(restarted.keySheets.single.error, '한도 초과');
+    },
+  );
   test(
     'edited sheet photos replace the old ones and reset extraction',
     () async {
@@ -1060,6 +1105,15 @@ void main() {
 class _KeyProvider extends VlmProvider {
   int calls = 0;
   bool fail = false;
+  final texts = <String>[];
+  @override
+  Future<String> readKeyText(ApiConfig config, String text) async {
+    texts.add(text);
+    if (fail) throw const ApiFailure('한도 초과');
+    return '{"items":[{"index":1,"context":"apple"},'
+        '{"index":2,"context":"pear"}]}';
+  }
+
   @override
   Future<String> readKey(ApiConfig config, List<Uint8List> photos) async {
     calls++;

@@ -468,7 +468,10 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                     onSelected: (v) => switch (v) {
                       'photos' => showDialog<void>(
                         context: context,
-                        builder: (_) => OriginalViewer(k.imagePaths),
+                        builder: (_) => OriginalViewer(
+                          k.imagePaths,
+                          exportName: '${k.name}_답안지',
+                        ),
                       ),
                       'edit' => edit(k.name, k.imagePaths),
                       'delete' => deleteKey(k),

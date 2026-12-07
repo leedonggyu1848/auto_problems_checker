@@ -170,7 +170,8 @@ class KeySheetList extends StatelessWidget {
             onSelected: (v) => switch (v) {
               'photos' => showDialog<void>(
                 context: context,
-                builder: (_) => OriginalViewer(k.imagePaths),
+                builder: (_) =>
+                    OriginalViewer(k.imagePaths, exportName: '${k.exam}_답안지'),
               ),
               'edit' => onEdit(k),
               'again' => extract(context, k),

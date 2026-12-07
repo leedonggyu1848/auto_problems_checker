@@ -869,7 +869,8 @@ class _SubmissionTile extends StatelessWidget {
           onSelected: (v) => switch (v) {
             'photos' => showDialog<void>(
               context: context,
-              builder: (_) => OriginalViewer(s.imagePaths),
+              builder: (_) =>
+                  OriginalViewer(s.imagePaths, exportName: '${s.student}_채점지'),
             ),
             'edit' => onEdit(),
             'regrade' => onGrade(),

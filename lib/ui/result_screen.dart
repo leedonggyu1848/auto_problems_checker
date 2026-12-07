@@ -206,7 +206,7 @@ class _ResultScreenState extends State<ResultScreen> {
     BuildContext context,
     String title,
     List<GradeItem> items,
-    List<String> imagePaths,
+    GradeResult result,
   ) => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: Column(
@@ -214,7 +214,7 @@ class _ResultScreenState extends State<ResultScreen> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
-        for (final i in items) tile(context, i, imagePaths),
+        for (final i in items) tile(context, i, result),
       ],
     ),
   );
@@ -222,7 +222,7 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget correctSection(
     BuildContext context,
     List<GradeItem> items,
-    List<String> imagePaths,
+    GradeResult result,
   ) => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: Column(
@@ -243,27 +243,30 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         if (showCorrect) ...[
           const SizedBox(height: 12),
-          for (final i in items) tile(context, i, imagePaths),
+          for (final i in items) tile(context, i, result),
         ],
       ],
     ),
   );
 
-  Widget _originalButton(BuildContext context, List<String> imagePaths) =>
+  Widget _originalButton(BuildContext context, GradeResult result) =>
       IconButton(
         icon: const Icon(Icons.photo_outlined),
-        tooltip: imagePaths.length > 1
-            ? '원본 보기 (${imagePaths.length}장)'
+        tooltip: result.imagePaths.length > 1
+            ? '원본 보기 (${result.imagePaths.length}장)'
             : '원본 보기',
         onPressed: () => showDialog<void>(
           context: context,
-          builder: (_) => OriginalViewer(imagePaths),
+          builder: (_) => OriginalViewer(
+            result.imagePaths,
+            exportName: '${result.student}_채점지',
+          ),
         ),
       );
 
   /// One question in full, with the student's answer in
   /// place and the parts judged wrong in red. Tapping selects it.
-  Widget tile(BuildContext context, GradeItem i, List<String> imagePaths) {
+  Widget tile(BuildContext context, GradeItem i, GradeResult result) {
     final on = selected.contains(i.index);
     void toggle() => setState(() {
       if (on) {
@@ -364,8 +367,8 @@ class _ResultScreenState extends State<ResultScreen> {
                         semanticLabel: '${i.index}번 선택',
                         onChanged: (_) => toggle(),
                       ),
-                      if (imagePaths.isNotEmpty)
-                        _originalButton(context, imagePaths),
+                      if (result.imagePaths.isNotEmpty)
+                        _originalButton(context, result),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -442,7 +445,7 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         // Without questions there is no tile to open the photos from.
         if (r.items.isEmpty && r.imagePaths.isNotEmpty)
-          _originalButton(context, r.imagePaths),
+          _originalButton(context, r),
         const SizedBox(height: 16),
         nextList(context, next),
       ],
@@ -491,15 +494,15 @@ class _ResultScreenState extends State<ResultScreen> {
               context,
               '${StatusLabel.uncertain} ${uncertain.length}',
               uncertain,
-              r.imagePaths,
+              r,
             ),
           if (incorrect.isNotEmpty)
-            section(context, '오답 ${incorrect.length}', incorrect, r.imagePaths),
+            section(context, '오답 ${incorrect.length}', incorrect, r),
         ],
         // Right under the items to review, so checking needs no scroll back.
         if (check != null)
           Padding(padding: const EdgeInsets.only(bottom: 20), child: check),
-        if (right.isNotEmpty) correctSection(context, right, r.imagePaths),
+        if (right.isNotEmpty) correctSection(context, right, r),
       ],
     ),
   );

@@ -8,6 +8,7 @@ import 'data/api_settings.dart';
 import 'data/draft_queue.dart';
 import 'data/draft_store.dart';
 import 'data/local_store.dart';
+import 'data/prompts.dart';
 import 'data/vlm_provider.dart';
 import 'domain/answer_key_draft.dart';
 import 'domain/capture_method.dart';
@@ -51,6 +52,13 @@ class AppController extends ChangeNotifier {
   CaptureMethod _captureMethod = CaptureMethod.documentScanner;
   CaptureMethod get captureMethod => _captureMethod;
   final VlmProvider provider;
+
+  /// The prompt template [kind] currently uses: the user's edit or the default.
+  String promptTemplate(PromptKind kind) =>
+      provider.promptOverrides[kind] ?? kind.defaultTemplate;
+
+  bool promptEdited(PromptKind kind) =>
+      provider.promptOverrides.containsKey(kind);
   List<AnswerKey> keys = [];
   List<GradeResult> results = [];
   ApiConfig? config;
@@ -223,6 +231,7 @@ class AppController extends ChangeNotifier {
       _captureMethod = state['captureMethod'] == CaptureMethod.camera.name
           ? CaptureMethod.camera
           : CaptureMethod.documentScanner;
+      provider.promptOverrides = _readPrompts(state['prompts']);
       try {
         config = await settings.load();
       } catch (_) {
@@ -263,6 +272,9 @@ class AppController extends ChangeNotifier {
     final run = Future.sync(
       () => store.save({
         'captureMethod': _captureMethod.name,
+        'prompts': {
+          for (final e in provider.promptOverrides.entries) e.key.name: e.value,
+        },
         'keys': keys.map((k) => k.toJson()).toList(),
         'results': results.map((r) => r.toJson()).toList(),
         'gradingIds': _gradingIds.toList(),
@@ -339,6 +351,26 @@ class AppController extends ChangeNotifier {
       _captureMethod = method;
       await _save(undo: () => _captureMethod = previous);
     });
+  }
+
+  /// Saves [template] as [kind]'s prompt; null or the default text goes
+  /// back to the default, so only edited prompts are stored.
+  Future<void> setPrompt(PromptKind kind, String? template) async {
+    if (template != null) {
+      final problem = validatePrompt(kind, template);
+      if (problem != null) throw ApiFailure(problem);
+    }
+    final previous = provider.promptOverrides;
+    final next = {...previous}..remove(kind);
+    if (template != null && template != kind.defaultTemplate) {
+      next[kind] = template;
+    }
+    provider.promptOverrides = next;
+    try {
+      await _save(undo: () => provider.promptOverrides = previous);
+    } finally {
+      notifyListeners();
+    }
   }
 
   /// Saves an answer key named after its exam, with its photos if any, and
@@ -1073,4 +1105,14 @@ String userMessage(Object e, String fallback) => switch (e) {
   ApiFailure(:final message) => message,
   FormatException(:final message) => message,
   _ => fallback,
+};
+
+/// Edited prompts from saved state; unknown kinds and prompts that are no
+/// longer valid fall back to their defaults.
+Map<PromptKind, String> _readPrompts(Object? saved) => {
+  if (saved is Map)
+    for (final kind in PromptKind.values)
+      if (saved[kind.name] case final String text
+          when validatePrompt(kind, text) == null)
+        kind: text,
 };

@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../app_controller.dart';
+import '../data/prompts.dart';
 import '../domain/capture_method.dart';
+import 'prompt_editor_dialog.dart';
 import 'widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -46,6 +48,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  void _editPrompt(PromptKind kind) => showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        PromptEditorDialog(controller: widget.controller, kind: kind),
+  );
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -67,6 +76,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: const Icon(Icons.chevron_right),
               onTap: widget.onApiSettings,
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '모델 프롬프트',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+            ),
+            for (final kind in PromptKind.values)
+              ListTile(
+                title: Text(kind.label),
+                subtitle: Text(
+                  widget.controller.promptEdited(kind) ? '수정함' : '기본값',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _editPrompt(kind),
+              ),
             ListTile(
               title: const Text('앱 버전'),
               trailing: FutureBuilder<PackageInfo>(

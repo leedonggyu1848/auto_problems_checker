@@ -1,33 +1,8 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 
-class CatalogAdapter implements HttpClientAdapter {
-  final List<Map<String, dynamic>> pages;
-  final requests = <RequestOptions>[];
-  int status = 200;
-  CatalogAdapter(this.pages);
-  @override
-  void close({bool force = false}) {}
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    return ResponseBody.fromString(
-      jsonEncode(pages[requests.length - 1]),
-      status,
-      headers: {
-        Headers.contentTypeHeader: ['application/json'],
-      },
-    );
-  }
-}
+import 'support/http_adapters.dart';
 
 void main() {
   test('Gemini paginates, strips resource prefix, filters methods and deduplicates', () async {

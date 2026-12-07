@@ -15,7 +15,7 @@ import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/usage_screen.dart';
 import 'package:wordmark/ui/widgets.dart';
 
-import 'model_catalog_test.dart' show CatalogAdapter;
+import 'support/http_adapters.dart';
 
 Future<List<TokenUsage>> usageOf(
   Vendor vendor,

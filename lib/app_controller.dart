@@ -381,24 +381,30 @@ class AppController extends ChangeNotifier {
     List<Uint8List> photos = const [],
     List<String> imagePaths = const [],
   }) async {
-    if (items.isEmpty) throw const FormatException('문항이 없습니다.');
-    if (items.any((i) => i.needsReview)) {
-      throw const FormatException('${StatusLabel.uncertain} 문항의 정답(_)을 채우세요.');
-    }
-    items = [for (final i in items) i.copyWith(review: () => null)];
+    final validatedItems = _validatedKeyItems(items);
     final paths = photos.isEmpty
         ? imagePaths
         : await store.saveKeyPages(name, photos);
-    final key = AnswerKey(newId(), name, List.of(items), imagePaths: paths);
+    final key = AnswerKey(newId(), name, validatedItems, imagePaths: paths);
     try {
-      await _commit(() {
-        keys = [...keys, key];
-        examKeys = {...examKeys, name: key.id};
-      });
+      await _commit(() => _registerKey(key));
     } catch (_) {
       if (photos.isNotEmpty) await store.deletePages(paths);
       rethrow;
     }
+  }
+
+  List<KeyItem> _validatedKeyItems(List<KeyItem> items) {
+    if (items.isEmpty) throw const FormatException('문항이 없습니다.');
+    if (items.any((i) => i.needsReview)) {
+      throw const FormatException('${StatusLabel.uncertain} 문항의 정답(_)을 채우세요.');
+    }
+    return [for (final i in items) i.copyWith(review: () => null)];
+  }
+
+  void _registerKey(AnswerKey key) {
+    keys = [...keys, key];
+    examKeys = {...examKeys, key.name: key.id};
   }
 
   Future<void> updateKeyItems(String id, List<KeyItem> items) async {
@@ -559,8 +565,16 @@ class AppController extends ChangeNotifier {
   /// saved photos, and removes it from the sheets.
   Future<void> confirmSheet(String id, List<KeyItem> items) async {
     final sheet = keySheets.firstWhere((k) => k.id == id);
-    await addKey(sheet.exam, items, imagePaths: sheet.imagePaths);
-    await _replaceSheets(keySheets.where((k) => k.id != id).toList());
+    final key = AnswerKey(
+      newId(),
+      sheet.exam,
+      _validatedKeyItems(items),
+      imagePaths: sheet.imagePaths,
+    );
+    await _commit(() {
+      _registerKey(key);
+      keySheets = keySheets.where((k) => k.id != id).toList();
+    });
   }
 
   /// Replaces a sheet's photos with edited ones (cropped, reordered,

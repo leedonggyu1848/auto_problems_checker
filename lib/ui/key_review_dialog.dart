@@ -9,7 +9,8 @@ import '../domain/models.dart';
 import 'json_view.dart';
 import 'reference_editor.dart';
 
-/// Review of an extracted sheet: the photos beside the editable reference.
+/// Review of an extracted sheet: the photos or typed text beside the
+/// editable reference.
 /// "나중에 계속" keeps the edits; "저장" registers the answer key.
 /// Closing with X or back while the JSON changed asks before discarding.
 class KeyReviewDialog extends StatefulWidget {
@@ -171,7 +172,19 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         ? 1
         : e.items.where((i) => i.needsReview).length;
     final paths = widget.answerKey?.imagePaths ?? widget.sheet!.imagePaths;
-    final photo = paths.isEmpty
+    final source = widget.sheet?.text;
+    final Widget photo = source != null
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).dividerColor),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: SelectableText(source),
+            ),
+          )
+        : paths.isEmpty
         ? const SizedBox.shrink()
         : Column(
             children: [
@@ -241,7 +254,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
                 ),
               ),
               const Divider(height: 1),
-              _reviewContent(paths, editor, photo),
+              _reviewContent(paths.isNotEmpty || source != null, editor, photo),
               const Divider(height: 1),
               _reviewActions(pending, e, context),
             ],
@@ -301,14 +314,14 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
     ),
   );
   Widget _reviewContent(
-    List<String> paths,
+    bool hasSource,
     SingleChildScrollView editor,
-    RenderObjectWidget photo,
+    Widget photo,
   ) => Expanded(
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
-        builder: (_, box) => paths.isEmpty
+        builder: (_, box) => !hasSource
             ? editor
             : box.maxWidth >= 800
             ? Row(

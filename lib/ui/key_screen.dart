@@ -50,8 +50,14 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   bool get keyEditor => true;
   final name = TextEditingController();
 
-  /// What the photo editor is changing: null for a new answer key, a sheet
-  /// id to replace that sheet's pages, or an answer key whose pages are
+  /// Answer-key text typed or pasted instead of photos.
+  final text = TextEditingController();
+
+  /// Whether the editor takes text instead of photos.
+  bool typing = false;
+
+  /// What the editor is changing: null for a new answer key, a sheet id to
+  /// replace that sheet's pages or text, or an answer key whose pages are
   /// saved as a new sheet of the same exam.
   ({String? sheetId, String? keyName})? editing;
   final editorKey = GlobalKey();
@@ -61,6 +67,8 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     final draft = widget.controller.drafts[DraftKind.key];
     if (draft != null) {
       name.text = draft.name;
+      text.text = draft.text;
+      typing = draft.typing;
       pages.addAll(draft.photos);
       for (final p in draft.photos) {
         cropFailed[p.original] = p.cropFailed;
@@ -75,6 +83,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       }
     }
     name.addListener(() => change(() {}));
+    text.addListener(() => change(() {}));
   }
 
   @override
@@ -87,6 +96,8 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     DraftKind.key,
     EditorDraft(
       name: name.text,
+      text: text.text,
+      typing: typing,
       selected: shown,
       sheetId: editing?.sheetId,
       keyName: editing?.keyName,
@@ -106,6 +117,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   @override
   void dispose() {
     name.dispose();
+    text.dispose();
     super.dispose();
   }
 
@@ -144,15 +156,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   /// Loads saved pages into the editor so they can be cropped, reordered,
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
-    if ((pages.isNotEmpty || name.text.isNotEmpty) &&
-        !await confirmReplaceDraft(
-          context,
-          photos: pages.length,
-          hasText: name.text.isNotEmpty,
-        )) {
-      return;
-    }
-    if (!mounted) return;
+    if (!await _confirmReplace()) return;
     final loaded = await widget.controller.run('사진 불러오는 중', () async {
       return [for (final p in paths) await File(p).readAsBytes()];
     });
@@ -160,11 +164,45 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     change(() {
       editing = (sheetId: sheetId, keyName: sheetId == null ? exam : null);
       name.text = exam;
+      typing = false;
+      text.clear();
       pages
         ..clear()
         ..addAll(loaded.map((p) => DraftPhoto(original: p, prepared: p)));
       shown = 0;
     });
+    await _showEditor();
+  }
+
+  /// Loads a saved text sheet into the editor so its text can be changed.
+  Future<void> editText(KeySheet sheet) async {
+    if (!await _confirmReplace()) return;
+    change(() {
+      editing = (sheetId: sheet.id, keyName: null);
+      name.text = sheet.exam;
+      typing = true;
+      text.text = sheet.text!;
+      pages.clear();
+      shown = 0;
+    });
+    await _showEditor();
+  }
+
+  /// Asks before discarding unsaved input; true when it may be replaced.
+  Future<bool> _confirmReplace() async {
+    final hasText = name.text.isNotEmpty || text.text.isNotEmpty;
+    if ((pages.isNotEmpty || hasText) &&
+        !await confirmReplaceDraft(
+          context,
+          photos: pages.length,
+          hasText: hasText,
+        )) {
+      return false;
+    }
+    return mounted;
+  }
+
+  Future<void> _showEditor() async {
     final target = editorKey.currentContext;
     if (target != null && target.mounted) {
       await Scrollable.ensureVisible(
@@ -177,6 +215,8 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   void cancelEdit() => change(() {
     editing = null;
     name.clear();
+    text.clear();
+    typing = false;
     pages.clear();
     shown = 0;
   });
@@ -189,14 +229,16 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     if (sheet?.items != null) {
       final yes = await confirm(
         context,
-        title: '사진을 바꿀까요?',
+        title: typing ? '글자를 바꿀까요?' : '사진을 바꿀까요?',
         body: '추출한 내용과 검수 중인 수정이 지워지고 다시 추출해야 합니다.',
         action: '바꾸기',
       );
       if (yes != true || !mounted) return;
     }
-    final ok = await c.run('정답지 사진 저장 중', () async {
-      if (target.sheetId != null) {
+    final ok = await c.run(typing ? '정답지 글자 저장 중' : '정답지 사진 저장 중', () async {
+      if (typing) {
+        await c.replaceSheetText(target.sheetId!, text.text);
+      } else if (target.sheetId != null) {
         await c.replaceSheetPhotos(
           target.sheetId!,
           pages.map((p) => p.prepared).toList(),
@@ -234,15 +276,34 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     );
   }
 
+  /// Saves the text for later extraction; no API is called.
+  Future<void> saveText() async {
+    final saved = await widget.controller.run(
+      '정답지 글자 저장 중',
+      () => widget.controller.saveKeyText(name.text, text.text),
+    );
+    if (saved == null || !mounted) return;
+    change(() {
+      name.clear();
+      text.clear();
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('${saved.exam} · 글자 저장됨')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final ready = name.text.trim().isNotEmpty;
+    final hasText = text.text.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PageHeading('답안지'),
-        if ((name.text.isNotEmpty || pages.isNotEmpty) && c.draftError == null)
+        if ((name.text.isNotEmpty ||
+                pages.isNotEmpty ||
+                text.text.isNotEmpty) &&
+            c.draftError == null)
           DraftSavedIndicator(saved: c.draftSaved(DraftKind.key)),
         TwoColumns(
           Panel(
@@ -251,7 +312,9 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  editing == null ? '새 답안지' : '사진 편집 · ${name.text}',
+                  editing == null
+                      ? '새 답안지'
+                      : '${typing ? '글자' : '사진'} 편집 · ${name.text}',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
@@ -262,8 +325,12 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                   enabled: editing == null,
                 ),
                 const SizedBox(height: 18),
-                _photoSources(),
-                if (pages.isNotEmpty) ...[
+                if (editing == null) ...[
+                  _sourceToggle(),
+                  const SizedBox(height: 16),
+                ],
+                if (typing) _textInput() else _photoSources(),
+                if (!typing && pages.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(
                     '사진 ${pages.length}장',
@@ -275,6 +342,15 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                 const SizedBox(height: 16),
                 if (editing != null)
                   _editActions()
+                else if (typing)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: ready && hasText ? saveText : null,
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('글자 저장'),
+                    ),
+                  )
                 else
                   SizedBox(
                     width: double.infinity,
@@ -295,6 +371,33 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       ],
     );
   }
+
+  Widget _sourceToggle() => SegmentedButton<bool>(
+    segments: const [
+      ButtonSegment(
+        value: false,
+        icon: Icon(Icons.photo_library_outlined),
+        label: Text('사진'),
+      ),
+      ButtonSegment(value: true, icon: Icon(Icons.notes), label: Text('글자')),
+    ],
+    selected: {typing},
+    onSelectionChanged: (v) => change(() => typing = v.single),
+  );
+
+  Widget _textInput() => TextField(
+    controller: text,
+    minLines: 8,
+    maxLines: 20,
+    maxLength: maxKeyTextChars,
+    keyboardType: TextInputType.multiline,
+    decoration: const InputDecoration(
+      labelText: '정답지 글자',
+      hintText: '문제와 정답을 붙여넣으세요.\n예) 1. I ___ to school. (went)',
+      alignLabelWithHint: true,
+      border: OutlineInputBorder(),
+    ),
+  );
 
   Widget _photoSources() => Wrap(
     spacing: 12,
@@ -319,7 +422,9 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       children: [
         Expanded(
           child: FilledButton.icon(
-            onPressed: pages.isNotEmpty ? saveEdit : null,
+            onPressed: (typing ? text.text.trim().isNotEmpty : pages.isNotEmpty)
+                ? saveEdit
+                : null,
             icon: Icon(
               savesAsNew ? Icons.save_as_outlined : Icons.save_outlined,
             ),
@@ -338,7 +443,9 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         controller: c,
         editing: editing?.sheetId,
         onSettings: widget.onSettings,
-        onEdit: (k) => edit(k.exam, k.imagePaths, sheetId: k.id),
+        onEdit: (k) => k.text != null
+            ? editText(k)
+            : edit(k.exam, k.imagePaths, sheetId: k.id),
       ),
       if (c.keys.isEmpty) const Panel(child: Text('등록한 답안지 없음')),
       for (final k in c.keys)

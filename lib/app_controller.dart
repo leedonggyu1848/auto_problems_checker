@@ -15,6 +15,7 @@ import 'domain/editor_draft.dart';
 import 'domain/grading_engine.dart';
 import 'domain/grading_queue.dart';
 import 'domain/grading_status.dart';
+import 'domain/limits.dart';
 import 'domain/models.dart';
 import 'domain/state_migration.dart';
 
@@ -421,21 +422,69 @@ class AppController extends ChangeNotifier {
     return sheet;
   }
 
-  /// Sends a saved sheet's photos once and keeps the extracted reference
+  /// Saves answer-key [text] typed or pasted for [exam] without calling any
+  /// API; it is extracted later like saved photos.
+  Future<KeySheet> saveKeyText(String exam, String text) async {
+    if (exam.trim().isEmpty) throw const FormatException('문제 이름을 입력하세요.');
+    _checkKeyText(text);
+    final sheet = KeySheet(
+      id: newId(),
+      exam: exam.trim(),
+      imagePaths: const [],
+      savedAt: DateTime.now(),
+      text: text.trim(),
+    );
+    await _replaceSheets([sheet, ...keySheets]);
+    return sheet;
+  }
+
+  void _checkKeyText(String text) {
+    if (text.trim().isEmpty) throw const FormatException('정답지 글자를 입력하세요.');
+    if (text.trim().length > maxKeyTextChars) {
+      throw const FormatException(
+        '정답지 글자가 $maxKeyTextChars자를 넘습니다. 나눠서 입력하세요.',
+      );
+    }
+  }
+
+  /// Replaces a text sheet's text; like new photos, the sheet goes back to
+  /// waiting for extraction.
+  Future<void> replaceSheetText(String id, String text) async {
+    _checkKeyText(text);
+    keySheets.firstWhere((k) => k.id == id && k.text != null);
+    await _updateSheet(
+      id,
+      (k) =>
+          k.copyWith(text: text.trim(), items: () => null, error: () => null),
+    );
+  }
+
+  /// Sends a saved sheet's photos or text once and keeps the extracted reference
   /// on it for review; a failure stays on the sheet with its reason.
   Future<void> extractSheet(String id) async {
     final c = _config;
     final sheet = keySheets.firstWhere((k) => k.id == id);
     final List<KeyItem> items;
     try {
-      final photos = [
-        for (final path in sheet.imagePaths) await File(path).readAsBytes(),
-      ];
-      items = parseKeyReference(await provider.readKey(c, photos)).items;
+      final String reply;
+      if (sheet.text case final text?) {
+        reply = await provider.readKeyText(c, text);
+      } else {
+        final photos = [
+          for (final path in sheet.imagePaths) await File(path).readAsBytes(),
+        ];
+        reply = await provider.readKey(c, photos);
+      }
+      items = parseKeyReference(reply).items;
     } catch (e) {
       await _updateSheet(
         id,
-        (k) => k.copyWith(error: () => userMessage(e, '저장된 사진을 읽지 못했습니다.')),
+        (k) => k.copyWith(
+          error: () => userMessage(
+            e,
+            sheet.text != null ? '정답지 글자를 읽지 못했습니다.' : '저장된 사진을 읽지 못했습니다.',
+          ),
+        ),
       );
       rethrow;
     }

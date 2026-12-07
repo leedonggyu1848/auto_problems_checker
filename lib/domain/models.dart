@@ -316,6 +316,10 @@ class KeySheet {
   final List<String> imagePaths;
   final DateTime savedAt;
 
+  /// Answer-key text typed or pasted instead of photos; null for a photo
+  /// sheet. A text sheet has no [imagePaths].
+  final String? text;
+
   /// Extracted reference under review (may still hold `_` answers); null
   /// until extraction succeeds.
   final List<KeyItem>? items;
@@ -327,6 +331,7 @@ class KeySheet {
     required this.exam,
     required this.imagePaths,
     required this.savedAt,
+    this.text,
     this.items,
     this.error,
   });
@@ -334,6 +339,7 @@ class KeySheet {
     String? exam,
     List<String>? imagePaths,
     DateTime? savedAt,
+    String? text,
     List<KeyItem>? Function()? items,
     String? Function()? error,
   }) => KeySheet(
@@ -341,6 +347,7 @@ class KeySheet {
     exam: exam ?? this.exam,
     imagePaths: imagePaths ?? this.imagePaths,
     savedAt: savedAt ?? this.savedAt,
+    text: text ?? this.text,
     items: items == null ? this.items : items(),
     error: error == null ? this.error : error(),
   );
@@ -350,6 +357,7 @@ class KeySheet {
     'exam': exam,
     'imagePaths': imagePaths,
     'savedAt': savedAt.toIso8601String(),
+    if (text != null) 'text': text,
     if (items != null) 'items': [for (final i in items!) i.toJson()],
     if (error != null) 'error': error,
   };
@@ -358,6 +366,7 @@ class KeySheet {
     exam: j['exam'] as String,
     imagePaths: readImagePaths(j),
     savedAt: DateTime.parse(j['savedAt'] as String),
+    text: j['text'] as String?,
     items: j['items'] is List
         ? [
             for (final i in j['items'] as List)

@@ -386,12 +386,10 @@ class AppController extends ChangeNotifier {
         ? imagePaths
         : await store.saveKeyPages(name, photos);
     final key = AnswerKey(newId(), name, validatedItems, imagePaths: paths);
-    try {
-      await _commit(() => _registerKey(key));
-    } catch (_) {
-      if (photos.isNotEmpty) await store.deletePages(paths);
-      rethrow;
-    }
+    await _saveWithNewPages(
+      photos.isEmpty ? const [] : paths,
+      () => _commit(() => _registerKey(key)),
+    );
   }
 
   List<KeyItem> _validatedKeyItems(List<KeyItem> items) {
@@ -451,12 +449,7 @@ class AppController extends ChangeNotifier {
       imagePaths: paths,
       savedAt: DateTime.now(),
     );
-    try {
-      await _replaceSheets([sheet, ...keySheets]);
-    } catch (_) {
-      await store.deletePages(paths);
-      rethrow;
-    }
+    await _saveWithNewPages(paths, () => _replaceSheets([sheet, ...keySheets]));
     return sheet;
   }
 
@@ -584,17 +577,15 @@ class AppController extends ChangeNotifier {
     if (photos.isEmpty) throw const FormatException('정답지 사진을 추가하세요.');
     final sheet = keySheets.firstWhere((k) => k.id == id);
     final paths = await store.saveKeyPages(sheet.exam, photos);
-    try {
-      await _updateSheet(
+    await _saveWithNewPages(
+      paths,
+      () => _updateSheet(
         id,
         (k) =>
             k.copyWith(imagePaths: paths, items: () => null, error: () => null),
-      );
-    } catch (_) {
-      await store.deletePages(paths);
-      rethrow;
-    }
-    await store.deletePages(sheet.imagePaths);
+      ),
+    );
+    await _deleteUnreferenced(sheet.imagePaths);
   }
 
   /// Deletes a sheet and its photos.
@@ -764,7 +755,10 @@ class AppController extends ChangeNotifier {
       imagePaths: saved.paths,
       savedAt: DateTime.now(),
     );
-    await _replaceSubmissions([submission, ...submissions]);
+    await _saveWithNewPages(
+      saved.paths,
+      () => _replaceSubmissions([submission, ...submissions]),
+    );
     return submission;
   }
 
@@ -907,15 +901,13 @@ class AppController extends ChangeNotifier {
     if (pages.isEmpty) throw const FormatException('답안 사진을 한 장 이상 선택하세요.');
     final s = submissions.firstWhere((s) => s.id == submissionId);
     final paths = await store.savePagesBeside(s.imagePaths, pages);
-    try {
-      await _update(
+    await _saveWithNewPages(
+      paths,
+      () => _update(
         s.id,
         (s) => s.copyWith(imagePaths: paths, error: () => null),
-      );
-    } catch (_) {
-      await store.deletePages(paths);
-      rethrow;
-    }
+      ),
+    );
     await _deleteUnreferenced(s.imagePaths);
   }
 
@@ -955,6 +947,18 @@ class AppController extends ChangeNotifier {
         if (gone.contains(r.id)) ...r.imagePaths,
     ]);
     return gone.length;
+  }
+
+  Future<void> _saveWithNewPages(
+    List<String> newPaths,
+    Future<void> Function() save,
+  ) async {
+    try {
+      await save();
+    } catch (_) {
+      if (newPaths.isNotEmpty) await _deleteUnreferenced(newPaths);
+      rethrow;
+    }
   }
 
   Set<String> _referencedImagePaths() => {

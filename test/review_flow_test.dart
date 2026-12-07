@@ -4,39 +4,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/grading_list.dart';
 import 'package:wordmark/ui/result_screen.dart';
 import 'package:wordmark/ui/widgets.dart';
 
 import 'memory_draft_store.dart';
 
-GradeResult result(String id, String student, {bool checked = false}) =>
-    GradeResult(
-      id: id,
-      exam: 'Exam',
-      student: student,
-      imagePaths: const [],
-      date: DateTime(2026, 12, 4),
-      checked: checked,
-      items: const [
-        GradeItem(
-          index: 1,
-          expected: 'apple',
-          read: 'apple',
-          automaticCorrect: true,
-        ),
-        GradeItem(
-          index: 2,
-          expected: 'pear',
-          read: 'paer',
-          automaticCorrect: false,
-        ),
-      ],
-    );
-
-Submission submission(String id, String student, int attempt) => Submission(
+GradeResult result(
+  String id,
+  String student, {
+  String exam = 'Exam',
+  bool checked = false,
+}) => GradeResult(
   id: id,
-  exam: 'Exam',
+  exam: exam,
+  student: student,
+  imagePaths: const [],
+  date: DateTime(2026, 12, 4),
+  checked: checked,
+  items: const [
+    GradeItem(
+      index: 1,
+      expected: 'apple',
+      read: 'apple',
+      automaticCorrect: true,
+    ),
+    GradeItem(
+      index: 2,
+      expected: 'pear',
+      read: 'paer',
+      automaticCorrect: false,
+    ),
+  ],
+);
+
+Submission submission(
+  String id,
+  String student,
+  int attempt, {
+  String exam = 'Exam',
+}) => Submission(
+  id: id,
+  exam: exam,
   student: student,
   attempt: attempt,
   imagePaths: const [],
@@ -153,25 +164,222 @@ void main() {
     expect(again.uncheckedResults, isEmpty);
   });
 
-  test('unchecked results follow the grading list order', () {
-    final c = AppController(
-      LocalStore(Directory.systemTemp),
-      draftStore: MemoryDraftStore(),
+  test('groupSubmissions preserves first-seen exam and student order and sorts attempts ascending without mutating input', () {
+    final input = [
+      submission('e2-lee-2', '이서연', 2, exam: '2과'),
+      submission('e1-kim-3', '김민수', 3, exam: '1과'),
+      submission('e2-kim-1', '김민수', 1, exam: '2과'),
+      submission('e2-lee-1', '이서연', 1, exam: '2과'),
+      submission('e1-lee-1', '이서연', 1, exam: '1과'),
+      submission('e1-kim-1', '김민수', 1, exam: '1과'),
+      submission('e1-kim-2', '김민수', 2, exam: '1과'),
+    ];
+    final originalIds = [for (final s in input) s.id];
+
+    final grouped = groupSubmissions(input);
+
+    expect([for (final s in input) s.id], originalIds);
+    expect(grouped.keys.toList(), ['2과', '1과']);
+    expect(grouped['2과']!.keys.toList(), ['이서연', '김민수']);
+    expect(
+      [for (final s in grouped['2과']!['이서연']!) s.id],
+      ['e2-lee-1', 'e2-lee-2'],
     );
-    c.submissions = [
-      submission('b2', 'Lee', 2),
-      submission('a1', 'Kim', 1),
-      submission('b1', 'Lee', 1),
-      submission('c1', 'Park', 1),
-    ];
-    c.results = [
-      result('a1', 'Kim'),
-      result('b1', 'Lee'),
-      result('b2', 'Lee'),
-      result('c1', 'Park', checked: true),
-    ];
-    expect([for (final r in c.uncheckedResults) r.id], ['b1', 'b2', 'a1']);
+    expect([for (final s in grouped['2과']!['김민수']!) s.id], ['e2-kim-1']);
+    expect(grouped['1과']!.keys.toList(), ['김민수', '이서연']);
+    expect(
+      [for (final s in grouped['1과']!['김민수']!) s.id],
+      ['e1-kim-1', 'e1-kim-2', 'e1-kim-3'],
+    );
+    expect([for (final s in grouped['1과']!['이서연']!) s.id], ['e1-lee-1']);
+    expect(groupSubmissions(const []), isEmpty);
   });
+
+  testWidgets(
+    'grading list and unchecked results share exam, student, and attempt ordering across retakes and checked results',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('shared-order');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+
+      final allSubmissions = [
+        submission('e3-park-1', '박지훈', 1, exam: '3과'),
+        submission('e2-lee-1', '이서연', 1, exam: '2과'),
+        submission('e2-kim-3', '김민수', 3, exam: '2과'),
+        submission('e1-choi-2', '최유진', 2, exam: '1과'),
+        submission('e2-lee-2', '이서연', 2, exam: '2과'),
+        submission('e2-kim-1', '김민수', 1, exam: '2과'),
+        submission('e2-kim-2', '김민수', 2, exam: '2과'),
+        submission('e1-kim-1', '김민수', 1, exam: '1과'),
+        submission('e1-lee-1', '이서연', 1, exam: '1과'),
+        submission('e1-choi-1', '최유진', 1, exam: '1과'),
+        submission('e3-han-2', '한지민', 2, exam: '3과'),
+        submission('e3-han-1', '한지민', 1, exam: '3과'),
+      ];
+      c.submissions = allSubmissions;
+      await tester.runAsync(() async {
+        for (final r in [
+          result('e3-park-1', '박지훈', exam: '3과', checked: true),
+          result('e2-lee-1', '이서연', exam: '2과', checked: true),
+          result('e2-kim-3', '김민수', exam: '2과'),
+          result('e1-choi-2', '최유진', exam: '1과'),
+          result('e2-lee-2', '이서연', exam: '2과'),
+          result('e2-kim-1', '김민수', exam: '2과'),
+          result('e2-kim-2', '김민수', exam: '2과', checked: true),
+          result('e1-lee-1', '이서연', exam: '1과'),
+          result('e1-choi-1', '최유진', exam: '1과'),
+          result('e3-han-2', '한지민', exam: '3과'),
+          result('e3-han-1', '한지민', exam: '3과'),
+        ]) {
+          await c.saveResult(r, select: false);
+        }
+      });
+
+      final idByKey = {
+        for (final s in allSubmissions)
+          ('submission', s.exam, s.student, s.attempt): s.id,
+      };
+
+      List<String> renderedSubmissionOrder() {
+        final entries = <({String id, double dy})>[];
+        for (final element in find.byType(ListTile).evaluate()) {
+          final key = element.widget.key;
+          if (key is ValueKey<(String, String, String, int)>) {
+            entries.add((
+              id: idByKey[key.value]!,
+              dy: tester.getTopLeft(find.byKey(key)).dy,
+            ));
+          }
+        }
+        final inTreeOrder = [for (final e in entries) e.id];
+        final inVerticalOrder = [
+          for (final e in [...entries]..sort((a, b) => a.dy.compareTo(b.dy)))
+            e.id,
+        ];
+        expect(inVerticalOrder, inTreeOrder);
+        return inVerticalOrder;
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(renderedSubmissionOrder(), [
+        'e3-park-1',
+        'e3-han-1',
+        'e3-han-2',
+        'e2-lee-1',
+        'e2-lee-2',
+        'e2-kim-1',
+        'e2-kim-2',
+        'e2-kim-3',
+        'e1-choi-1',
+        'e1-choi-2',
+        'e1-kim-1',
+        'e1-lee-1',
+      ]);
+
+      const expectedUncheckedOrder = [
+        'e2-kim-1',
+        'e2-kim-3',
+        'e2-lee-2',
+        'e1-choi-1',
+        'e1-choi-2',
+        'e1-lee-1',
+        'e3-han-1',
+        'e3-han-2',
+      ];
+      expect([
+        for (final r in c.uncheckedResults) r.id,
+      ], expectedUncheckedOrder);
+
+      await tester.tap(
+        find.widgetWithText(
+          ChoiceChip,
+          '${GradingListFilter.unchecked.label} 8',
+        ),
+      );
+      await tester.pump();
+      expect(renderedSubmissionOrder(), expectedUncheckedOrder);
+
+      // ResultScreen's unchecked queue and next-button progression follow the same shared ordering at every step.
+      c.current = c.results.firstWhere(
+        (r) => r.id == expectedUncheckedOrder.first,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: c,
+              builder: (context, _) =>
+                  ResultScreen(controller: c, onNext: () {}),
+            ),
+          ),
+        ),
+      );
+
+      List<String> renderedNextIds() => [
+        for (final element in find.byType(ListTile).evaluate())
+          if (element.widget.key case ValueKey<(String, String)>(
+            value: ('next', final id),
+          ))
+            id,
+      ];
+
+      expect(renderedNextIds(), expectedUncheckedOrder.sublist(1));
+
+      final visited = <String>[c.current!.id];
+      while (c.uncheckedResults.length > 1) {
+        final queue = [for (final r in c.uncheckedResults) r.id];
+        final at = queue.indexOf(c.current!.id);
+        final remainingInOrder = [...queue.skip(at + 1), ...queue.take(at)];
+        expect(renderedNextIds(), remainingInOrder);
+
+        final nextId = remainingInOrder.first;
+        final nextStudent = c.results.firstWhere((r) => r.id == nextId).student;
+        await tester.runAsync(() async {
+          await tester.tap(
+            find.widgetWithText(FilledButton, '확인 · 다음 $nextStudent'),
+          );
+          for (var i = 0; i < 100 && (c.current?.id != nextId || c.busy); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        await tester.pump();
+        visited.add(c.current!.id);
+      }
+      expect(visited, [
+        'e2-kim-1',
+        'e2-kim-3',
+        'e2-lee-2',
+        'e3-han-1',
+        'e3-han-2',
+        'e1-choi-1',
+        'e1-choi-2',
+        'e1-lee-1',
+      ]);
+      expect(find.widgetWithText(FilledButton, '확인 완료'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('checking moves to the next unchecked result', (tester) async {
     tester.view.physicalSize = const Size(1300, 2400);

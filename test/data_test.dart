@@ -514,6 +514,23 @@ void main() {
       );
     },
   );
+  test('editing a sheet preserves photos used by a registered key', () async {
+    final dir = await Directory.systemTemp.createTemp('wordmark-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final c = AppController(LocalStore(dir));
+    final original = jpeg(10);
+    final sheet = await c.saveKeySheet('Day 1', [original]);
+    await c.addKey(
+      'Day 1',
+      keyItems({1: 'apple'}),
+      imagePaths: sheet.imagePaths,
+    );
+
+    await c.replaceSheetPhotos(sheet.id, [jpeg(12)]);
+
+    expect(c.keySheets.single.imagePaths, isNot(sheet.imagePaths));
+    expect(await File(c.keys.single.imagePaths.single).readAsBytes(), original);
+  });
   test('edited submission photos stay in the attempt folder', () async {
     final dir = await Directory.systemTemp.createTemp('wordmark-test');
     addTearDown(() => dir.delete(recursive: true));
@@ -528,8 +545,9 @@ void main() {
     );
     expect(s.imagePaths.any((p) => File(p).existsSync()), isFalse);
 
-    final graded = await c.saveSubmission('Day 1', 'Jun', [jpeg(10)]);
-    c.results = [
+    final original = jpeg(10);
+    final graded = await c.saveSubmission('Day 1', 'Jun', [original]);
+    await c.saveResult(
       GradeResult(
         id: graded.id,
         exam: 'Day 1',
@@ -538,7 +556,7 @@ void main() {
         date: DateTime(2026),
         items: const [],
       ),
-    ];
+    );
     await c.replaceSubmissionPhotos(graded.id, [jpeg(12), jpeg(14)]);
     final regraded = c.submissions.firstWhere((x) => x.id == graded.id);
     expect(regraded.imagePaths, hasLength(2));
@@ -551,7 +569,11 @@ void main() {
     expect(c.isGraded(regraded), isTrue);
     await c.replaceSubmissionPhotos(graded.id, [jpeg(16)]);
     expect(regraded.imagePaths.any((p) => File(p).existsSync()), isFalse);
-    expect(File(graded.imagePaths.single).existsSync(), isTrue);
+    final restarted = AppController(LocalStore(dir));
+    await restarted.initialize();
+    final result = restarted.results.single;
+    expect(result.imagePaths, graded.imagePaths);
+    expect(await File(result.imagePaths.single).readAsBytes(), original);
     expect(
       File(c.submissions.firstWhere((s) => s.id == graded.id).imagePaths.single)
           .existsSync(),

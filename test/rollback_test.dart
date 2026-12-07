@@ -104,6 +104,28 @@ Future<void> waitForSubmission(AppController controller, String student) async {
 }
 
 void main() {
+  test('a failed submission save removes the new record and photos', () async {
+    final (c, store, root) = await setUpController();
+    final existing = await c.saveSubmission('Exam', 'Student', [photo]);
+    final gate = store.holdNext();
+    final saving = expectLater(
+      c.saveSubmission('Exam', 'Student', [photo, photo]),
+      throwsA(same(failure)),
+    );
+    await store.held;
+    final pending = c.submissions.first;
+    gate.completeError(failure);
+    await saving;
+
+    expect(c.submissions.map((s) => s.id), [existing.id]);
+    expect((await reload(root)).submissions.map((s) => s.id), [existing.id]);
+    expect(pending.imagePaths, hasLength(2));
+    for (final path in pending.imagePaths) {
+      expect(await File(path).exists(), isFalse, reason: path);
+    }
+    expect(await File(existing.imagePaths.single).readAsBytes(), photo);
+  });
+
   test('a failed grading save keeps a submission saved meanwhile', () async {
     final provider = HoldingGrader();
     final (c, store, root) = await setUpController(provider);

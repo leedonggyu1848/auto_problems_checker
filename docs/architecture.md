@@ -15,6 +15,8 @@ Two structures were considered: screens calling HTTP and files directly, or scre
 - `app_controller.dart`: loading, mutations, failure recovery, and persistence. Student photos are saved as submissions without any API call; answer keys are linked per exam name (`examKeys`; an exam without a link uses the key with the same name), and grading is sent on demand. A result reuses its submission id.
 - `ui/`: adaptive navigation and feature screens. Widgets own only temporary input and selection state.
 
+AppController writes new photos before saving the records that reference them. If the state save fails, the controller rolls back the record changes and removes unreferenced files written by that operation. After a photo replacement succeeds, it removes old files only when no record references them.
+
 Free-layout photos keep whole-page context. This version resizes and JPEG-encodes images locally without OCR, automatic question crops, perspective correction, or sprite packing. Whole-page previews are explicit before upload. Token savings are not guaranteed. Original files remain available for result inspection and retry. There is no automatic second inference or automatic request retry.
 
 A successful response with ambiguous, malformed, missing, or near-matching words produces wrong items with reasons. A failed HTTP request produces a recoverable error, not a zero score. Results snapshot the selected key and original photo. Changed answer keys do not rewrite previous results.

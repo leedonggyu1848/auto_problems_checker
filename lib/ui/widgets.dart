@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/photo_export.dart';
+
 const ink = Color(0xff20362d),
     green = Color(0xff294f3b),
     background = Color(0xfff5f6f2);
@@ -299,13 +301,46 @@ class TwoColumns extends StatelessWidget {
 
 class OriginalViewer extends StatefulWidget {
   final List<String> paths;
-  const OriginalViewer(this.paths, {super.key});
+  final String exportName;
+  const OriginalViewer(this.paths, {this.exportName = '사진', super.key});
   @override
   State<OriginalViewer> createState() => _OriginalViewerState();
 }
 
+enum _PhotoExport { savePage, saveAll, sharePage, shareAll }
+
 class _OriginalViewerState extends State<OriginalViewer> {
+  final _exportMenu = GlobalKey();
   var page = 0;
+  var _exporting = false;
+  String? _exportMessage;
+
+  Future<void> _export(_PhotoExport action) async {
+    if (_exporting) return;
+    final box = _exportMenu.currentContext!.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero) & box.size;
+    setState(() {
+      _exporting = true;
+      _exportMessage = null;
+    });
+    final message = await exportPhotos(
+      paths: widget.paths,
+      name: widget.exportName,
+      page: switch (action) {
+        _PhotoExport.savePage || _PhotoExport.sharePage => page,
+        _PhotoExport.saveAll || _PhotoExport.shareAll => null,
+      },
+      share:
+          action == _PhotoExport.sharePage || action == _PhotoExport.shareAll,
+      shareOrigin: origin,
+    );
+    if (!mounted) return;
+    setState(() {
+      _exporting = false;
+      _exportMessage = message;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = widget.paths.length;
@@ -338,6 +373,33 @@ class _OriginalViewerState extends State<OriginalViewer> {
                       tooltip: '다음 페이지',
                     ),
                   ],
+                  PopupMenuButton<_PhotoExport>(
+                    key: _exportMenu,
+                    enabled: count > 0 && !_exporting,
+                    tooltip: '사진 내보내기',
+                    icon: const Icon(Icons.ios_share),
+                    onSelected: _export,
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: _PhotoExport.savePage,
+                        child: Text(count > 1 ? '현재 페이지 저장' : '갤러리에 저장'),
+                      ),
+                      if (count > 1)
+                        const PopupMenuItem(
+                          value: _PhotoExport.saveAll,
+                          child: Text('모든 페이지 저장'),
+                        ),
+                      PopupMenuItem(
+                        value: _PhotoExport.sharePage,
+                        child: Text(count > 1 ? '현재 페이지 공유' : '공유'),
+                      ),
+                      if (count > 1)
+                        const PopupMenuItem(
+                          value: _PhotoExport.shareAll,
+                          child: Text('모든 페이지 공유'),
+                        ),
+                    ],
+                  ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
@@ -346,6 +408,15 @@ class _OriginalViewerState extends State<OriginalViewer> {
                 ],
               ),
             ),
+            if (_exporting) const LinearProgressIndicator(),
+            if (_exportMessage case final message?)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Text(message),
+                ),
+              ),
             Expanded(
               child: count == 0
                   ? const Center(child: Text('원본 사진을 열 수 없습니다.'))

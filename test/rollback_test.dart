@@ -15,6 +15,7 @@ class GatedStore extends LocalStore {
   GatedStore(super.root);
   Completer<void>? _gate;
   final _held = Completer<void>();
+  int saveCalls = 0;
 
   /// Holds the next save; completes [held] once that save has started.
   Completer<void> holdNext() => _gate = Completer<void>();
@@ -22,6 +23,7 @@ class GatedStore extends LocalStore {
 
   @override
   Future<void> save(Map<String, dynamic> state) async {
+    saveCalls++;
     final gate = _gate;
     _gate = null;
     if (gate != null) {
@@ -225,6 +227,49 @@ void main() {
     final restarted = await reload(root);
     expect(restarted.keys.single.items.single.context, contains("pear"));
     expect(restarted.examKeys, {'Exam': first.id});
+  });
+
+  test('a failed sheet confirmation rolls back and retry saves once', () async {
+    final (c, store, root) = await setUpController();
+    final previousKey = c.keys.single;
+    final sheet = await c.saveKeySheet('Exam', [photo]);
+    final items = keyItems({1: 'book'});
+    await c.updateSheetItems(sheet.id, items);
+    final reviewedSheet = c.keySheets.single;
+    final file = File(sheet.imagePaths.single);
+
+    final gate = store.holdNext();
+    final confirming = expectLater(
+      c.confirmSheet(sheet.id, items),
+      throwsA(same(failure)),
+    );
+    await store.held;
+    gate.completeError(failure);
+    await confirming;
+
+    expect(c.keys, [previousKey]);
+    expect(c.examKeys, {'Exam': previousKey.id});
+    expect(c.keySheets, [reviewedSheet]);
+    expect(await file.readAsBytes(), photo);
+    final failedState = await reload(root);
+    expect(failedState.keys.map((k) => k.id), [previousKey.id]);
+    expect(failedState.examKeys, c.examKeys);
+    expect(failedState.keySheets.single.toJson(), reviewedSheet.toJson());
+
+    final savesBeforeRetry = store.saveCalls;
+    await c.confirmSheet(sheet.id, items);
+
+    expect(store.saveCalls - savesBeforeRetry, 1);
+    final savedState = await reload(root);
+    expect(savedState.keySheets, isEmpty);
+    expect(savedState.keys, hasLength(2));
+    final confirmed = savedState.keys.singleWhere(
+      (k) => k.id != previousKey.id,
+    );
+    expect(savedState.examKeys, {'Exam': confirmed.id});
+    expect(confirmed.contexts, {1: 'book'});
+    expect(confirmed.imagePaths, sheet.imagePaths);
+    expect(await file.readAsBytes(), photo);
   });
 
   group('restoreById', () {

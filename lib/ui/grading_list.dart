@@ -35,6 +35,23 @@ String elapsedLabel(Duration d) {
   return '$s초';
 }
 
+/// Display status of [s] in the grading list, shared by filters, counts, and rows.
+SubmissionStatus submissionStatusOf(AppController c, Submission s) {
+  if (c.isGrading(s.id)) {
+    return c.gradingStatus(s.id) == GradingStatus.waiting
+        ? SubmissionStatus.queued
+        : SubmissionStatus.sending;
+  }
+  if (s.error != null) return SubmissionStatus.failed;
+  if (c.results.where((r) => r.id == s.id).firstOrNull case final result?) {
+    return result.checked
+        ? SubmissionStatus.checked
+        : SubmissionStatus.unchecked;
+  }
+  if (c.keyFor(s) == null) return SubmissionStatus.unlinked;
+  return SubmissionStatus.notRequested;
+}
+
 /// Saved answers grouped by exam: each exam links one answer key, and
 /// grading is sent per student or for a whole exam.
 class GradingList extends StatefulWidget {
@@ -137,23 +154,6 @@ class _GradingListState extends State<GradingList> {
     if (!await confirmSend(photos)) return;
     c.requestGrading([for (final s in targets) s.id]);
     if (mounted) setState(() => selected.removeAll(targets.map((s) => s.id)));
-  }
-
-  GradingListFilter statusOf(Submission s) {
-    final c = widget.controller;
-    if (c.isGrading(s.id)) {
-      return c.gradingStatus(s.id) == GradingStatus.waiting
-          ? GradingListFilter.queued
-          : GradingListFilter.sending;
-    }
-    if (s.error != null) return GradingListFilter.failed;
-    if (c.isGraded(s)) {
-      return c.isUnchecked(s)
-          ? GradingListFilter.unchecked
-          : GradingListFilter.checked;
-    }
-    if (c.keyFor(s) == null) return GradingListFilter.unlinked;
-    return GradingListFilter.notRequested;
   }
 
   Future<bool> confirmSend(int photos) async =>
@@ -260,14 +260,21 @@ class _GradingListState extends State<GradingList> {
         .where((s) => c.keyFor(s) != null && !c.isGrading(s.id))
         .length;
     final deletable = chosen.any((s) => c.isGrading(s.id)) ? 0 : chosen.length;
-    final counts = {for (final f in GradingListFilter.values) f: 0};
+    final statuses = <String, SubmissionStatus>{};
+    final statusCounts = {
+      for (final status in SubmissionStatus.values) status: 0,
+    };
     for (final s in c.submissions) {
-      counts[statusOf(s)] = counts[statusOf(s)]! + 1;
+      final status = statuses[s.id] = submissionStatusOf(c, s);
+      statusCounts[status] = statusCounts[status]! + 1;
     }
-    counts[GradingListFilter.all] = c.submissions.length;
+    final counts = {
+      for (final f in GradingListFilter.values)
+        f: f.status == null ? c.submissions.length : statusCounts[f.status!]!,
+    };
     final query = normalizeStudentName(search.text);
     final shown = c.submissions
-        .where((s) => filter == GradingListFilter.all || statusOf(s) == filter)
+        .where((s) => filter.matches(statuses[s.id]!))
         .where((s) => normalizeStudentName(s.student).contains(query))
         .where(
           (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
@@ -306,6 +313,7 @@ class _GradingListState extends State<GradingList> {
               controller: c,
               exam: exam,
               students: students,
+              statuses: statuses,
               onGradeExam: (ready) => gradeMany(ready, exam: exam),
               onGrade: gradeOne,
               onDelete: delete,
@@ -506,6 +514,7 @@ class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
   final Map<String, List<Submission>> students;
+  final Map<String, SubmissionStatus> statuses;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
   final VoidCallback onResult, onToggle;
@@ -518,6 +527,7 @@ class _ExamGroup extends StatelessWidget {
     required this.controller,
     required this.exam,
     required this.students,
+    required this.statuses,
     required this.onGradeExam,
     required this.onGrade,
     required this.onDelete,
@@ -621,6 +631,7 @@ class _ExamGroup extends StatelessWidget {
               key: returnTarget?.id == s.id ? returnTarget!.key : null,
               controller: c,
               submission: s,
+              status: statuses[s.id]!,
               onGrade: () => onGrade(s),
               onDelete: () => onDelete(s),
               onEdit: () => onEdit(s),
@@ -731,6 +742,7 @@ class _ExamGroup extends StatelessWidget {
 class _SubmissionTile extends StatelessWidget {
   final AppController controller;
   final Submission submission;
+  final SubmissionStatus status;
   final VoidCallback onGrade, onDelete, onEdit, onResult;
   final bool checked;
 
@@ -741,6 +753,7 @@ class _SubmissionTile extends StatelessWidget {
     required this.onCheck,
     required this.controller,
     required this.submission,
+    required this.status,
     required this.onGrade,
     required this.onDelete,
     required this.onEdit,
@@ -752,41 +765,38 @@ class _SubmissionTile extends StatelessWidget {
     final c = controller, s = submission;
     final linked = c.keyFor(s) != null && c.config != null;
     final result = c.results.where((r) => r.id == s.id).firstOrNull;
-    final grading = c.isGrading(s.id);
-    final failed = !grading && s.error != null;
-    final elapsed = c.sendingElapsed(s.id);
-    final (icon, color, status) = grading
-        ? (
-            c.gradingStatus(s.id) == GradingStatus.waiting
-                ? Icons.schedule
-                : Icons.hourglass_top,
-            reviewColor,
-            [
-              c.gradingStatus(s.id).label,
-              if (elapsed != null) elapsedLabel(elapsed),
-            ].join(' · '),
-          )
-        : failed
-        ? (Icons.error_outline, failureColor, GradingListFilter.failed.label)
-        : result != null && result.checked
-        ? (
-            Icons.check_circle,
-            green,
-            '${result.score.toStringAsFixed(0)}점 · ${GradingListFilter.checked.label}',
-          )
-        : result != null
-        ? (
-            Icons.rate_review_outlined,
-            reviewColor,
-            '${result.score.toStringAsFixed(0)}점 · ${GradingListFilter.unchecked.label}',
-          )
-        : c.keyFor(s) == null
-        ? (Icons.link_off, reviewColor, GradingListFilter.unlinked.label)
-        : (
-            Icons.description_outlined,
-            ink,
-            GradingListFilter.notRequested.label,
-          );
+    final (icon, color, statusText) = switch (status) {
+      SubmissionStatus.queued => (Icons.schedule, reviewColor, status.label),
+      SubmissionStatus.sending => (
+        Icons.hourglass_top,
+        reviewColor,
+        [
+          status.label,
+          if (c.sendingElapsed(s.id) case final elapsed?) elapsedLabel(elapsed),
+        ].join(' · '),
+      ),
+      SubmissionStatus.failed => (
+        Icons.error_outline,
+        failureColor,
+        status.label,
+      ),
+      SubmissionStatus.checked => (
+        Icons.check_circle,
+        green,
+        '${result!.score.toStringAsFixed(0)}점 · ${status.label}',
+      ),
+      SubmissionStatus.unchecked => (
+        Icons.rate_review_outlined,
+        reviewColor,
+        '${result!.score.toStringAsFixed(0)}점 · ${status.label}',
+      ),
+      SubmissionStatus.unlinked => (Icons.link_off, reviewColor, status.label),
+      SubmissionStatus.notRequested => (
+        Icons.description_outlined,
+        ink,
+        status.label,
+      ),
+    };
     final date = formatDate(s.savedAt, includeTime: true);
     void openResult() {
       c.current = result;
@@ -795,11 +805,9 @@ class _SubmissionTile extends StatelessWidget {
 
     return _submissionTile(
       s,
-      grading,
-      status,
+      statusText,
       icon,
       color,
-      failed,
       date,
       result,
       linked,
@@ -810,77 +818,86 @@ class _SubmissionTile extends StatelessWidget {
 
   Widget _submissionTile(
     Submission s,
-    bool grading,
-    String status,
+    String statusText,
     IconData icon,
     Color color,
-    bool failed,
     String date,
     GradeResult? result,
     bool linked,
     BuildContext context,
     VoidCallback openResult,
-  ) => ListTile(
-    key: ValueKey(('submission', s.exam, s.student, s.attempt)),
-    onTap: grading
-        ? null
-        : failed || result == null
-        ? onEdit
-        : openResult,
-    contentPadding: EdgeInsets.zero,
-    leading: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Checkbox(
-          value: checked,
-          onChanged: (v) => onCheck(v!),
-          semanticLabel: '${s.student} 선택',
-        ),
-        Tooltip(
-          message: status,
-          excludeFromSemantics: true,
-          child: Icon(icon, color: color, semanticLabel: status),
-        ),
-      ],
-    ),
-    title: Text('${s.attempt}회차'),
-    subtitle: Text(
-      failed ? s.error! : '$status · 사진 ${s.imagePaths.length}장 · $date',
-      style: TextStyle(color: failed ? failureColor : null),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (result != null)
-          OutlinedButton(onPressed: openResult, child: const Text('결과'))
-        else if (linked && !grading)
-          FilledButton(onPressed: onGrade, child: Text(failed ? '재전송' : '채점')),
-        PopupMenuButton<String>(
-          tooltip: '더 보기',
-          onSelected: (v) => switch (v) {
-            'photos' => showDialog<void>(
-              context: context,
-              builder: (_) =>
-                  OriginalViewer(s.imagePaths, exportName: '${s.student}_채점지'),
+  ) {
+    final grading = status.isGrading;
+    final failed = status == SubmissionStatus.failed;
+    return ListTile(
+      key: ValueKey(('submission', s.exam, s.student, s.attempt)),
+      onTap: switch (status) {
+        SubmissionStatus.queued || SubmissionStatus.sending => null,
+        SubmissionStatus.checked || SubmissionStatus.unchecked => openResult,
+        SubmissionStatus.failed ||
+        SubmissionStatus.unlinked ||
+        SubmissionStatus.notRequested => onEdit,
+      },
+      contentPadding: EdgeInsets.zero,
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Checkbox(
+            value: checked,
+            onChanged: (v) => onCheck(v!),
+            semanticLabel: '${s.student} 선택',
+          ),
+          Tooltip(
+            message: statusText,
+            excludeFromSemantics: true,
+            child: Icon(icon, color: color, semanticLabel: statusText),
+          ),
+        ],
+      ),
+      title: Text('${s.attempt}회차'),
+      subtitle: Text(
+        failed ? s.error! : '$statusText · 사진 ${s.imagePaths.length}장 · $date',
+        style: TextStyle(color: failed ? failureColor : null),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (result != null)
+            OutlinedButton(onPressed: openResult, child: const Text('결과'))
+          else if (linked && !grading)
+            FilledButton(
+              onPressed: onGrade,
+              child: Text(failed ? '재전송' : '채점'),
             ),
-            'edit' => onEdit(),
-            'regrade' => onGrade(),
-            'delete' => onDelete(),
-            _ => null,
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
-            if (!grading)
-              const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
-            if (result != null && linked && !grading)
-              const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
-            if (!grading)
-              const PopupMenuItem(value: 'delete', child: Text('삭제')),
-          ],
-        ),
-      ],
-    ),
-  );
+          PopupMenuButton<String>(
+            tooltip: '더 보기',
+            onSelected: (v) => switch (v) {
+              'photos' => showDialog<void>(
+                context: context,
+                builder: (_) => OriginalViewer(
+                  s.imagePaths,
+                  exportName: '${s.student}_채점지',
+                ),
+              ),
+              'edit' => onEdit(),
+              'regrade' => onGrade(),
+              'delete' => onDelete(),
+              _ => null,
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
+              if (!grading)
+                const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+              if (result != null && linked && !grading)
+                const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
+              if (!grading)
+                const PopupMenuItem(value: 'delete', child: Text('삭제')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

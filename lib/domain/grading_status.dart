@@ -19,10 +19,8 @@ enum GradingStatus {
   const GradingStatus(this.label);
 }
 
-/// Status categories available in the grading list.
-enum GradingListFilter {
-  all('전체'),
-
+/// Display status of one submission in the grading list.
+enum SubmissionStatus {
   /// Linked to a key, never requested and not graded yet.
   notRequested(StatusLabel.notRequested),
 
@@ -39,5 +37,33 @@ enum GradingListFilter {
   checked(StatusLabel.checked);
 
   final String label;
-  const GradingListFilter(this.label);
+  const SubmissionStatus(this.label);
+
+  bool get isGrading => this == queued || this == sending;
+}
+
+/// Status categories available in the grading list.
+enum GradingListFilter {
+  all,
+
+  /// Linked to a key, never requested and not graded yet.
+  notRequested(SubmissionStatus.notRequested),
+
+  /// Reserved in a running batch, waiting for a free send slot.
+  queued(SubmissionStatus.queued),
+  sending(SubmissionStatus.sending),
+  unlinked(SubmissionStatus.unlinked),
+  failed(SubmissionStatus.failed),
+
+  /// Graded, and no teacher has checked the result yet.
+  unchecked(SubmissionStatus.unchecked),
+
+  /// Graded and checked on the result screen.
+  checked(SubmissionStatus.checked);
+
+  final SubmissionStatus? status;
+  const GradingListFilter([this.status]);
+
+  String get label => status?.label ?? '전체';
+  bool matches(SubmissionStatus value) => status == null || status == value;
 }

@@ -746,4 +746,380 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('submissionStatusOf preserves priority across re-sends, failures, results, and key links', () async {
+    expect({
+      for (final f in GradingListFilter.values)
+        if (f.status != null) f.status!,
+    }, SubmissionStatus.values.toSet());
+    for (final status in SubmissionStatus.values) {
+      expect(GradingListFilter.all.matches(status), isTrue);
+      final matching = [
+        for (final f in GradingListFilter.values)
+          if (f != GradingListFilter.all && f.matches(status)) f,
+      ];
+      expect(matching.single.status, status);
+      expect(matching.single.label, status.label);
+    }
+
+    final root = await Directory.systemTemp.createTemp('status-priority');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final provider = HeldGrader();
+    final now = DateTime(2026, 12, 4, 9);
+    final c = AppController(LocalStore(root), provider: provider)
+      ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+      ..clock = () => now;
+    await c.addKey('Exam', keyItems({1: 'apple'}));
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 10, height: 10)),
+    );
+    final a = await c.saveSubmission('Exam', 'A', [photo]);
+    final b = await c.saveSubmission('Exam', 'B', [photo]);
+    final d = await c.saveSubmission('Exam', 'D', [photo]);
+    final unlinked = await c.saveSubmission('Other', 'U', [photo]);
+
+    Submission current(Submission s) =>
+        c.submissions.firstWhere((item) => item.id == s.id);
+
+    expect(submissionStatusOf(c, current(a)), SubmissionStatus.notRequested);
+    expect(submissionStatusOf(c, current(unlinked)), SubmissionStatus.unlinked);
+
+    Future<void> putResult(Submission s, {required bool checked}) =>
+        c.saveResult(
+          GradeResult(
+            id: s.id,
+            exam: s.exam,
+            student: s.student,
+            imagePaths: s.imagePaths,
+            date: now,
+            checked: checked,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'apple',
+                read: 'apple',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+          select: false,
+        );
+
+    await putResult(a, checked: false);
+    await putResult(b, checked: true);
+    await putResult(d, checked: true);
+    expect(submissionStatusOf(c, current(a)), SubmissionStatus.unchecked);
+    expect(submissionStatusOf(c, current(b)), SubmissionStatus.checked);
+
+    // Graded status wins over a later unlinked key.
+    await c.linkExamKey('Exam', null);
+    expect(submissionStatusOf(c, current(a)), SubmissionStatus.unchecked);
+    expect(submissionStatusOf(c, current(b)), SubmissionStatus.checked);
+    await c.linkExamKey('Exam', c.keys.single.id);
+
+    // Failure wins over a prior unchecked or checked result (and unlinked key).
+    c.submissions = [
+      for (final s in c.submissions)
+        if (s.id == a.id || s.id == b.id || s.id == d.id)
+          s.copyWith(error: () => '재전송 실패')
+        else
+          s,
+    ];
+    await c.linkExamKey('Exam', null);
+    expect(submissionStatusOf(c, current(a)), SubmissionStatus.failed);
+    expect(submissionStatusOf(c, current(b)), SubmissionStatus.failed);
+    await c.linkExamKey('Exam', c.keys.single.id);
+
+    // Active sending and queued statuses win over failure, prior result, and unlinking.
+    final grading = c
+        .gradeSubmissions([a.id, b.id, d.id])
+        .then((_) {}, onError: (_) {});
+    for (var i = 0; i < 200 && provider.calls.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await c.linkExamKey('Exam', null);
+    expect(submissionStatusOf(c, current(a)), SubmissionStatus.sending);
+    expect(submissionStatusOf(c, current(b)), SubmissionStatus.sending);
+    expect(submissionStatusOf(c, current(d)), SubmissionStatus.queued);
+
+    for (var i = 0; i < 3; i++) {
+      for (var j = 0; j < 200 && provider.calls.length <= i; j++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      provider.calls[i].complete('{"ok":[1],"wrong":[]}');
+    }
+    await grading;
+  });
+
+  testWidgets(
+    'filter counts match displayed rows including re-sending and failed re-sends of graded submissions',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 2800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final provider = HeldGrader();
+      late Directory root;
+      late AppController c;
+      late Submission notRequested,
+          unlinked,
+          unchecked,
+          checked,
+          unlinkedChecked,
+          failed,
+          regradeFailedUnchecked,
+          regradeFailedChecked,
+          regradeSending,
+          regradeSendingFromFailed,
+          regradeQueued;
+      final now = DateTime(2026, 12, 4, 9);
+
+      await tester.runAsync(() async {
+        root = await Directory.systemTemp.createTemp('grading-list-parity');
+        c = AppController(LocalStore(root), provider: provider)
+          ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+          ..clock = () => now;
+        await c.addKey('Exam', keyItems({1: 'apple'}));
+        final photo = Uint8List.fromList(
+          img.encodeJpg(img.Image(width: 10, height: 10)),
+        );
+        Future<Submission> save(String exam, String student) =>
+            c.saveSubmission(exam, student, [photo]);
+
+        notRequested = await save('Exam', 'NotRequested');
+        unlinked = await save('Other', 'Unlinked');
+        unchecked = await save('Exam', 'Unchecked');
+        checked = await save('Exam', 'Checked');
+        unlinkedChecked = await save('Other', 'UnlinkedChecked');
+        failed = await save('Exam', 'Failed');
+        regradeFailedUnchecked = await save('Exam', 'RegradeFailedUnchecked');
+        regradeFailedChecked = await save('Exam', 'RegradeFailedChecked');
+        regradeSending = await save('Exam', 'RegradeSending');
+        regradeSendingFromFailed = await save(
+          'Exam',
+          'RegradeSendingFromFailed',
+        );
+        regradeQueued = await save('Exam', 'RegradeQueued');
+
+        Future<void> putResult(Submission s, {bool isChecked = false}) =>
+            c.saveResult(
+              GradeResult(
+                id: s.id,
+                exam: s.exam,
+                student: s.student,
+                imagePaths: s.imagePaths,
+                date: now,
+                checked: isChecked,
+                items: const [
+                  GradeItem(
+                    index: 1,
+                    expected: 'apple',
+                    read: 'apple',
+                    automaticCorrect: true,
+                  ),
+                ],
+              ),
+              select: false,
+            );
+
+        await putResult(unchecked);
+        await putResult(checked, isChecked: true);
+        await putResult(unlinkedChecked, isChecked: true);
+        await putResult(regradeFailedUnchecked);
+        await putResult(regradeFailedChecked, isChecked: true);
+        await putResult(regradeSending, isChecked: true);
+        await putResult(regradeSendingFromFailed);
+        await putResult(regradeQueued, isChecked: true);
+
+        final errorIds = {
+          failed.id,
+          regradeFailedUnchecked.id,
+          regradeFailedChecked.id,
+          regradeSendingFromFailed.id,
+          regradeQueued.id,
+        };
+        c.submissions = [
+          for (final s in c.submissions)
+            if (errorIds.contains(s.id))
+              s.copyWith(error: () => '네트워크 오류로 재전송에 실패했습니다.')
+            else
+              s,
+        ];
+      });
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      late Future<void> grading;
+      await tester.runAsync(() async {
+        grading = c
+            .gradeSubmissions([
+              regradeSending.id,
+              regradeSendingFromFailed.id,
+              regradeQueued.id,
+            ])
+            .then((_) {}, onError: (_) {});
+        for (var i = 0; i < 200 && provider.calls.length < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(provider.calls, hasLength(2));
+      await tester.pump();
+
+      final expectedByFilter = <GradingListFilter, Set<Submission>>{
+        GradingListFilter.notRequested: {notRequested},
+        GradingListFilter.queued: {regradeQueued},
+        GradingListFilter.sending: {regradeSending, regradeSendingFromFailed},
+        GradingListFilter.unlinked: {unlinked},
+        GradingListFilter.failed: {
+          failed,
+          regradeFailedUnchecked,
+          regradeFailedChecked,
+        },
+        GradingListFilter.unchecked: {unchecked},
+        GradingListFilter.checked: {checked, unlinkedChecked},
+      };
+      final allExpected = {
+        for (final group in expectedByFilter.values) ...group,
+      };
+      expect(allExpected, hasLength(11));
+
+      Set<(String, String, String, int)> expectedKeys(
+        Iterable<Submission> items,
+      ) => {
+        for (final s in items) ('submission', s.exam, s.student, s.attempt),
+      };
+
+      Set<(String, String, String, int)> visibleRowKeys() => {
+        for (final tile in tester.widgetList<ListTile>(find.byType(ListTile)))
+          (tile.key! as ValueKey<(String, String, String, int)>).value,
+      };
+
+      Future<void> selectFilter(GradingListFilter target, int count) async {
+        const primary = {
+          GradingListFilter.all,
+          GradingListFilter.notRequested,
+          GradingListFilter.unchecked,
+        };
+        final label = '${target.label} $count';
+        if (primary.contains(target)) {
+          await tester.tap(find.widgetWithText(ChoiceChip, label));
+          await tester.pump();
+          await tester.pump();
+          return;
+        }
+        final moreChip = find.byWidgetPredicate(
+          (w) => w is ChoiceChip && w.tooltip == '다른 상태로 거르기',
+        );
+        await tester.tap(moreChip);
+        await tester.pump();
+        await tester.tap(find.widgetWithText(MenuItemButton, label));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Check initial "all" count and row parity.
+      expect(find.widgetWithText(ChoiceChip, '전체 11'), findsOneWidget);
+      expect(visibleRowKeys(), expectedKeys(allExpected));
+
+      // Verify row visuals for re-sent and failed-re-send graded submissions.
+      ListTile tileOf(Submission s) => tester.widget<ListTile>(
+        find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt))),
+      );
+      Icon iconOf(Submission s) {
+        final leading = tileOf(s).leading! as Row;
+        final tooltip = leading.children.whereType<Tooltip>().single;
+        return tooltip.child! as Icon;
+      }
+
+      expect(iconOf(regradeSending).icon, Icons.hourglass_top);
+      expect(iconOf(regradeSending).semanticLabel, startsWith('전송 중'));
+      expect(iconOf(regradeSendingFromFailed).icon, Icons.hourglass_top);
+      expect(iconOf(regradeQueued).icon, Icons.schedule);
+      expect(iconOf(regradeQueued).semanticLabel, '전송 대기');
+      expect(iconOf(regradeFailedChecked).icon, Icons.error_outline);
+      expect(iconOf(regradeFailedChecked).semanticLabel, '실패');
+      expect(
+        (tileOf(regradeFailedChecked).subtitle! as Text).data,
+        '네트워크 오류로 재전송에 실패했습니다.',
+      );
+      // Prior results remain accessible via the trailing button even while re-sending or failed.
+      for (final s in [
+        regradeSending,
+        regradeQueued,
+        regradeFailedUnchecked,
+        regradeFailedChecked,
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(
+              ValueKey(('submission', s.exam, s.student, s.attempt)),
+            ),
+            matching: find.text('결과'),
+          ),
+          findsOneWidget,
+          reason: s.student,
+        );
+      }
+
+      // Select every status filter and verify chip/menu count == visible rows.
+      for (final entry in expectedByFilter.entries) {
+        await selectFilter(entry.key, entry.value.length);
+        expect(
+          find.byType(ListTile),
+          findsNWidgets(entry.value.length),
+          reason: entry.key.name,
+        );
+        expect(
+          visibleRowKeys(),
+          expectedKeys(entry.value),
+          reason: entry.key.name,
+        );
+      }
+
+      await selectFilter(GradingListFilter.all, allExpected.length);
+      expect(visibleRowKeys(), expectedKeys(allExpected));
+
+      await tester.runAsync(() async {
+        for (var i = 0; i < 3; i++) {
+          for (var j = 0; j < 200 && provider.calls.length <= i; j++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          provider.calls[i].complete('{"ok":[1],"wrong":[]}');
+        }
+        await grading;
+      });
+      await tester.pumpAndSettle();
+
+      // Completed re-sends move from sending/queued to unchecked (1 + 3 = 4).
+      await selectFilter(GradingListFilter.unchecked, 4);
+      expect(
+        visibleRowKeys(),
+        expectedKeys({
+          unchecked,
+          regradeSending,
+          regradeSendingFromFailed,
+          regradeQueued,
+        }),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -314,9 +314,18 @@ void main() {
     await expectVersionLast(TargetPlatform.android, [
       '기본 촬영 방식',
       'API 설정',
+      '정답지 사진 추출',
+      '정답지 글자 추출',
+      '학생 답안 채점',
       '앱 버전',
     ]);
-    await expectVersionLast(TargetPlatform.macOS, ['API 설정', '앱 버전']);
+    await expectVersionLast(TargetPlatform.macOS, [
+      'API 설정',
+      '정답지 사진 추출',
+      '정답지 글자 추출',
+      '학생 답안 채점',
+      '앱 버전',
+    ]);
   });
 
   testWidgets(

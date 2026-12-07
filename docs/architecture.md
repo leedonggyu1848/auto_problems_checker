@@ -34,4 +34,4 @@ The user confirmed that multiple photos belong to one exam. The registration wid
 
 restoreState는 전달받은 시각으로 이전 버전 데이터를 순수 변환한다. data/draft_queue.dart의 DraftQueue는 DraftStore를 사용하는 데이터 계층 구성 요소로, 임시 저장 병합·순차 쓰기·실패 상태를 관리한다. domain 계층은 데이터 저장 구현에 의존하지 않는다. GradingQueue는 전역 전송 슬롯과 단계, 전송 시작 시각 및 경과 시간을 관리한다. AppController는 기존 UI API와 저장·롤백 경계를 유지한다. 답안지·시트 메서드 분리는 저장 트랜잭션 경계 재설계가 필요하여 후속 작업으로 남긴다.
 
-VendorAdapter와 GeminiAdapter/OpenAIAdapter/ClaudeAdapter는 API 주소·인증·모델 목록·요청 본문·응답 파싱·추론 후보를 캡슐화한다. VlmProvider는 재시도·오류 변환·사용량 통지와 공통 요청 흐름을 유지하며, prompts.dart가 프롬프트 원문을 보관한다.
+VendorAdapter와 GeminiAdapter/OpenAIAdapter/ClaudeAdapter는 API 주소·인증·모델 목록·요청 본문·응답 파싱·추론 후보를 캡슐화한다. VlmProvider는 재시도·오류 변환·사용량 통지와 공통 요청 흐름을 유지하며, prompts.dart가 기본 프롬프트 템플릿과 자리표시자 검증·치환을 보관한다. 설정에서 고친 프롬프트는 state.json의 `prompts`에 고친 것만 저장되고, AppController가 VlmProvider.promptOverrides로 넘긴다.

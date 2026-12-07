@@ -117,11 +117,23 @@ class VlmProvider {
        _now = now ?? DateTime.now,
        _random = random ?? Random();
 
+  /// Prompts the user edited in settings; the others use their defaults.
+  Map<prompts.PromptKind, String> promptOverrides = const {};
+
+  String _template(prompts.PromptKind kind) =>
+      promptOverrides[kind] ?? kind.defaultTemplate;
+
   /// Builds an answer-key reference that a grader model will later receive
   /// together with a student's answer sheet.
-  static const keyPrompt = prompts.keyPrompt;
+  String get keyPrompt => prompts.keyPrompt(_template(prompts.PromptKind.key));
+  String keyTextPrompt(String text) =>
+      prompts.keyTextPrompt(text, _template(prompts.PromptKind.keyText));
   String studentPrompt(Map<String, dynamic> reference, [int pages = 1]) =>
-      prompts.studentPrompt(reference, pages);
+      prompts.studentPrompt(
+        reference,
+        pages,
+        _template(prompts.PromptKind.student),
+      );
 
   Future<String> readKey(ApiConfig config, List<Uint8List> photos) {
     if (photos.isEmpty || photos.length > maxKeyPhotos) {
@@ -142,7 +154,7 @@ class VlmProvider {
     if (trimmed.length > maxKeyTextChars) {
       throw const ApiFailure('정답지 글자가 $maxKeyTextChars자를 넘습니다. 나눠서 입력하세요.');
     }
-    return _generate(config, prompts.keyTextPrompt(trimmed), const []);
+    return _generate(config, keyTextPrompt(trimmed), const []);
   }
 
   /// Sends every page in one request so answers split across pages keep

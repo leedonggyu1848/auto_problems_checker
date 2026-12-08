@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -23,6 +24,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final _packageInfo = PackageInfo.fromPlatform();
+  bool _exporting = false;
 
   static const _captureLabels = {
     CaptureMethod.documentScanner: 'Google 문서 스캐너',
@@ -54,6 +56,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
     builder: (_) =>
         PromptEditorDialog(controller: widget.controller, kind: kind),
   );
+
+  Future<void> _exportDiagnostics() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    String? message;
+    try {
+      final bytes = await widget.controller.diagnostics!.snapshot();
+      if (bytes.isEmpty) {
+        message = '내보낼 진단 로그가 없습니다.';
+      } else if (mounted) {
+        final saved = await FilePicker.saveFile(
+          dialogTitle: '진단 로그 저장',
+          fileName: 'wordmark-diagnostics.jsonl',
+          mimeType: 'application/x-ndjson',
+          bytes: bytes,
+        );
+        if (saved != null) message = '진단 로그를 저장했습니다.';
+      }
+    } catch (_) {
+      message = '진단 로그를 내보내지 못했습니다. 저장 공간과 권한을 확인하세요.';
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = false);
+        if (message != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Column(
@@ -94,6 +126,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _editPrompt(kind),
+              ),
+            if (widget.controller.diagnostics != null)
+              ListTile(
+                title: const Text('진단 로그 내보내기'),
+                trailing: const Icon(Icons.file_download_outlined),
+                onTap: _exporting ? null : _exportDiagnostics,
               ),
             ListTile(
               title: const Text('앱 버전'),

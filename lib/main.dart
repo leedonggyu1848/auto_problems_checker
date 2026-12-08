@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'app_controller.dart';
+import 'data/diagnostic_log.dart';
 import 'data/document_detector.dart';
 import 'data/local_store.dart';
 import 'domain/document_crop.dart';
@@ -8,12 +12,28 @@ import 'ui/app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final diagnostics = DiagnosticLog(() async {
+    final dir = await getApplicationSupportDirectory();
+    return Directory('${dir.path}/wordmark-diagnostics');
+  });
+  final startup = diagnostics.session.start(DiagnosticStage.startup);
+  final openStore = diagnostics.session.start(DiagnosticStage.openStore);
   paperDetector = OnnxDocumentDetector.instance.detect;
   try {
-    final controller = AppController(await LocalStore.open());
+    final LocalStore store;
+    try {
+      store = await LocalStore.open();
+      openStore.succeed();
+    } catch (_) {
+      openStore.fail(DiagnosticFailure.storage);
+      rethrow;
+    }
+    final controller = AppController(store, diagnostics: diagnostics);
     await controller.initialize();
     runApp(WordmarkApp(controller: controller));
+    startup.succeed();
   } catch (_) {
+    startup.fail(DiagnosticFailure.unexpected);
     runApp(
       MaterialApp(
         home: Scaffold(

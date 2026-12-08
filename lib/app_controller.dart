@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'data/api_settings.dart';
+import 'data/diagnostic_log.dart';
 import 'data/draft_queue.dart';
 import 'data/draft_store.dart';
 import 'data/local_store.dart';
@@ -27,6 +28,7 @@ typedef TrendPoint = ({GradeResult result, DateTime date, int attempt});
 
 class AppController extends ChangeNotifier {
   final LocalStore store;
+  final DiagnosticLog? diagnostics;
   final DraftStore draftStore;
   late final _draftQueue = DraftQueue(draftStore, () {
     // A draft write can finish after the controller is gone.
@@ -192,6 +194,7 @@ class AppController extends ChangeNotifier {
     ApiSettings? settings,
     VlmProvider? provider,
     DraftStore? draftStore,
+    this.diagnostics,
   }) : draftStore = draftStore ?? DraftStore(store.root),
        settings = settings ?? ApiSettings(),
        provider = provider ?? VlmProvider() {
@@ -211,15 +214,24 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    final trace = diagnostics?.session;
     Future<void> restore(Map<String, dynamic> state) async {
+      final draftStep = trace?.start(DiagnosticStage.restoreDrafts);
+      var draftReadFailed = false;
       for (final kind in DraftKind.values) {
         try {
           final draft = await draftStore.load(kind);
           if (draft != null) drafts[kind] = draft;
         } catch (_) {
+          draftReadFailed = true;
           _draftQueue.failed.add(kind);
           draftError = '임시 작업을 복원하지 못했습니다. 저장 공간과 사진 파일을 확인하세요.';
         }
+      }
+      if (draftReadFailed) {
+        draftStep?.warn(DiagnosticFailure.storage);
+      } else {
+        draftStep?.succeed();
       }
       final restored = restoreState(state, now: DateTime.now());
       keys = restored.keys;
@@ -232,20 +244,55 @@ class AppController extends ChangeNotifier {
           ? CaptureMethod.camera
           : CaptureMethod.documentScanner;
       provider.promptOverrides = _readPrompts(state['prompts']);
+      final settingsStep = trace?.start(DiagnosticStage.loadApiSettings);
       try {
         config = await settings.load();
-      } catch (_) {
+        if (config == null) {
+          settingsStep?.warn(DiagnosticFailure.apiNotConfigured);
+        } else {
+          settingsStep?.succeed();
+        }
+      } catch (e) {
+        settingsStep?.fail(
+          e is FormatException
+              ? DiagnosticFailure.invalidApiSettings
+              : DiagnosticFailure.storage,
+        );
         startupError = 'API 설정을 읽지 못했습니다. 설정 화면에서 다시 입력하세요.';
       }
     }
 
+    final stateStep = trace?.start(DiagnosticStage.restoreState);
+    DiagnosticStep? backupStep;
     try {
-      await restore(await store.load());
+      final state = await store.load();
+      if (store.recoveredFromBackup) {
+        stateStep?.warn(DiagnosticFailure.storage);
+        backupStep = trace?.start(DiagnosticStage.restoreBackup);
+      }
+      await restore(state);
+      if (!store.recoveredFromBackup) stateStep?.succeed();
     } catch (_) {
-      if (store.recoveredFromBackup) rethrow;
-      await restore(await store.loadBackup());
+      if (store.recoveredFromBackup) {
+        (backupStep ?? stateStep)?.fail(DiagnosticFailure.storage);
+        rethrow;
+      }
+      stateStep?.fail(DiagnosticFailure.storage);
+      backupStep = trace?.start(DiagnosticStage.restoreBackup);
+      try {
+        await restore(await store.loadBackup());
+      } catch (_) {
+        backupStep?.fail(DiagnosticFailure.storage);
+        rethrow;
+      }
     }
-    await store.acceptRecovery();
+    try {
+      await store.acceptRecovery();
+      backupStep?.succeed();
+    } catch (_) {
+      backupStep?.fail(DiagnosticFailure.storage);
+      rethrow;
+    }
     if (store.recoveredFromBackup) {
       startupError =
           '저장 데이터가 손상되어 마지막 백업에서 복구했습니다. 최근 작업 일부가 없을 수 있습니다.'
@@ -767,17 +814,46 @@ class AppController extends ChangeNotifier {
     AnswerKey key,
     ApiConfig config,
     bool selectResult,
+    DiagnosticTrace? trace,
   ) async {
+    DiagnosticStep? step;
+    var failure = DiagnosticFailure.unexpected;
+    void start(DiagnosticStage stage, DiagnosticFailure onFailure) {
+      step = trace?.start(stage);
+      failure = onFailure;
+    }
+
     try {
-      final pages = <Uint8List>[
-        for (final path in s.imagePaths)
-          await prepareImage(await File(path).readAsBytes()),
-      ];
-      final csv = await provider.readStudent(
-        config,
-        pages,
-        key.gradingReference(),
+      final pages = <Uint8List>[];
+      for (final path in s.imagePaths) {
+        start(DiagnosticStage.readPhotos, DiagnosticFailure.storage);
+        final bytes = await File(path).readAsBytes();
+        step?.succeed();
+        start(DiagnosticStage.preparePhotos, DiagnosticFailure.invalidImage);
+        pages.add(await prepareImage(bytes));
+        step?.succeed();
+      }
+      start(DiagnosticStage.apiRequest, DiagnosticFailure.apiRequestFailed);
+      Future<String> readStudent() =>
+          provider.readStudent(config, pages, key.gradingReference());
+      final reply = await (trace == null
+          ? readStudent()
+          : trace.run(readStudent));
+      step?.succeed();
+
+      start(DiagnosticStage.parseGrading, DiagnosticFailure.invalidReply);
+      var malformed = false;
+      final items = parseGrading(
+        key,
+        reply,
+        onMalformed: () => malformed = true,
       );
+      if (malformed) {
+        step?.warn(DiagnosticFailure.invalidReply);
+      } else {
+        step?.succeed();
+      }
+      start(DiagnosticStage.saveResult, DiagnosticFailure.storage);
       await saveResult(
         GradeResult(
           id: s.id,
@@ -785,18 +861,35 @@ class AppController extends ChangeNotifier {
           student: s.student,
           imagePaths: s.imagePaths,
           date: DateTime.now(),
-          items: parseGrading(key, csv),
+          items: items,
         ),
         select: selectResult,
       );
-      await _update(s.id, (s) => s.copyWith(error: () => null));
+      step?.succeed();
+      step = null;
+      await _saveGradingStatus(s.id, null, trace);
     } catch (e) {
-      await _update(
+      step?.fail(failure);
+      await _saveGradingStatus(
         s.id,
-        (s) => s.copyWith(
-          error: () => userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.'),
-        ),
+        userMessage(e, '채점을 완료하지 못했습니다. 사진과 저장 공간을 확인하세요.'),
+        trace,
       );
+      rethrow;
+    }
+  }
+
+  Future<void> _saveGradingStatus(
+    String id,
+    String? error,
+    DiagnosticTrace? trace,
+  ) async {
+    final step = trace?.start(DiagnosticStage.saveSubmissionStatus);
+    try {
+      await _update(id, (s) => s.copyWith(error: () => error));
+      step?.succeed();
+    } catch (_) {
+      step?.fail(DiagnosticFailure.storage);
       rethrow;
     }
   }
@@ -816,17 +909,34 @@ class AppController extends ChangeNotifier {
     List<String> ids, {
     bool selectResult = true,
   }) async {
-    final config = _config;
+    final trace = diagnostics?.newBatch();
+    final batch = trace?.start(DiagnosticStage.gradingBatch);
+    final ApiConfig config;
     final unique = ids.toSet();
-    if (unique.isEmpty) throw const FormatException('채점할 답안이 없습니다.');
-    _requireIdle(unique);
-    final targets = [
-      for (final id in unique) submissions.firstWhere((s) => s.id == id),
-    ];
-    if (targets.any((s) => keyFor(s) == null)) {
-      throw const FormatException('답안지가 연결되지 않은 답안이 있습니다. 답안지를 연결하세요.');
+    final List<Submission> targets;
+    try {
+      config = _config;
+      if (unique.isEmpty) throw const FormatException('채점할 답안이 없습니다.');
+      _requireIdle(unique);
+      targets = [
+        for (final id in unique) submissions.firstWhere((s) => s.id == id),
+      ];
+      if (targets.any((s) => keyFor(s) == null)) {
+        throw const FormatException('답안지가 연결되지 않은 답안이 있습니다. 답안지를 연결하세요.');
+      }
+    } catch (e) {
+      batch?.fail(
+        e is ApiFailure
+            ? DiagnosticFailure.apiNotConfigured
+            : DiagnosticFailure.invalidSelection,
+      );
+      rethrow;
     }
     final keys = [for (final s in targets) keyFor(s)!];
+    final traces = [for (final _ in targets) trace?.newGrading()];
+    final waits = [
+      for (final item in traces) item?.start(DiagnosticStage.queueWait),
+    ];
     if (_gradingIds.isEmpty) _gradingQueue.stages.clear();
     for (final id in unique) {
       _gradingQueue.stages[id] = GradingStatus.waiting;
@@ -838,23 +948,31 @@ class AppController extends ChangeNotifier {
     var stopped = false;
     Future<void> gradeOne(int i) async {
       final s = targets[i];
+      final item = traces[i];
       await _gradingQueue.acquire();
       try {
         if (stopped) return;
+        waits[i]?.succeed();
+        final grading = item?.start(DiagnosticStage.grading);
         _gradingQueue.stages[s.id] = GradingStatus.sending;
         _gradingQueue.sendingSince[s.id] = clock();
         notifyListeners();
         try {
-          await _gradeSubmission(s, keys[i], config, selectResult);
+          await _gradeSubmission(s, keys[i], config, selectResult, item);
           _gradingQueue.stages[s.id] = GradingStatus.completed;
+          grading?.succeed();
         } catch (_) {
           _gradingQueue.stages[s.id] = GradingStatus.failed;
           failed++;
+          grading?.fail(DiagnosticFailure.gradingFailed);
         } finally {
           _gradingQueue.sendingSince.remove(s.id);
+          final save = item?.start(DiagnosticStage.saveQueueStatus);
           try {
             await _save();
+            save?.succeed();
           } catch (_) {
+            save?.fail(DiagnosticFailure.storage);
             stopped = true;
             rethrow;
           } finally {
@@ -867,11 +985,23 @@ class AppController extends ChangeNotifier {
     }
 
     try {
-      await _save();
+      final reserve = trace?.start(DiagnosticStage.reserveQueue);
+      try {
+        await _save();
+        reserve?.succeed();
+      } catch (_) {
+        reserve?.fail(DiagnosticFailure.storage);
+        rethrow;
+      }
       await Future.wait([for (var i = 0; i < targets.length; i++) gradeOne(i)]);
+    } catch (_) {
+      batch?.fail(DiagnosticFailure.storage);
+      rethrow;
     } finally {
-      for (final id in unique) {
+      for (var i = 0; i < targets.length; i++) {
+        final id = targets[i].id;
         if (isGrading(id)) {
+          waits[i]?.fail(DiagnosticFailure.interrupted);
           _gradingQueue.stages[id] = GradingStatus.failed;
           _gradingQueue.sendingSince.remove(id);
           // Keep interrupted batch entries visible with a retry action.
@@ -885,7 +1015,11 @@ class AppController extends ChangeNotifier {
       }
       notifyListeners();
     }
-    if (failed > 0) throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');
+    if (failed > 0) {
+      batch?.fail(DiagnosticFailure.gradingFailed);
+      throw ApiFailure('${targets.length}건 중 $failed건 채점 실패');
+    }
+    batch?.succeed();
     return targets.length;
   }
 

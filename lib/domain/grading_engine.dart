@@ -20,7 +20,11 @@ Map<String, dynamic> decodeModelJson(String response) {
 /// Turns the grader's per-question verdicts into grade items for every
 /// question of [key]. Unreadable, missing, duplicated or malformed verdicts
 /// count as wrong and are marked for a person to check.
-List<GradeItem> parseGrading(AnswerKey key, String response) {
+List<GradeItem> parseGrading(
+  AnswerKey key,
+  String response, {
+  void Function()? onMalformed,
+}) {
   final verdicts = <int, Map<String, dynamic>>{};
   final duplicated = <int>{};
   var malformed = false;
@@ -82,6 +86,7 @@ List<GradeItem> parseGrading(AnswerKey key, String response) {
   } on FormatException {
     malformed = true;
   }
+  if (malformed) onMalformed?.call();
   return [
     for (final item in key.items)
       () {

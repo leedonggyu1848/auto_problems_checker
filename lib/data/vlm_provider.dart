@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import 'diagnostic_log.dart';
 import 'vendor_adapter.dart';
 import 'prompts.dart' as prompts;
 
@@ -78,6 +79,15 @@ class VlmProvider {
   static const _backoff = [Duration(seconds: 2), Duration(seconds: 6)];
   static const _jitterMaxMs = 500;
   static const _retryStatuses = {429, 500, 502, 503, 504, 529};
+  static const _blockedFinishes = {
+    'SAFETY',
+    'PROHIBITED_CONTENT',
+    'BLOCKLIST',
+    'SPII',
+    'IMAGE_SAFETY',
+    'CONTENT_FILTER',
+    'REFUSAL',
+  };
 
   /// Told the tokens of every reply that reports them, including failed or
   /// cut replies, which still cost tokens.
@@ -337,60 +347,115 @@ class VlmProvider {
     Map<String, String> headers,
     Map<String, dynamic> body, {
     bool ignore400 = false,
+    DiagnosticTrace? trace,
   }) async {
     for (var attempt = 1; ; attempt++) {
+      final step = trace?.start(DiagnosticStage.apiAttempt, attempt: attempt);
       try {
-        return await dio.post<dynamic>(
+        final response = await dio.post<dynamic>(
           url,
           data: body,
           options: Options(headers: headers),
         );
+        step?.succeed(statusCode: response.statusCode);
+        return response;
       } on DioException catch (e) {
+        step?.fail(
+          _diagnosticFailure(e.type),
+          statusCode: e.response?.statusCode,
+        );
         if (ignore400 && e.response?.statusCode == 400) return null;
         final retried = attempt > 1;
-        if (attempt >= maxAttempts || !_isRetryable(e)) {
+        if (!_isRetryable(e)) {
+          throw _failure(e, retried: retried);
+        }
+        if (attempt >= maxAttempts) {
+          trace?.retryStopped(DiagnosticFailure.retryLimit);
           throw _failure(e, retried: retried);
         }
         final wait = _retryDelay(e, attempt);
         if (wait == null) {
+          trace?.retryStopped(DiagnosticFailure.retryDelayLimit);
           throw _failure(e, retried: retried);
         }
+        trace?.retry(attempt + 1, wait);
         onRetry?.call(attempt + 1, maxAttempts, wait);
         await _sleep(wait);
+      } catch (_) {
+        step?.fail(DiagnosticFailure.unexpected);
+        rethrow;
       }
     }
   }
+
+  static DiagnosticFailure _diagnosticFailure(DioExceptionType type) =>
+      switch (type) {
+        DioExceptionType.connectionTimeout =>
+          DiagnosticFailure.connectionTimeout,
+        DioExceptionType.connectionError => DiagnosticFailure.connection,
+        DioExceptionType.sendTimeout => DiagnosticFailure.sendTimeout,
+        DioExceptionType.receiveTimeout => DiagnosticFailure.receiveTimeout,
+        DioExceptionType.transformTimeout => DiagnosticFailure.transformTimeout,
+        DioExceptionType.badCertificate => DiagnosticFailure.certificate,
+        DioExceptionType.badResponse => DiagnosticFailure.http,
+        DioExceptionType.cancel => DiagnosticFailure.cancelled,
+        DioExceptionType.unknown => DiagnosticFailure.transport,
+      };
 
   Future<String> _generate(
     ApiConfig c,
     String prompt,
     List<Uint8List> photos,
   ) async {
-    final (url, headers, body) = request(c, prompt, photos);
-    final response = (await _postWithRetry(url, headers, body))!;
+    final trace = DiagnosticTrace.current;
+    final build = trace?.start(
+      DiagnosticStage.buildApiRequest,
+      vendor: c.vendor,
+    );
+    final (String url, Map<String, String> headers, Map<String, dynamic> body)
+    payload;
+    try {
+      payload = request(c, prompt, photos);
+      build?.succeed();
+    } catch (_) {
+      build?.fail(DiagnosticFailure.unexpected);
+      rethrow;
+    }
+    final (url, headers, body) = payload;
+    final response = (await _postWithRetry(url, headers, body, trace: trace))!;
     final responseStatus = response.statusCode;
+    final responseStep = trace?.start(DiagnosticStage.apiResponse);
     try {
       final j = Map<String, dynamic>.from(response.data as Map);
       _report(c.vendor, j);
       final reply = readReply(c.vendor, j);
-      final problem = replyProblem(reply, maxOutputTokens);
+      final problem = _replyProblem(reply, maxOutputTokens);
       if (problem != null) {
+        final finish = reply.finish?.toUpperCase();
+        final knownFinish = switch (finish) {
+          'STOP' || 'MAX_TOKENS' || 'LENGTH' || 'RECITATION' => finish,
+          _ when _blockedFinishes.contains(finish) => finish,
+          _ => null,
+        };
         debugPrint(
           '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · '
-          'finish=${reply.finish ?? '-'} block=${reply.blocked ?? '-'} '
+          '${problem.failure.name} finish=${knownFinish ?? '-'} '
           'output=${reply.outputTokens ?? '-'} thinking=${reply.thinkingTokens ?? '-'} '
           'text=${reply.text.length}',
         );
-        throw ApiFailure(problem);
+        responseStep?.fail(problem.failure, statusCode: responseStatus);
+        throw ApiFailure(problem.message);
       }
       final text = reply.text;
+      responseStep?.succeed(statusCode: responseStatus);
       return text.trim();
-    } on ApiFailure catch (e) {
-      debugPrint(
-        '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · ${e.message}',
-      );
+    } on ApiFailure {
       rethrow;
     } catch (e) {
+      responseStep?.fail(
+        DiagnosticFailure.invalidReply,
+        statusCode: responseStatus,
+      );
       debugPrint(
         '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · 응답 형식 오류: ${e.runtimeType}',
       );
@@ -406,34 +471,48 @@ class VlmProvider {
   /// Why a reply cannot be used, in words a teacher can act on; null when
   /// it holds complete text. A reply cut off at the output limit is
   /// rejected even with partial text, because the CSV/JSON would be cut.
-  static String? replyProblem(ModelReply r, int limit) {
+  static String? replyProblem(ModelReply r, int limit) =>
+      _replyProblem(r, limit)?.message;
+
+  static ({DiagnosticFailure failure, String message})? _replyProblem(
+    ModelReply r,
+    int limit,
+  ) {
     final finish = r.finish?.toUpperCase();
     final thinking = r.thinkingTokens == null
         ? ''
         : ' 그중 ${r.thinkingTokens}토큰을 생각(추론)에 썼습니다.';
     if (r.blocked != null && r.text.trim().isEmpty) {
-      return '모델이 요청을 거부했습니다 (${r.blocked}). 사진 내용을 확인하세요.';
+      return (
+        failure: DiagnosticFailure.blockedReply,
+        message: '모델이 요청을 거부했습니다 (${r.blocked}). 사진 내용을 확인하세요.',
+      );
     }
     if (finish == 'MAX_TOKENS' || finish == 'LENGTH') {
-      return '모델이 출력 한도($limit토큰)에 도달해 응답이 잘렸습니다.$thinking '
-          '설정에서 추론 수준을 낮추거나 사진 수를 줄이세요.';
+      return (
+        failure: DiagnosticFailure.outputLimit,
+        message:
+            '모델이 출력 한도($limit토큰)에 도달해 응답이 잘렸습니다.$thinking '
+            '설정에서 추론 수준을 낮추거나 사진 수를 줄이세요.',
+      );
     }
     if (finish == 'RECITATION') {
-      return '원문 인용 제한으로 응답이 차단됐습니다 (RECITATION). 사진 속 문장을 그대로 옮기는 부분이 원인일 수 있습니다.';
+      return (
+        failure: DiagnosticFailure.blockedReply,
+        message: '원문 인용 제한으로 응답이 차단됐습니다 (RECITATION). 사진 속 문장을 그대로 옮기는 부분이 원인일 수 있습니다.',
+      );
     }
-    if (const {
-      'SAFETY',
-      'PROHIBITED_CONTENT',
-      'BLOCKLIST',
-      'SPII',
-      'IMAGE_SAFETY',
-      'CONTENT_FILTER',
-      'REFUSAL',
-    }.contains(finish)) {
-      return '안전 필터가 응답을 차단했습니다 ($finish). 사진 내용을 확인하세요.';
+    if (_blockedFinishes.contains(finish)) {
+      return (
+        failure: DiagnosticFailure.blockedReply,
+        message: '안전 필터가 응답을 차단했습니다 ($finish). 사진 내용을 확인하세요.',
+      );
     }
     if (r.text.trim().isEmpty) {
-      return '모델이 빈 응답을 반환했습니다 (종료 사유: ${r.finish ?? '없음'}).$thinking';
+      return (
+        failure: DiagnosticFailure.emptyReply,
+        message: '모델이 빈 응답을 반환했습니다 (종료 사유: ${r.finish ?? '없음'}).$thinking',
+      );
     }
     return null;
   }
@@ -510,7 +589,8 @@ class VlmProvider {
       if (message is String && message.isNotEmpty) safe(message),
     ].join(' · ');
     debugPrint(
-      '[Wordmark API] ${e.requestOptions.method} ${e.requestOptions.uri.host} · $details',
+      '[Wordmark API] ${e.requestOptions.method} ${e.requestOptions.uri.host} · '
+      'HTTP ${status ?? "응답 없음"} · ${e.type.name}',
     );
     return ApiFailure('$title\n$details');
   }

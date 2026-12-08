@@ -61,6 +61,7 @@ void main() {
       contains('[Wordmark API] POST generativelanguage.googleapis.com'),
     );
     expect(lines.single, contains('HTTP 503'));
+    expect(lines.single, isNot(contains('Model busy')));
     expect(lines.single, isNot(contains('secret-value')));
     expect(lines.single, isNot(contains(encoded)));
   });

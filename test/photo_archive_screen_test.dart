@@ -8,9 +8,12 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/drive_photos.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/photo_archive_screen.dart';
 
 class _Drive extends DrivePhotos {
+  @override
+  String clientId = 'test-client';
   @override
   String? accountId = 'teacher';
   @override
@@ -33,8 +36,10 @@ final now = DateTime(2026, 12, 9, 12);
 /// Two exams with one checked answer each, saved on Dec 3 and Dec 4, and
 /// one key created on Dec 4.
 AppController seed(Directory dir, {DrivePhotos? drive}) {
-  final c = AppController(LocalStore(dir), photoDrive: drive)
-    ..clock = () => now;
+  final c = AppController(
+    LocalStore(dir),
+    photoDrive: drive ?? (_Drive()..gated = false),
+  )..clock = () => now;
   String page(String rel) {
     final f = File('${dir.path}/$rel')
       ..createSync(recursive: true)
@@ -300,4 +305,51 @@ void main() {
     expect(find.textContaining('지금 조건 3장'), findsOneWidget);
     c.dispose();
   });
+
+  testWidgets(
+    'signed out, the archive asks the user to sign in to Google Drive',
+    (tester) async {
+      final drive = _Drive()..accountId = null;
+      final c = seed(dir, drive: drive);
+      await pump(tester, c);
+      expect(find.text('Google Drive에 로그인하세요'), findsOneWidget);
+      expect(find.textContaining('지금 옮길 수 있는 사진 3장'), findsOneWidget);
+      final button = find.widgetWithText(FilledButton, 'Google Drive 로그인');
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(find.text('Drive로 이동 0장'), findsNothing, reason: 'no list yet');
+
+      drive.clientId = '';
+      await pump(tester, c);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(find.textContaining('아직 지원하지 않습니다'), findsOneWidget);
+      c.dispose();
+    },
+  );
+
+  for (final supported in [true, false]) {
+    testWidgets(
+      'the fourth tab is ${supported ? 'the photo archive' : 'token usage'} when Drive sign-in is ${supported ? '' : 'not '}available',
+      (tester) async {
+        tester.view.physicalSize = const Size(1300, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final drive = _Drive()..accountId = null;
+        if (!supported) drive.clientId = '';
+        final c = AppController(LocalStore(dir), photoDrive: drive);
+        await tester.pumpWidget(WordmarkApp(controller: c));
+        await tester.pumpAndSettle();
+        expect(find.text('사진 보관'), supported ? findsOneWidget : findsNothing);
+        expect(find.text('사용량'), supported ? findsNothing : findsOneWidget);
+        await tester.tap(find.text('설정').last);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('토큰 사용량'),
+          supported ? findsOneWidget : findsNothing,
+          reason: 'usage moves into settings only beside the archive',
+        );
+        c.dispose();
+      },
+    );
+  }
 }

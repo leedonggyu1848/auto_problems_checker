@@ -27,6 +27,9 @@ class PhotoArchiveScreen extends StatefulWidget {
 class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   AppController get c => widget.controller;
   bool upload = true, unchecked = false, connecting = false;
+
+  /// Until Google says whether an earlier sign-in can be reused.
+  bool checking = true;
   bool filtersOpen = false;
   final search = TextEditingController();
   int days = 3;
@@ -86,7 +89,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     } catch (_) {
       message = '사진 보관 목록 또는 계정 정보를 불러오지 못했습니다.';
     }
-    if (mounted) setState(() {});
+    if (mounted) setState(() => checking = false);
   }
 
   List<String> pages(ArchiveGroup g) =>
@@ -128,13 +131,17 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     });
     try {
       final drive = c.archive.drive;
-      if (drive.account == null) {
+      if (drive.accountId == null) {
         await drive.connect();
       } else {
         await drive.disconnect();
+        selected.clear();
+        exam = null;
       }
     } catch (e) {
-      message = e is FormatException ? e.message : 'Drive 계정 연결을 변경하지 못했습니다.';
+      message = e is FormatException
+          ? e.message
+          : 'Google Drive 로그인 상태를 바꾸지 못했습니다.';
     } finally {
       if (mounted) setState(() => connecting = false);
     }
@@ -305,8 +312,97 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     return '${paths.length}장 · ${_mb(paths.fold(0, (n, p) => n + size(p)))}';
   }
 
+  /// Shown instead of the archive until the user signs in to Google Drive
+  /// themselves; nothing here can move without an account.
+  Widget signIn(BuildContext context) {
+    final theme = Theme.of(context);
+    final drive = c.archive.drive;
+    final local = c
+        .archiveGroups(upload: true)
+        .expand((g) => g.paths)
+        .toSet()
+        .where(onDevice);
+    final checking = this.checking && drive.available;
+    final waiting = checking || connecting;
+    return SingleChildScrollView(
+      padding: widget.padding,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PageHeading('사진 보관'),
+              Panel(
+                child: Column(
+                  children: [
+                    const Icon(Icons.cloud_outlined, size: 48),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Google Drive에 로그인하세요',
+                      style: theme.textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '채점을 마친 사진을 내 Google Drive로 옮겨 기기 공간을 비우고, '
+                      '필요할 때 다시 내려받을 수 있습니다. '
+                      '앱은 이 앱이 올린 파일에만 접근합니다.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: mutedInk,
+                      ),
+                    ),
+                    if (local.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '지금 옮길 수 있는 사진 ${local.length}장 · '
+                        '${_mb(local.fold(0, (n, p) => n + size(p)))}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: waiting || !drive.available ? null : account,
+                      icon: connecting
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.login),
+                      label: Text(checking ? '확인 중' : 'Google Drive 로그인'),
+                    ),
+                    if (!drive.available) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '이 기기에서는 Google Drive 로그인을 아직 지원하지 않습니다.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ],
+                    if (message != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        message!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (c.archive.drive.accountId == null && !transferring) {
+      return signIn(context);
+    }
     final theme = Theme.of(context);
     final rows = groups;
     final exams = <String, List<ArchiveGroup>>{};
@@ -395,7 +491,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
             ),
             trailing: TextButton(
               onPressed: locked ? null : this.account,
-              child: Text(connected ? '연결 해제' : '연결'),
+              child: Text(connected ? '로그아웃' : 'Google Drive 로그인'),
             ),
           ),
           if (elsewhere.isNotEmpty)

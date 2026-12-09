@@ -319,11 +319,11 @@ void main() {
       );
       await tester.pump();
       expect(renderedSubmissionOrder(), [
-        'e2-kim-3',
+        'e3-han-2',
         'e2-lee-2',
+        'e2-kim-3',
         'e1-choi-2',
         'e1-lee-1',
-        'e3-han-2',
       ]);
 
       // ResultScreen's unchecked queue and next-button progression follow the same shared ordering at every step.
@@ -413,6 +413,157 @@ void main() {
         [for (final r in c.uncheckedResults) r.id],
         ['lee-2', 'kim-2', 'park-1'],
       );
+    },
+  );
+
+  testWidgets(
+    'filtered unchecked list and ResultScreen next queue keep identical relative student order',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final dir = Directory.systemTemp.createTempSync('filtered-urgency-order');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      await tester.runAsync(() => c.addKey('Day 29', keyItems({1: 'apple'})));
+
+      // Input order: 황시우 -> 김민준 (attempt 1 unchecked, attempt 2 notRequested) -> 정하준.
+      final dec7 = DateTime(2026, 12, 7);
+      final dec5 = DateTime(2026, 12, 5);
+      c.submissions = [
+        Submission(
+          id: 'hwang-1',
+          exam: 'Day 29',
+          student: '황시우',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec7,
+        ),
+        Submission(
+          id: 'kim-1',
+          exam: 'Day 29',
+          student: '김민준',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec7,
+        ),
+        Submission(
+          id: 'kim-2',
+          exam: 'Day 29',
+          student: '김민준',
+          attempt: 2,
+          imagePaths: const [],
+          savedAt: dec5,
+        ),
+        Submission(
+          id: 'jung-1',
+          exam: 'Day 29',
+          student: '정하준',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec7,
+        ),
+      ];
+      await tester.runAsync(() async {
+        for (final r in [
+          result('hwang-1', '황시우', exam: 'Day 29'),
+          result('kim-1', '김민준', exam: 'Day 29'),
+          result('jung-1', '정하준', exam: 'Day 29'),
+        ]) {
+          await c.saveResult(r, select: false);
+        }
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      List<String> renderedStudents() {
+        final rows = <({String student, double dy})>[];
+        final finder = find.byWidgetPredicate(
+          (w) => w.key is ValueKey<(String, String, String, int)>,
+        );
+        for (final el in finder.evaluate()) {
+          final key = el.widget.key! as ValueKey<(String, String, String, int)>;
+          rows.add((
+            student: key.value.$3,
+            dy: tester.getTopLeft(find.byKey(key)).dy,
+          ));
+        }
+        rows.sort((a, b) => a.dy.compareTo(b.dy));
+        return [for (final r in rows) r.student];
+      }
+
+      // Unfiltered list, 확인 전 filter, and date filter (which hides kim-2 on dec5)
+      // all preserve the same canonical student order: 김민준 -> 황시우 -> 정하준.
+      expect(renderedStudents(), ['김민준', '황시우', '정하준']);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 3'));
+      await tester.pump();
+      expect(renderedStudents(), ['김민준', '황시우', '정하준']);
+
+      c.gradingListDate = dec7;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => GradingList(
+                  controller: c,
+                  onResult: () {},
+                  onSettings: () {},
+                  onEdit: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(renderedStudents(), ['김민준', '황시우', '정하준']);
+
+      // Opening 정하준's result presents next results in the exact same wrap-around order: 김민준 -> 황시우.
+      expect(
+        [for (final r in c.uncheckedResults) r.student],
+        ['김민준', '황시우', '정하준'],
+      );
+      c.current = c.results.firstWhere((r) => r.id == 'jung-1');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: c,
+              builder: (context, _) =>
+                  ResultScreen(controller: c, onNext: () {}),
+            ),
+          ),
+        ),
+      );
+      final nextIds = [
+        for (final el in find.byType(ListTile).evaluate())
+          if (el.widget.key case ValueKey<(String, String)>(
+            value: ('next', final id),
+          ))
+            id,
+      ];
+      expect(nextIds, ['kim-1', 'hwang-1']);
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -77,16 +77,38 @@ class _GradingListState extends State<GradingList> {
     if (id != null) {
       final revealed = c.submissions.where((s) => s.id == id).firstOrNull;
       if (revealed != null) {
+        final revealedState = c.submissionState(revealed);
+        if (!c.gradingListFilter.matches(revealedState.status)) {
+          c.gradingListFilter = GradingListFilter.all;
+        }
+        final q = normalizeStudentName(c.gradingListSearch);
+        if (q.isNotEmpty &&
+            !normalizeStudentName(revealed.student).contains(q)) {
+          c.gradingListSearch = '';
+        }
+        final filterDate = c.gradingListDate;
+        if (filterDate != null &&
+            !DateUtils.isSameDay(revealed.savedAt.toLocal(), filterDate)) {
+          c.gradingListDate = null;
+        }
         c.collapsedExams.remove(revealed.exam);
         c.selectedAttempts[(revealed.exam, revealed.student)] = revealed.id;
-        final peerAttempts = [
+        final visiblePeers = [
           for (final s in c.submissions)
-            if (s.exam == revealed.exam && s.student == revealed.student) s,
+            if (s.exam == revealed.exam &&
+                s.student == revealed.student &&
+                c.gradingListFilter.matches(c.submissionState(s).status) &&
+                (c.gradingListDate == null ||
+                    DateUtils.isSameDay(
+                      s.savedAt.toLocal(),
+                      c.gradingListDate,
+                    )))
+              s,
         ]..sort((a, b) => a.attempt.compareTo(b.attempt));
-        if (peerAttempts.isNotEmpty &&
+        if (visiblePeers.isNotEmpty &&
             c
                     .submissionState(
-                      urgentSubmission(peerAttempts, c.submissionState),
+                      urgentSubmission(visiblePeers, c.submissionState),
                     )
                     .status ==
                 SubmissionStatus.checked) {
@@ -272,15 +294,32 @@ class _GradingListState extends State<GradingList> {
       for (final f in GradingListFilter.values)
         f: f.status == null ? c.submissions.length : statusCounts[f.status!]!,
     };
+    final orderedGroups = orderGradingGroups(
+      c.submissions,
+      (s) => states[s.id]!,
+    );
     final query = normalizeStudentName(search.text);
-    final shown = c.submissions
-        .where((s) => filter.matches(states[s.id]!.status))
-        .where((s) => normalizeStudentName(s.student).contains(query))
-        .where(
-          (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
-        )
-        .toList();
-    final exams = groupSubmissions(shown);
+    bool matches(Submission s) =>
+        filter.matches(states[s.id]!.status) &&
+        normalizeStudentName(s.student).contains(query) &&
+        (date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date));
+    final exams = <String, List<MapEntry<String, List<Submission>>>>{};
+    for (final MapEntry(key: exam, value: orderedStudents)
+        in orderedGroups.entries) {
+      final filteredStudents = <MapEntry<String, List<Submission>>>[];
+      for (final MapEntry(key: student, value: attempts) in orderedStudents) {
+        final visible = [
+          for (final s in attempts)
+            if (matches(s)) s,
+        ];
+        if (visible.isNotEmpty) {
+          filteredStudents.add(MapEntry(student, visible));
+        }
+      }
+      if (filteredStudents.isNotEmpty) {
+        exams[exam] = filteredStudents;
+      }
+    }
     final ready = c.submissions
         .where((s) => states[s.id]!.readyForGrading)
         .toList();
@@ -305,9 +344,16 @@ class _GradingListState extends State<GradingList> {
         const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: _listActions(exams, ready, c, gradable, deletable, exportable),
+          child: _listActions(
+            exams.keys,
+            ready,
+            c,
+            gradable,
+            deletable,
+            exportable,
+          ),
         ),
-        if (shown.isEmpty)
+        if (exams.isEmpty)
           _emptyResults(hasSearch: query.isNotEmpty)
         else
           for (final MapEntry(key: exam, value: students) in exams.entries)
@@ -431,7 +477,7 @@ class _GradingListState extends State<GradingList> {
   );
 
   Widget _listActions(
-    Map<String, Map<String, List<Submission>>> exams,
+    Iterable<String> examNames,
     List<Submission> ready,
     AppController c,
     int gradable,
@@ -444,22 +490,22 @@ class _GradingListState extends State<GradingList> {
     children: [
       TextButton.icon(
         icon: Icon(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+          examNames.isNotEmpty && examNames.every(c.collapsedExams.contains)
               ? Icons.unfold_more
               : Icons.unfold_less,
         ),
         label: Text(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+          examNames.isNotEmpty && examNames.every(c.collapsedExams.contains)
               ? '모두 펼치기'
               : '모두 접기',
         ),
-        onPressed: exams.isEmpty
+        onPressed: examNames.isEmpty
             ? null
             : () => setState(() {
-                if (exams.keys.every(c.collapsedExams.contains)) {
-                  c.collapsedExams.removeAll(exams.keys);
+                if (examNames.every(c.collapsedExams.contains)) {
+                  c.collapsedExams.removeAll(examNames);
                 } else {
-                  c.collapsedExams.addAll(exams.keys);
+                  c.collapsedExams.addAll(examNames);
                 }
               }),
       ),
@@ -546,10 +592,15 @@ String _rowStatusText(SubmissionState state) => switch (state) {
   _ => _statusLabel(state),
 };
 
+String _narrowStatusText(SubmissionState state) => switch (state) {
+  Failed() => '전송 실패',
+  _ => _statusLabel(state),
+};
+
 class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
-  final Map<String, List<Submission>> students;
+  final List<MapEntry<String, List<Submission>>> students;
   final Map<String, SubmissionState> states;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
@@ -591,13 +642,12 @@ class _ExamGroup extends StatelessWidget {
         .where((s) => s.exam == exam && states[s.id]!.readyForGrading)
         .toList();
     final collapsed = c.collapsedExams.contains(exam);
-    final ordered = sortStudentsByUrgency(students, stateOf);
     final studentStatusCounts = {
       for (final status in SubmissionStatus.values) status: 0,
     };
     final todoStudents = <MapEntry<String, List<Submission>>>[];
     final checkedStudents = <MapEntry<String, List<Submission>>>[];
-    for (final entry in ordered) {
+    for (final entry in students) {
       final status = stateOf(urgentSubmission(entry.value, stateOf)).status;
       studentStatusCounts[status] = studentStatusCounts[status]! + 1;
       if (status == SubmissionStatus.checked) {
@@ -607,7 +657,7 @@ class _ExamGroup extends StatelessWidget {
       }
     }
     final selectable = [
-      for (final entry in ordered) _displayedFor(entry.key, entry.value).id,
+      for (final entry in students) _displayedFor(entry.key, entry.value).id,
     ];
     final chosen = selectable.where(selected.contains).length;
     final checkedOpen =
@@ -629,7 +679,7 @@ class _ExamGroup extends StatelessWidget {
                 collapsed,
                 c,
                 context,
-                students,
+                students.length,
                 key,
                 ready,
               ),
@@ -809,7 +859,7 @@ class _ExamGroup extends StatelessWidget {
     bool collapsed,
     AppController c,
     BuildContext context,
-    Map<String, List<Submission>> students,
+    int studentCount,
     AnswerKey? key,
     List<Submission> ready,
   ) => Wrap(
@@ -854,7 +904,7 @@ class _ExamGroup extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                '${students.length}명',
+                '$studentCount명',
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: mutedInk),
               ),
@@ -1014,15 +1064,7 @@ class _StudentRow extends StatelessWidget {
                     if (narrow)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          '$rowStatus · $shortDate',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: state is Failed ? failureColor : mutedInk,
-                            fontSize: 12,
-                          ),
-                        ),
+                        child: _narrowMetaLine(theme, state, shortDate),
                       ),
                   ],
                 ),
@@ -1083,6 +1125,19 @@ class _StudentRow extends StatelessWidget {
                   minHeight: 40,
                 ),
                 onSelected: (v) => switch (v) {
+                  'error' => showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: Text('${s.student} · ${s.attempt}회차 실패 사유'),
+                      content: SelectableText((state as Failed).error),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('닫기'),
+                        ),
+                      ],
+                    ),
+                  ),
                   'photos' => showDialog<void>(
                     context: context,
                     builder: (_) => OriginalViewer(
@@ -1096,6 +1151,11 @@ class _StudentRow extends StatelessWidget {
                   _ => null,
                 },
                 itemBuilder: (_) => [
+                  if (state is Failed && state.error.trim().isNotEmpty)
+                    const PopupMenuItem(
+                      value: 'error',
+                      child: Text('실패 사유 보기'),
+                    ),
                   PopupMenuItem(
                     value: 'photos',
                     child: Text('사진 보기 · ${s.imagePaths.length}장'),
@@ -1113,6 +1173,39 @@ class _StudentRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _narrowMetaLine(
+    ThemeData theme,
+    SubmissionState state,
+    String shortDate,
+  ) {
+    final isFailed = state is Failed;
+    final statusStyle = theme.textTheme.bodySmall?.copyWith(
+      color: isFailed ? failureColor : mutedInk,
+      fontSize: 12,
+    );
+    final dateStyle = theme.textTheme.bodySmall?.copyWith(
+      color: mutedInk,
+      fontSize: 12,
+    );
+    final row = Row(
+      children: [
+        Flexible(
+          child: Text(
+            _narrowStatusText(state),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: statusStyle,
+          ),
+        ),
+        Text(' · $shortDate', style: dateStyle),
+      ],
+    );
+    if (state is Failed && state.error.trim().isNotEmpty) {
+      return Tooltip(message: state.error, child: row);
+    }
+    return row;
   }
 
   Widget? _actionButton(

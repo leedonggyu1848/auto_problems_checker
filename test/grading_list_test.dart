@@ -1075,15 +1075,250 @@ void main() {
       );
 
       final name = find.text('김민준');
-      final sub = find.text('100점 · 확인 전 · 12월 7일');
+      final status = find.text('100점 · 확인 전');
+      final dateText = find.text(' · 12월 7일');
       expect(name, findsOneWidget);
-      expect(sub, findsOneWidget);
+      expect(status, findsOneWidget);
+      expect(dateText, findsOneWidget);
       expect(
-        tester.getTopLeft(sub).dy,
+        tester.getTopLeft(status).dy,
         greaterThan(tester.getTopLeft(name).dy),
         reason: 'status and saved date move under the name on narrow screens',
       );
+      expect(
+        tester.getCenter(dateText).dy,
+        moreOrLessEquals(tester.getCenter(status).dy, epsilon: 2),
+      );
       expect(find.text('1회차 채점 전'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '390dp failure row keeps short status and saved date visible and exposes full error in menu and tooltip',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const recitationError =
+          '원문 인용 제한으로 응답이 차단됐습니다 (RECITATION). '
+          '사진 속 문장을 그대로 옮기는 부분이 원인일 수 있습니다.';
+      final c = AppController(LocalStore(Directory.systemTemp))
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+        ..keys = [
+          AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
+        ]
+        ..submissions = [
+          Submission(
+            id: 'park-1',
+            exam: 'Day 29',
+            student: '박지훈',
+            attempt: 1,
+            imagePaths: const ['p.jpg'],
+            savedAt: DateTime(2026, 12, 7),
+            error: recitationError,
+          ),
+        ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: GradingList(
+                controller: c,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final row = find.byKey(
+        const ValueKey(('submission', 'Day 29', '박지훈', 1)),
+      );
+      final statusFinder = find.descendant(
+        of: row,
+        matching: find.text('전송 실패'),
+      );
+      final dateFinder = find.descendant(
+        of: row,
+        matching: find.text(' · 12월 7일'),
+      );
+      expect(statusFinder, findsOneWidget);
+      expect(dateFinder, findsOneWidget);
+
+      // Saved date renders in full without ellipsis and within the 390dp viewport.
+      final dateParagraph = tester.renderObject<RenderParagraph>(dateFinder);
+      expect(dateParagraph.didExceedMaxLines, isFalse);
+      final dateBoxes = dateParagraph.getBoxesForSelection(
+        const TextSelection(baseOffset: 3, extentOffset: 8),
+      );
+      expect(dateBoxes, isNotEmpty);
+      final dateOrigin = tester.getTopLeft(dateFinder);
+      for (final box in dateBoxes) {
+        expect(box.right, greaterThan(box.left));
+        expect(dateOrigin.dx + box.right, lessThanOrEqualTo(390));
+      }
+
+      // Full error is attached via Tooltip on the status/date line.
+      final errorTooltip = tester
+          .widgetList<Tooltip>(
+            find.descendant(of: row, matching: find.byType(Tooltip)),
+          )
+          .where((t) => t.message == recitationError);
+      expect(errorTooltip, hasLength(1));
+
+      // Full error is also directly viewable from the overflow menu dialog.
+      await tester.tap(
+        find.descendant(of: row, matching: find.byTooltip('더 보기')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('실패 사유 보기'), findsOneWidget);
+      await tester.tap(find.text('실패 사유 보기'));
+      await tester.pumpAndSettle();
+      expect(find.text(recitationError), findsOneWidget);
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text(recitationError), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '390dp phone rows keep equal height across 1, 4, and 6 attempts without wrapping badge while a wrapping urgent badge adds a line',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final c = AppController(LocalStore(Directory.systemTemp))
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+        ..keys = [
+          AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
+        ]
+        ..submissions = [
+          // Like-for-like 1-attempt row (no badge)
+          Submission(
+            id: 'one-1',
+            exam: 'Day 29',
+            student: '이서연',
+            attempt: 1,
+            imagePaths: const ['p.jpg'],
+            savedAt: DateTime(2026, 12, 7),
+          ),
+          // Like-for-like 4-attempt row (no urgent earlier attempt -> no badge)
+          for (var i = 1; i <= 4; i++)
+            Submission(
+              id: 'four-$i',
+              exam: 'Day 29',
+              student: '정하준',
+              attempt: i,
+              imagePaths: const ['p.jpg'],
+              savedAt: DateTime(2026, 12, i),
+            ),
+          // Like-for-like 6-attempt row (no urgent earlier attempt -> no badge)
+          for (var i = 1; i <= 6; i++)
+            Submission(
+              id: 'six-$i',
+              exam: 'Day 29',
+              student: '황시우',
+              attempt: i,
+              imagePaths: const ['p.jpg'],
+              savedAt: DateTime(2026, 12, i),
+            ),
+          // 4-attempt row WITH earlier urgent attempt -> wrapping badge on 390dp
+          for (var i = 1; i <= 4; i++)
+            Submission(
+              id: 'badge-$i',
+              exam: 'Day 29',
+              student: '김민준',
+              attempt: i,
+              imagePaths: const ['p.jpg'],
+              savedAt: DateTime(2026, 12, i),
+            ),
+        ];
+      GradeResult res(String id, String student, {required bool checked}) =>
+          GradeResult(
+            id: id,
+            exam: 'Day 29',
+            student: student,
+            imagePaths: const ['p.jpg'],
+            date: DateTime(2026, 12, 7),
+            checked: checked,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'a',
+                read: 'a',
+                automaticCorrect: true,
+              ),
+            ],
+          );
+      c.results = [
+        res('one-1', '이서연', checked: false),
+        for (var i = 1; i <= 4; i++) res('four-$i', '정하준', checked: i < 4),
+        for (var i = 1; i <= 6; i++) res('six-$i', '황시우', checked: i < 6),
+        res('badge-1', '김민준', checked: true),
+        // badge-2 left ungraded (채점 전) so 김민준 shows wrapping badge `2회차 채점 전`
+        res('badge-3', '김민준', checked: true),
+        res('badge-4', '김민준', checked: false),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: GradingList(
+                controller: c,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final oneRow = find.byKey(
+        const ValueKey(('submission', 'Day 29', '이서연', 1)),
+      );
+      final fourRow = find.byKey(
+        const ValueKey(('submission', 'Day 29', '정하준', 4)),
+      );
+      final sixRow = find.byKey(
+        const ValueKey(('submission', 'Day 29', '황시우', 6)),
+      );
+      final badgeRow4 = find.byKey(
+        const ValueKey(('submission', 'Day 29', '김민준', 4)),
+      );
+
+      final h1 = tester.getSize(oneRow).height;
+      final h4 = tester.getSize(fourRow).height;
+      final h6 = tester.getSize(sixRow).height;
+      final hWithBadge = tester.getSize(badgeRow4).height;
+
+      // Attempt count itself (1 vs 4 vs 6) does not increase phone row height.
+      expect(h4, h1);
+      expect(h6, h1);
+      // A wrapping urgent badge may add a line on narrow screens (matching prototype).
+      expect(hWithBadge, greaterThan(h1));
+
+      // Tapping the badge switches to 2회차 (no badge left), returning row height to h1.
+      await tester.tap(
+        find.descendant(of: badgeRow4, matching: find.text('2회차 채점 전')),
+      );
+      await tester.pumpAndSettle();
+      final badgeRow2 = find.byKey(
+        const ValueKey(('submission', 'Day 29', '김민준', 2)),
+      );
+      expect(tester.getSize(badgeRow2).height, h1);
       expect(tester.takeException(), isNull);
     },
   );

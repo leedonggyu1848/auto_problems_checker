@@ -233,3 +233,20 @@ List<MapEntry<String, List<Submission>>> sortStudentsByUrgency(
   });
   return [for (final (_, entry) in indexed) entry];
 }
+
+/// Groups [allSubmissions] by exam in first-seen order and orders each exam's
+/// students by their overall urgency across all attempts.
+///
+/// Both the grading list (regardless of active filters) and
+/// `AppController.uncheckedResults` use this canonical ordering so shared
+/// results always keep the same relative order.
+Map<String, List<MapEntry<String, List<Submission>>>> orderGradingGroups(
+  Iterable<Submission> allSubmissions,
+  SubmissionState Function(Submission) stateOf,
+) {
+  final groups = groupSubmissions(allSubmissions);
+  return {
+    for (final MapEntry(key: exam, value: students) in groups.entries)
+      exam: sortStudentsByUrgency(students, stateOf),
+  };
+}

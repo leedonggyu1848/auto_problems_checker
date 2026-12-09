@@ -246,14 +246,16 @@ void main() {
 
       List<String> renderedSubmissionOrder() {
         final entries = <({String id, double dy})>[];
-        for (final element in find.byType(ListTile).evaluate()) {
-          final key = element.widget.key;
-          if (key is ValueKey<(String, String, String, int)>) {
-            entries.add((
-              id: idByKey[key.value]!,
-              dy: tester.getTopLeft(find.byKey(key)).dy,
-            ));
-          }
+        final rowFinder = find.byWidgetPredicate(
+          (w) => w.key is ValueKey<(String, String, String, int)>,
+        );
+        for (final element in rowFinder.evaluate()) {
+          final key =
+              element.widget.key! as ValueKey<(String, String, String, int)>;
+          entries.add((
+            id: idByKey[key.value]!,
+            dy: tester.getTopLeft(find.byKey(key)).dy,
+          ));
         }
         final inTreeOrder = [for (final e in entries) e.id];
         final inVerticalOrder = [
@@ -282,30 +284,28 @@ void main() {
         ),
       );
 
+      // Each student shows one row (latest attempt) ordered by urgency per exam;
+      // checked-only student 박지훈 in 3과 is folded under 확인 완료 1명.
       expect(renderedSubmissionOrder(), [
-        'e3-park-1',
-        'e3-han-1',
         'e3-han-2',
-        'e2-lee-1',
         'e2-lee-2',
-        'e2-kim-1',
-        'e2-kim-2',
         'e2-kim-3',
-        'e1-choi-1',
-        'e1-choi-2',
         'e1-kim-1',
+        'e1-choi-2',
         'e1-lee-1',
       ]);
+      expect(find.text('확인 완료 1명'), findsOneWidget);
 
+      // uncheckedResults follows the same exam and urgency-sorted student order.
       const expectedUncheckedOrder = [
+        'e3-han-1',
+        'e3-han-2',
+        'e2-lee-2',
         'e2-kim-1',
         'e2-kim-3',
-        'e2-lee-2',
         'e1-choi-1',
         'e1-choi-2',
         'e1-lee-1',
-        'e3-han-1',
-        'e3-han-2',
       ];
       expect([
         for (final r in c.uncheckedResults) r.id,
@@ -318,7 +318,13 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(renderedSubmissionOrder(), expectedUncheckedOrder);
+      expect(renderedSubmissionOrder(), [
+        'e2-kim-3',
+        'e2-lee-2',
+        'e1-choi-2',
+        'e1-lee-1',
+        'e3-han-2',
+      ]);
 
       // ResultScreen's unchecked queue and next-button progression follow the same shared ordering at every step.
       c.current = c.results.firstWhere(
@@ -366,18 +372,47 @@ void main() {
         await tester.pump();
         visited.add(c.current!.id);
       }
-      expect(visited, [
-        'e2-kim-1',
-        'e2-kim-3',
-        'e2-lee-2',
-        'e3-han-1',
-        'e3-han-2',
-        'e1-choi-1',
-        'e1-choi-2',
-        'e1-lee-1',
-      ]);
+      expect(visited, expectedUncheckedOrder);
       expect(find.widgetWithText(FilledButton, '확인 완료'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'uncheckedResults orders students by urgency matching the grading list',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('urgency-unchecked');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      await c.addKey('Day 1', keyItems({1: 'apple'}));
+
+      // Saved order: 박지훈 (only unchecked), 김민준 (earlier notRequested + later unchecked),
+      // 이서연 (earlier failed + later unchecked).
+      c.submissions = [
+        submission('park-1', '박지훈', 1, exam: 'Day 1'),
+        submission('kim-1', '김민준', 1, exam: 'Day 1'),
+        submission('kim-2', '김민준', 2, exam: 'Day 1'),
+        submission(
+          'lee-1',
+          '이서연',
+          1,
+          exam: 'Day 1',
+        ).copyWith(error: () => '전송 실패'),
+        submission('lee-2', '이서연', 2, exam: 'Day 1'),
+      ];
+      for (final r in [
+        result('park-1', '박지훈', exam: 'Day 1'),
+        result('kim-2', '김민준', exam: 'Day 1'),
+        result('lee-2', '이서연', exam: 'Day 1'),
+      ]) {
+        await c.saveResult(r, select: false);
+      }
+
+      // Urgency order: 이서연 (failed) -> 김민준 (notRequested) -> 박지훈 (unchecked).
+      expect(
+        [for (final r in c.uncheckedResults) r.id],
+        ['lee-2', 'kim-2', 'park-1'],
+      );
     },
   );
 

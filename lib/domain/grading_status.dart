@@ -46,7 +46,27 @@ enum SubmissionStatus {
   const SubmissionStatus(this.label);
 
   bool get isGrading => this == queued || this == sending;
+
+  /// Sort priority for urgency: lower numbers need teacher attention sooner.
+  int get urgency => switch (this) {
+    SubmissionStatus.failed => 0,
+    SubmissionStatus.unlinked || SubmissionStatus.notRequested => 1,
+    SubmissionStatus.queued || SubmissionStatus.sending => 2,
+    SubmissionStatus.unchecked => 3,
+    SubmissionStatus.checked => 4,
+  };
 }
+
+/// Display order for status progress bars and legends, most urgent first.
+const statusDisplayOrder = [
+  SubmissionStatus.failed,
+  SubmissionStatus.unlinked,
+  SubmissionStatus.notRequested,
+  SubmissionStatus.queued,
+  SubmissionStatus.sending,
+  SubmissionStatus.unchecked,
+  SubmissionStatus.checked,
+];
 
 /// Status categories available in the grading list.
 enum GradingListFilter {
@@ -156,4 +176,60 @@ SubmissionState submissionStateOf(
     );
   }
   return linked ? const NotRequested() : const Unlinked();
+}
+
+/// Returns the submission with the highest urgency among [attempts],
+/// preferring the latest attempt on ties.
+Submission urgentSubmission(
+  List<Submission> attempts,
+  SubmissionState Function(Submission) stateOf,
+) {
+  var best = attempts.last;
+  var bestUrgency = stateOf(best).status.urgency;
+  for (final s in attempts) {
+    final urgency = stateOf(s).status.urgency;
+    if (urgency < bestUrgency) {
+      best = s;
+      bestUrgency = urgency;
+    }
+  }
+  return best;
+}
+
+/// Returns the most urgent attempt other than [displayed] that is strictly
+/// more urgent than [displayed] and not yet checked, or null if none exists.
+Submission? moreUrgentOtherAttempt(
+  List<Submission> attempts,
+  Submission displayed,
+  SubmissionState Function(Submission) stateOf,
+) {
+  final currentUrgency = stateOf(displayed).status.urgency;
+  Submission? best;
+  var bestUrgency = currentUrgency;
+  for (final s in attempts) {
+    if (s.id == displayed.id) continue;
+    final status = stateOf(s).status;
+    if (status == SubmissionStatus.checked) continue;
+    if (status.urgency < bestUrgency) {
+      best = s;
+      bestUrgency = status.urgency;
+    }
+  }
+  return best;
+}
+
+/// Orders [students] by their most urgent attempt's urgency ascending,
+/// preserving their original appearance order on ties.
+List<MapEntry<String, List<Submission>>> sortStudentsByUrgency(
+  Map<String, List<Submission>> students,
+  SubmissionState Function(Submission) stateOf,
+) {
+  final indexed = students.entries.indexed.toList();
+  indexed.sort((a, b) {
+    final ua = stateOf(urgentSubmission(a.$2.value, stateOf)).status.urgency;
+    final ub = stateOf(urgentSubmission(b.$2.value, stateOf)).status.urgency;
+    final byUrgency = ua.compareTo(ub);
+    return byUrgency != 0 ? byUrgency : a.$1.compareTo(b.$1);
+  });
+  return [for (final (_, entry) in indexed) entry];
 }

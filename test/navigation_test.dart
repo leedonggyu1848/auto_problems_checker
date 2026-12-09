@@ -237,6 +237,7 @@ void main() {
         );
     c.submissions = [
       answer('other', '이나경', 1, today),
+      for (var i = 1; i <= 14; i++) answer('p$i', '김민서$i', 1, today),
       answer('previous', '김민수', 13, today.subtract(const Duration(days: 1))),
       for (var i = 1; i <= 12; i++) answer('s$i', '김민수', i, today),
     ];
@@ -265,7 +266,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
-    final dateLabel = find.text('${today.month}월 ${today.day}일');
+    final dateLabel = find.widgetWithText(
+      InputChip,
+      '${today.month}월 ${today.day}일',
+    );
     final row = find.byKey(const ValueKey(('submission', 'Day 1', '김민수', 12)));
     final checkbox = find.descendant(of: row, matching: find.byType(Checkbox));
     final result = find.descendant(of: row, matching: find.text('결과'));
@@ -299,6 +303,103 @@ void main() {
     expectListState();
   });
 
+  testWidgets(
+    'returning from a checked result expands the folded checked section and reveals the attempt',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('navigation-reveal-done');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      final today = DateUtils.dateOnly(DateTime.now());
+      c.submissions = [
+        for (var i = 1; i <= 14; i++)
+          Submission(
+            id: 'todo-$i',
+            exam: 'Day 1',
+            student: '대기$i',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: today,
+          ),
+        Submission(
+          id: 'done-1',
+          exam: 'Day 1',
+          student: '김완료',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: today,
+        ),
+        Submission(
+          id: 'done-2',
+          exam: 'Day 1',
+          student: '김완료',
+          attempt: 2,
+          imagePaths: const [],
+          savedAt: today,
+        ),
+      ];
+      c.results = [
+        GradeResult(
+          id: 'done-1',
+          exam: 'Day 1',
+          student: '김완료',
+          imagePaths: const [],
+          date: today,
+          checked: true,
+          items: const [],
+        ),
+        GradeResult(
+          id: 'done-2',
+          exam: 'Day 1',
+          student: '김완료',
+          imagePaths: const [],
+          date: today,
+          checked: false,
+          items: const [],
+        ),
+      ];
+      c.gradingView = true;
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+
+      final row2 = find.byKey(
+        const ValueKey(('submission', 'Day 1', '김완료', 2)),
+      );
+      await tester.ensureVisible(row2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: row2, matching: find.text('결과')));
+      await tester.pumpAndSettle();
+
+      // Mark the remaining attempt checked so 김완료 moves into the folded section.
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+        for (
+          var i = 0;
+          i < 100 &&
+              (c.busy ||
+                  !c.results.firstWhere((r) => r.id == 'done-2').checked);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(c.expandedCheckedExams, isEmpty);
+
+      // Returning to the list auto-expands 확인 완료 1명 and scrolls 김완료 into view.
+      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.pumpAndSettle();
+      expect(c.expandedCheckedExams, contains('Day 1'));
+      expect(find.text('확인 완료 1명'), findsOneWidget);
+      expect(row2.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a trend result does not scroll the grading list', (
     tester,
   ) async {
@@ -325,12 +426,12 @@ void main() {
       ),
     ];
     c.submissions = withOrphanResults([
-      for (var i = 1; i <= 12; i++)
+      for (var i = 1; i <= 15; i++)
         Submission(
           id: 's$i',
           exam: 'Day 1',
-          student: '이나경',
-          attempt: i,
+          student: '이나경$i',
+          attempt: 1,
           imagePaths: const [],
           savedAt: date,
         ),

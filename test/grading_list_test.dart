@@ -12,6 +12,7 @@ import 'package:wordmark/data/vlm_provider.dart';
 import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/grading_list.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 class HeldGrader extends VlmProvider {
   final calls = <Completer<String>>[];
@@ -158,9 +159,17 @@ void main() {
           ),
         ),
       );
-      expect(find.text('채점 전 4'), findsOneWidget);
-      expect(find.text('확인 전 1'), findsOneWidget);
-      expect(find.textContaining('채점 전 · 사진 1장'), findsNWidgets(4));
+      expect(find.widgetWithText(ChoiceChip, '채점 전 4'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, '확인 전 1'), findsOneWidget);
+      expect(find.text('채점 전'), findsNWidgets(4));
+      expect(find.textContaining('사진 1장'), findsNothing);
+
+      // Photo count is shown inside the row overflow menu.
+      await tester.tap(find.byTooltip('더 보기').first);
+      await tester.pumpAndSettle();
+      expect(find.text('사진 보기 · 1장'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
 
       late Future<void> grading;
       await tester.runAsync(() async {
@@ -198,9 +207,9 @@ void main() {
         find.text('채점 진행 0/3 · 전송 대기 1 · 전송 중 2 · 완료 0 · 실패 0'),
         findsOneWidget,
       );
-      expect(find.textContaining('전송 중 · 1분 20초 · 사진 1장'), findsNWidgets(2));
-      expect(find.textContaining('전송 대기 · 사진 1장'), findsOneWidget);
-      expect(find.textContaining('채점 전 · 사진 1장'), findsOneWidget);
+      expect(find.text('전송 중 · 1분 20초'), findsNWidgets(2));
+      expect(find.text('전송 대기'), findsOneWidget);
+      expect(find.text('채점 전'), findsOneWidget);
 
       // The timer refreshes the sending time without other changes.
       now = now.add(const Duration(seconds: 5));
@@ -210,7 +219,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 1100)),
       );
       await tester.pump(const Duration(seconds: 1));
-      expect(find.textContaining('전송 중 · 1분 25초'), findsNWidgets(2));
+      expect(find.text('전송 중 · 1분 25초'), findsNWidgets(2));
 
       await tester.tap(find.widgetWithText(ChoiceChip, '더보기'));
       await tester.pump();
@@ -221,14 +230,14 @@ void main() {
       // The more chip names the filter picked from it.
       expect(find.widgetWithText(ChoiceChip, '전송 대기 1'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, '더보기'), findsNothing);
-      expect(find.textContaining('전송 대기 · 사진 1장'), findsOneWidget);
+      expect(find.text('전송 대기'), findsOneWidget);
       expect(find.textContaining('전송 중 ·'), findsNothing);
-      expect(find.textContaining('채점 전 ·'), findsNothing);
+      expect(find.text('채점 전'), findsNothing);
 
       await tester.tap(find.widgetWithText(ChoiceChip, '채점 전 1'));
       await tester.pump();
-      expect(find.textContaining('채점 전 · 사진 1장'), findsOneWidget);
-      expect(find.textContaining('전송 대기 ·'), findsNothing);
+      expect(find.text('채점 전'), findsOneWidget);
+      expect(find.text('전송 대기'), findsNothing);
 
       await tester.runAsync(() async {
         for (var i = 0; i < 3; i++) {
@@ -348,6 +357,10 @@ void main() {
       expect(openedResults, [unchecked.id]);
       expect(editedIds, isEmpty);
 
+      // Checked student is folded under 확인 완료 1명 by default.
+      expect(rowOf(checked), findsNothing);
+      await tester.tap(find.text('확인 완료 1명'));
+      await tester.pumpAndSettle();
       await tester.tap(rowOf(checked));
       await tester.pump();
       expect(openedResults, [unchecked.id, checked.id]);
@@ -504,12 +517,19 @@ void main() {
       expect(provider.calls, hasLength(2));
       await tester.pump();
 
+      // Expand folded checked student so its icon can be inspected too.
+      await tester.tap(find.text('확인 완료 1명'));
+      await tester.pumpAndSettle();
+
       (IconData, String) statusVisualOf(Submission s) {
-        final tile = tester.widget<ListTile>(
-          find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt))),
+        final row = find.byKey(
+          ValueKey(('submission', s.exam, s.student, s.attempt)),
         );
-        final leading = tile.leading! as Row;
-        final tooltip = leading.children.whereType<Tooltip>().single;
+        final tooltip = tester
+            .widgetList<Tooltip>(
+              find.descendant(of: row, matching: find.byType(Tooltip)),
+            )
+            .firstWhere((t) => t.child is Icon);
         final icon = tooltip.child! as Icon;
         expect(icon.semanticLabel, tooltip.message);
         return (icon.icon!, tooltip.message!);
@@ -565,90 +585,508 @@ void main() {
     },
   );
 
-  testWidgets('student row shows short attempt count only while collapsed', (
-    tester,
-  ) async {
-    final controller = AppController(LocalStore(Directory.systemTemp))
-      ..submissions = [
-        Submission(
-          id: 'm1',
-          exam: 'Day 1',
-          student: '민수',
-          attempt: 1,
-          imagePaths: const [],
-          savedAt: DateTime(2026),
-        ),
-        Submission(
-          id: 'm2',
-          exam: 'Day 1',
-          student: '민수',
-          attempt: 2,
-          imagePaths: const [],
-          savedAt: DateTime(2026),
-        ),
-        Submission(
-          id: 's1',
-          exam: 'Day 1',
-          student: '서연',
-          attempt: 1,
-          imagePaths: const [],
-          savedAt: DateTime(2026),
-        ),
+  testWidgets(
+    'student rows keep equal height for 1, 4, and 6 attempts and switch attempts via dropdown',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final c = AppController(LocalStore(Directory.systemTemp))
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+        ..keys = [
+          AnswerKey('k1', 'Day 29', keyItems({1: 'a', 2: 'b'})),
+        ];
+
+      GradeResult makeResult(
+        String id,
+        String student,
+        int correct,
+        int total, {
+        required bool checked,
+      }) => GradeResult(
+        id: id,
+        exam: 'Day 29',
+        student: student,
+        imagePaths: const ['p.jpg'],
+        date: DateTime(2026, 12, 7),
+        checked: checked,
+        items: [
+          for (var i = 1; i <= total; i++)
+            GradeItem(
+              index: i,
+              expected: 'a',
+              read: i <= correct ? 'a' : 'x',
+              automaticCorrect: i <= correct,
+            ),
+        ],
+      );
+
+      // 1-attempt student (이서연: notRequested)
+      final lee1 = Submission(
+        id: 'lee-1',
+        exam: 'Day 29',
+        student: '이서연',
+        attempt: 1,
+        imagePaths: const ['p1.jpg', 'p2.jpg'],
+        savedAt: DateTime(2026, 12, 7),
+      );
+      // 4-attempt student (김민준: 1=65 checked, 2=notRequested, 3=85 checked, 4=95 unchecked)
+      final kim1 = Submission(
+        id: 'kim-1',
+        exam: 'Day 29',
+        student: '김민준',
+        attempt: 1,
+        imagePaths: const ['p.jpg'],
+        savedAt: DateTime(2026, 11, 25),
+      );
+      final kim2 = Submission(
+        id: 'kim-2',
+        exam: 'Day 29',
+        student: '김민준',
+        attempt: 2,
+        imagePaths: const ['p.jpg'],
+        savedAt: DateTime(2026, 11, 29),
+      );
+      final kim3 = Submission(
+        id: 'kim-3',
+        exam: 'Day 29',
+        student: '김민준',
+        attempt: 3,
+        imagePaths: const ['p.jpg'],
+        savedAt: DateTime(2026, 12, 3),
+      );
+      final kim4 = Submission(
+        id: 'kim-4',
+        exam: 'Day 29',
+        student: '김민준',
+        attempt: 4,
+        imagePaths: const ['p.jpg'],
+        savedAt: DateTime(2026, 12, 7),
+      );
+      // 6-attempt student (황시우: 1..5 checked, 6 unchecked)
+      final hwang = [
+        for (var i = 1; i <= 6; i++)
+          Submission(
+            id: 'hwang-$i',
+            exam: 'Day 29',
+            student: '황시우',
+            attempt: i,
+            imagePaths: const ['p.jpg'],
+            savedAt: DateTime(2026, 11, 17 + i * 3),
+          ),
       ];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: GradingList(
-              controller: controller,
-              onResult: () {},
-              onSettings: () {},
-              onEdit: (_) {},
+      c.submissions = [lee1, kim1, kim2, kim3, kim4, ...hwang];
+      c.results = [
+        makeResult('kim-1', '김민준', 13, 20, checked: true),
+        makeResult('kim-3', '김민준', 17, 20, checked: true),
+        makeResult('kim-4', '김민준', 19, 20, checked: false),
+        for (var i = 0; i < 6; i++)
+          makeResult('hwang-${i + 1}', '황시우', 10 + i * 2, 20, checked: i < 5),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: GradingList(
+                controller: c,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    Finder headerOf(String student) =>
-        find.ancestor(of: find.text(student), matching: find.byType(InkWell));
+      final leeRow = find.byKey(
+        const ValueKey(('submission', 'Day 29', '이서연', 1)),
+      );
+      final kimRow4 = find.byKey(
+        const ValueKey(('submission', 'Day 29', '김민준', 4)),
+      );
+      final hwangRow6 = find.byKey(
+        const ValueKey(('submission', 'Day 29', '황시우', 6)),
+      );
+      expect(leeRow, findsOneWidget);
+      expect(kimRow4, findsOneWidget);
+      expect(hwangRow6, findsOneWidget);
 
-    List<String> headerTexts(String student) => [
-      for (final t in tester.widgetList<Text>(
-        find.descendant(of: headerOf(student), matching: find.byType(Text)),
-      ))
-        t.data!,
-    ];
+      // Equal row height regardless of having 1, 4, or 6 attempts.
+      final leeH = tester.getSize(leeRow).height;
+      final kimH = tester.getSize(kimRow4).height;
+      final hwangH = tester.getSize(hwangRow6).height;
+      expect(kimH, leeH);
+      expect(hwangH, leeH);
 
-    // Expanded: student header displays only the student name.
-    expect(headerTexts('민수'), ['민수']);
-    expect(headerTexts('서연'), ['서연']);
-    expect(find.text('1회차 · 2회차'), findsNothing);
-    expect(find.text('2회'), findsNothing);
-    expect(find.text('1회'), findsNothing);
+      // 1-attempt student has no attempt dropdown; multi-attempt students do.
+      expect(
+        find.descendant(of: leeRow, matching: find.byTooltip('회차 선택')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: kimRow4, matching: find.text('4회차')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: hwangRow6, matching: find.text('6회차')),
+        findsOneWidget,
+      );
+      // Earlier urgent attempt badge shows on 김민준 (2회차 채점 전).
+      expect(
+        find.descendant(of: kimRow4, matching: find.text('2회차 채점 전')),
+        findsOneWidget,
+      );
 
-    // Collapse 민수 (2 attempts): shows "2회" next to the name.
-    await tester.tap(find.byTooltip('민수 회차 접기'));
-    await tester.pumpAndSettle();
-    expect(headerTexts('민수'), ['민수', '2회']);
-    expect(headerTexts('서연'), ['서연']);
-    expect(
-      tester.getCenter(find.text('2회')).dy,
-      moreOrLessEquals(tester.getCenter(find.text('민수')).dy, epsilon: 4),
-    );
+      // Open 김민준's attempt dropdown: newest first + score progression.
+      await tester.tap(
+        find.descendant(of: kimRow4, matching: find.text('4회차')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('김민준 · 회차 4개'), findsOneWidget);
+      expect(find.text('점수 변화 65 → 85 → 95'), findsOneWidget);
+      final menuItems = tester
+          .widgetList<MenuItemButton>(find.byType(MenuItemButton))
+          .toList();
+      expect(menuItems, hasLength(4));
+      final itemTexts = [
+        for (final item in menuItems)
+          tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byWidget(item),
+                  matching: find.byType(Text),
+                ),
+              )
+              .first
+              .data!,
+      ];
+      expect(itemTexts, ['4회차', '3회차', '2회차', '1회차']);
 
-    // Collapse 서연 (1 attempt): shows "1회" next to the name.
-    await tester.tap(find.byTooltip('서연 회차 접기'));
-    await tester.pumpAndSettle();
-    expect(headerTexts('서연'), ['서연', '1회']);
+      // Pick 2회차 from dropdown: updates status, button, and checkbox target.
+      await tester.tap(
+        find.descendant(
+          of: find.byWidget(menuItems[2]),
+          matching: find.text('2회차'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final kimRow2 = find.byKey(
+        const ValueKey(('submission', 'Day 29', '김민준', 2)),
+      );
+      expect(kimRow2, findsOneWidget);
+      expect(kimRow4, findsNothing);
+      expect(
+        find.descendant(of: kimRow2, matching: find.text('채점 전')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: kimRow2,
+          matching: find.widgetWithText(FilledButton, '채점'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: kimRow2, matching: find.text('2회차 채점 전')),
+        findsNothing,
+      );
 
-    // Re-expand 민수: returns to showing only the student name.
-    await tester.tap(find.byTooltip('민수 회차 펼치기'));
-    await tester.pumpAndSettle();
-    expect(headerTexts('민수'), ['민수']);
-    expect(headerTexts('서연'), ['서연', '1회']);
-    expect(tester.takeException(), isNull);
-  });
+      // Checkbox selects the currently displayed attempt (kim-2), not latest (kim-4).
+      await tester.tap(
+        find.descendant(of: kimRow2, matching: find.byType(Checkbox)),
+      );
+      await tester.pump();
+      expect(c.gradingListSelection, {'kim-2'});
+
+      // Switch back to 4회차: checkbox is unchecked since only kim-2 is selected.
+      await tester.tap(
+        find.descendant(of: kimRow2, matching: find.text('2회차')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MenuItemButton).first,
+          matching: find.text('4회차'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Checkbox>(
+              find.descendant(of: kimRow4, matching: find.byType(Checkbox)),
+            )
+            .value,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'earlier ungraded attempt sorts checked-latest student into todo with clickable badge and exam progress legend',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final c = AppController(LocalStore(Directory.systemTemp))
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+        ..keys = [
+          AnswerKey('k1', 'Day 1', keyItems({1: 'a'})),
+        ];
+
+      GradeResult res(String id, String student, {required bool checked}) =>
+          GradeResult(
+            id: id,
+            exam: 'Day 1',
+            student: student,
+            imagePaths: const [],
+            date: DateTime(2026, 12, 7),
+            checked: checked,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'a',
+                read: 'a',
+                automaticCorrect: true,
+              ),
+            ],
+          );
+
+      c.submissions = [
+        // All-checked student (first in submission list, should fold at bottom).
+        Submission(
+          id: 'done-1',
+          exam: 'Day 1',
+          student: '한완료',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, 7),
+        ),
+        // Unchecked student.
+        Submission(
+          id: 'unc-1',
+          exam: 'Day 1',
+          student: '정확인전',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, 7),
+        ),
+        // Latest is checked, earlier is notRequested -> must sort into todo with badge!
+        Submission(
+          id: 'mix-1',
+          exam: 'Day 1',
+          student: '김혼합',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, 5),
+        ),
+        Submission(
+          id: 'mix-2',
+          exam: 'Day 1',
+          student: '김혼합',
+          attempt: 2,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, 7),
+        ),
+        // Failed student (last in list, should sort to top!).
+        Submission(
+          id: 'fail-1',
+          exam: 'Day 1',
+          student: '박실패',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: DateTime(2026, 12, 7),
+          error: '전송 실패',
+        ),
+      ];
+      c.results = [
+        res('done-1', '한완료', checked: true),
+        res('unc-1', '정확인전', checked: false),
+        res('mix-2', '김혼합', checked: true),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: GradingList(
+                controller: c,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Urgency order: 박실패 (failed) -> 김혼합 (notRequested on attempt 1) -> 정확인전 (unchecked).
+      final failRow = find.byKey(
+        const ValueKey(('submission', 'Day 1', '박실패', 1)),
+      );
+      final mixRow2 = find.byKey(
+        const ValueKey(('submission', 'Day 1', '김혼합', 2)),
+      );
+      final uncRow = find.byKey(
+        const ValueKey(('submission', 'Day 1', '정확인전', 1)),
+      );
+      final doneRow = find.byKey(
+        const ValueKey(('submission', 'Day 1', '한완료', 1)),
+      );
+
+      expect(failRow, findsOneWidget);
+      expect(mixRow2, findsOneWidget);
+      expect(uncRow, findsOneWidget);
+      expect(doneRow, findsNothing, reason: 'checked-only student is folded');
+      expect(find.text('확인 완료 1명'), findsOneWidget);
+
+      expect(
+        tester.getTopLeft(failRow).dy,
+        lessThan(tester.getTopLeft(mixRow2).dy),
+      );
+      expect(
+        tester.getTopLeft(mixRow2).dy,
+        lessThan(tester.getTopLeft(uncRow).dy),
+      );
+
+      // Student-based status legend in exam header.
+      final examPanel = find.byType(Panel);
+      expect(
+        find.descendant(of: examPanel, matching: find.text('실패 1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: examPanel, matching: find.text('채점 전 1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: examPanel, matching: find.text('확인 전 1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: examPanel, matching: find.text('확인 완료 1')),
+        findsOneWidget,
+      );
+
+      // Badge on 김혼합 switches directly to 1회차 when tapped.
+      final badge = find.descendant(
+        of: mixRow2,
+        matching: find.text('1회차 채점 전'),
+      );
+      expect(badge, findsOneWidget);
+      await tester.tap(badge);
+      await tester.pumpAndSettle();
+      final mixRow1 = find.byKey(
+        const ValueKey(('submission', 'Day 1', '김혼합', 1)),
+      );
+      expect(mixRow1, findsOneWidget);
+      expect(
+        find.descendant(
+          of: mixRow1,
+          matching: find.widgetWithText(FilledButton, '채점'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: mixRow1, matching: find.text('1회차 채점 전')),
+        findsNothing,
+      );
+
+      // Expanding 확인 완료 1명 reveals 한완료 below todo rows.
+      await tester.tap(find.text('확인 완료 1명'));
+      await tester.pumpAndSettle();
+      expect(doneRow, findsOneWidget);
+      expect(
+        tester.getTopLeft(uncRow).dy,
+        lessThan(tester.getTopLeft(doneRow).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'narrow phone width places status and date below the student name',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final c = AppController(LocalStore(Directory.systemTemp))
+        ..config = const ApiConfig(Vendor.openai, 'vision', 'test')
+        ..keys = [
+          AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
+        ]
+        ..submissions = [
+          Submission(
+            id: 'k1',
+            exam: 'Day 29',
+            student: '김민준',
+            attempt: 1,
+            imagePaths: const ['p.jpg'],
+            savedAt: DateTime(2026, 11, 29),
+          ),
+          Submission(
+            id: 'k2',
+            exam: 'Day 29',
+            student: '김민준',
+            attempt: 2,
+            imagePaths: const ['p.jpg'],
+            savedAt: DateTime(2026, 12, 7),
+          ),
+        ]
+        ..results = [
+          GradeResult(
+            id: 'k2',
+            exam: 'Day 29',
+            student: '김민준',
+            imagePaths: const ['p.jpg'],
+            date: DateTime(2026, 12, 7),
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'a',
+                read: 'a',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+        ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: GradingList(
+                controller: c,
+                onResult: () {},
+                onSettings: () {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final name = find.text('김민준');
+      final sub = find.text('100점 · 확인 전 · 12월 7일');
+      expect(name, findsOneWidget);
+      expect(sub, findsOneWidget);
+      expect(
+        tester.getTopLeft(sub).dy,
+        greaterThan(tester.getTopLeft(name).dy),
+        reason: 'status and saved date move under the name on narrow screens',
+      );
+      expect(find.text('1회차 채점 전'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'long student names differing only at the end stay fully visible at 360dp',
@@ -723,26 +1161,11 @@ void main() {
         }
       }
 
-      // Expanded: both long names wrap cleanly so their trailing digits show.
+      // Both long names wrap cleanly so their trailing digits show, with attempt dropdown on 2-attempt student.
       expectFullNameVisible(first);
       expectFullNameVisible(second);
-      expect(find.text('2회'), findsNothing);
-      expect(find.text('1회'), findsNothing);
-
-      // Collapsed: both long names remain untruncated and show their counts.
-      await tester.ensureVisible(find.byTooltip('$first 회차 접기'));
-      await tester.tap(find.byTooltip('$first 회차 접기'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('$second 회차 접기'));
-      await tester.tap(find.byTooltip('$second 회차 접기'));
-      await tester.pumpAndSettle();
-
-      expectFullNameVisible(first);
-      expectFullNameVisible(second);
-      expect(find.text('2회'), findsOneWidget);
-      expect(find.text('1회'), findsOneWidget);
-      expect(tester.getTopRight(find.text('2회')).dx, lessThanOrEqualTo(360));
-      expect(tester.getTopRight(find.text('1회')).dx, lessThanOrEqualTo(360));
+      expect(find.text('2회차'), findsOneWidget);
+      expect(tester.getTopRight(find.text('2회차')).dx, lessThanOrEqualTo(360));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1010,9 +1433,14 @@ void main() {
         for (final s in items) ('submission', s.exam, s.student, s.attempt),
       };
 
+      Finder submissionRows() => find.byWidgetPredicate(
+        (w) => w.key is ValueKey<(String, String, String, int)>,
+      );
+
       Set<(String, String, String, int)> visibleRowKeys() => {
-        for (final tile in tester.widgetList<ListTile>(find.byType(ListTile)))
-          (tile.key! as ValueKey<(String, String, String, int)>).value,
+        for (final element in submissionRows().evaluate())
+          (element.widget.key! as ValueKey<(String, String, String, int)>)
+              .value,
       };
 
       Future<void> selectFilter(GradingListFilter target, int count) async {
@@ -1038,17 +1466,30 @@ void main() {
         await tester.pump();
       }
 
-      // Check initial "all" count and row parity.
+      // Check initial "all" count: checked-only students are folded under 확인 완료 1명 per exam.
       expect(find.widgetWithText(ChoiceChip, '전체 11'), findsOneWidget);
+      expect(find.text('확인 완료 1명'), findsNWidgets(2));
+      expect(
+        visibleRowKeys(),
+        expectedKeys(allExpected.difference({checked, unlinkedChecked})),
+      );
+
+      // Expand both folded checked sections to verify all 11 rows.
+      await tester.tap(find.text('확인 완료 1명').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('확인 완료 1명').last);
+      await tester.pumpAndSettle();
       expect(visibleRowKeys(), expectedKeys(allExpected));
 
       // Verify row visuals for re-sent and failed-re-send graded submissions.
-      ListTile tileOf(Submission s) => tester.widget<ListTile>(
-        find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt))),
-      );
+      Finder rowOf(Submission s) =>
+          find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt)));
       Icon iconOf(Submission s) {
-        final leading = tileOf(s).leading! as Row;
-        final tooltip = leading.children.whereType<Tooltip>().single;
+        final tooltip = tester
+            .widgetList<Tooltip>(
+              find.descendant(of: rowOf(s), matching: find.byType(Tooltip)),
+            )
+            .firstWhere((t) => t.child is Icon);
         return tooltip.child! as Icon;
       }
 
@@ -1060,8 +1501,11 @@ void main() {
       expect(iconOf(regradeFailedChecked).icon, Icons.error_outline);
       expect(iconOf(regradeFailedChecked).semanticLabel, '실패');
       expect(
-        (tileOf(regradeFailedChecked).subtitle! as Text).data,
-        '네트워크 오류로 재전송에 실패했습니다.',
+        find.descendant(
+          of: rowOf(regradeFailedChecked),
+          matching: find.text('네트워크 오류로 재전송에 실패했습니다.'),
+        ),
+        findsOneWidget,
       );
       // Prior results remain accessible via the trailing button even while re-sending or failed.
       for (final s in [
@@ -1071,12 +1515,7 @@ void main() {
         regradeFailedChecked,
       ]) {
         expect(
-          find.descendant(
-            of: find.byKey(
-              ValueKey(('submission', s.exam, s.student, s.attempt)),
-            ),
-            matching: find.text('결과'),
-          ),
+          find.descendant(of: rowOf(s), matching: find.text('결과')),
           findsOneWidget,
           reason: s.student,
         );
@@ -1086,7 +1525,7 @@ void main() {
       for (final entry in expectedByFilter.entries) {
         await selectFilter(entry.key, entry.value.length);
         expect(
-          find.byType(ListTile),
+          submissionRows(),
           findsNWidgets(entry.value.length),
           reason: entry.key.name,
         );

@@ -24,6 +24,7 @@ class DrivePhotos {
   final _folders = <String, String>{};
   GoogleSignInAccount? account;
   String? get accountId => account?.id;
+  String? get accountEmail => account?.email;
   Future<void>? _initialization;
   static const clientId = String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID');
 
@@ -210,6 +211,17 @@ class PhotoArchive {
   int remoteSize(String path) => _index[relative(path)]?['size'] as int? ?? 0;
   int get count => _index.length;
 
+  /// The Google account id the photo was archived under.
+  String? owner(String path) => _index[relative(path)]?['account'] as String?;
+
+  /// That account's email, when it was recorded at upload.
+  String? ownerEmail(String path) =>
+      _index[relative(path)]?['email'] as String?;
+
+  /// Archived under the account connected now, so it can come back.
+  bool downloadable(String path) =>
+      stored(path) && drive.accountId != null && owner(path) == drive.accountId;
+
   Future<void> _writes = Future.value();
 
   Future<void> _updateIndex(void Function(Map<String, dynamic>) update) {
@@ -266,6 +278,7 @@ class PhotoArchive {
             'md5': hash,
             'size': bytes.length,
             'account': user,
+            'email': ?drive.accountEmail,
           };
         });
         final currentHash = md5.convert(await file.readAsBytes()).toString();

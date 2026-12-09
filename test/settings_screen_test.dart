@@ -314,6 +314,7 @@ void main() {
     await expectVersionLast(TargetPlatform.android, [
       '기본 촬영 방식',
       'API 설정',
+      '토큰 사용량',
       '정답지 사진 추출',
       '정답지 글자 추출',
       '학생 답안 채점',
@@ -321,6 +322,7 @@ void main() {
     ]);
     await expectVersionLast(TargetPlatform.macOS, [
       'API 설정',
+      '토큰 사용량',
       '정답지 사진 추출',
       '정답지 글자 추출',
       '학생 답안 채점',

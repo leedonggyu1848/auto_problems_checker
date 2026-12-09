@@ -304,7 +304,9 @@ void main() {
       ),
     };
     await tester.pumpWidget(WordmarkApp(controller: c));
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('설정').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('토큰 사용량').last);
     await tester.pumpAndSettle();
     expect(find.byType(UsageChart), findsOneWidget);
     expect(find.byType(UsageTable), findsNothing);
@@ -317,7 +319,7 @@ void main() {
     // Navigate to another tab and come back; table selection stays active.
     await tester.tap(find.text('설정').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('토큰 사용량').last);
     await tester.pumpAndSettle();
     expect(find.byType(UsageTable), findsOneWidget);
     expect(find.byType(UsageChart), findsNothing);

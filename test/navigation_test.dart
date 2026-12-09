@@ -62,7 +62,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('사진 보관').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('채점하기').last);
     await tester.pumpAndSettle();
@@ -132,7 +132,7 @@ void main() {
     final unchecked = find.widgetWithText(ChoiceChip, '확인 전 1');
     await tester.tap(unchecked);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('사진 보관').last);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -184,7 +184,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(MenuItemButton, '확인 완료 1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('사진 보관').last);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -201,7 +201,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('전체 답안 보기'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('사진 보관').last);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -304,7 +304,7 @@ void main() {
     expectListState();
     expect(result.hitTestable(), findsOneWidget);
 
-    await tester.tap(find.text('사용량').last);
+    await tester.tap(find.text('사진 보관').last);
     await tester.pumpAndSettle();
     await tester.tap(gradingTab);
     await tester.pumpAndSettle();

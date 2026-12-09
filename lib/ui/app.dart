@@ -12,6 +12,7 @@ import 'settings_screen.dart';
 import 'api_settings_screen.dart';
 import 'trend_screen.dart';
 import 'usage_screen.dart';
+import 'photo_archive_screen.dart';
 
 class WordmarkApp extends StatelessWidget {
   final AppController controller;
@@ -60,12 +61,12 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int page = 0;
   String? initialExamName;
-  static const labels = ['답안지', '채점하기', '성적 추이', '사용량', '설정'];
+  static const labels = ['답안지', '채점하기', '성적 추이', '사진 보관', '설정'];
   static const icons = [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,
     Icons.show_chart,
-    Icons.bar_chart,
+    Icons.cloud_outlined,
     Icons.settings_outlined,
   ];
   static const settingsPage = 4;
@@ -77,7 +78,7 @@ class _AppShellState extends State<AppShell> {
   /// it is shown.
   static const resultPage = 5;
   int get tab {
-    if (page == apiSettingsPage) return settingsPage;
+    if (page == apiSettingsPage || page == 7) return settingsPage;
     if (page != resultPage) return page;
     final from = history.lastOrNull?.page;
     return from != null && from < resultPage ? from : 1;
@@ -104,12 +105,14 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    widget.controller.openPhotoArchive = () => go(3);
     _at = _now;
     widget.controller.addListener(_track);
   }
 
   @override
   void dispose() {
+    widget.controller.openPhotoArchive = null;
     widget.controller.removeListener(_track);
     super.dispose();
   }
@@ -206,9 +209,10 @@ class _AppShellState extends State<AppShell> {
               onSettings: () => go(apiSettingsPage),
             ),
             TrendScreen(controller: c, onResult: () => go(resultPage)),
-            UsageScreen(controller: c),
+            PhotoArchiveScreen(controller: c),
             SettingsScreen(
               controller: c,
+              onUsage: () => go(7),
               onApiSettings: () => go(apiSettingsPage),
             ),
             ResultScreen(
@@ -217,6 +221,7 @@ class _AppShellState extends State<AppShell> {
               padding: EdgeInsets.all(wide ? 32 : 16),
             ),
             ApiSettingsScreen(controller: c, onBack: back),
+            UsageScreen(controller: c),
           ];
           return PopScope(
             canPop: false,

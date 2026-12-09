@@ -75,7 +75,7 @@ class _UsageScreenState extends State<UsageScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PageHeading(
-          '사용량',
+          '토큰 사용량',
           action: SegmentedButton<int>(
             segments: const [
               ButtonSegment(value: 7, label: Text('7일')),

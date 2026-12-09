@@ -9,6 +9,8 @@ import 'data/diagnostic_log.dart';
 import 'data/draft_queue.dart';
 import 'data/draft_store.dart';
 import 'data/local_store.dart';
+import 'data/drive_photos.dart';
+import 'domain/archive_group.dart';
 import 'data/prompts.dart';
 import 'data/vlm_provider.dart';
 import 'domain/answer_key_draft.dart';
@@ -28,6 +30,69 @@ typedef TrendPoint = ({GradeResult result, DateTime date, int attempt});
 
 class AppController extends ChangeNotifier {
   final LocalStore store;
+  late final archive = PhotoArchive(store.root, DrivePhotos());
+  VoidCallback? openPhotoArchive;
+  String? _transferringPath;
+
+  Iterable<ArchiveGroup> archiveGroups({required bool upload}) sync* {
+    final byId = {for (final r in results) r.id: r};
+    final blocked = {for (final sheet in keySheets) ...sheet.imagePaths};
+    final answers = <ArchiveGroup>[];
+    for (final s in submissions) {
+      final result = byId[s.id];
+      final stage = _gradingQueue.stages[s.id];
+      final state = submissionStateOf(
+        s,
+        linked: keyFor(s) != null,
+        result: result,
+        stage: stage,
+        elapsed: Duration.zero,
+      );
+      if (result == null ||
+          upload &&
+              (!state.linked ||
+                  !state.canArchivePhotos ||
+                  stage == GradingStatus.failed)) {
+        if (upload) blocked.addAll(s.imagePaths);
+        continue;
+      }
+      answers.add(
+        ArchiveGroup(
+          s.id,
+          s.exam,
+          result.imagePaths,
+          result: result,
+          attempt: s.attempt,
+        ),
+      );
+    }
+    for (final g in answers) {
+      if (!upload || !g.paths.any(blocked.contains)) yield g;
+    }
+    for (final k in keys) {
+      if (upload && k.imagePaths.any(blocked.contains)) continue;
+      yield ArchiveGroup('key/${k.id}', k.name, k.imagePaths);
+    }
+  }
+
+  Future<void> transferPhoto(String path, {required bool upload}) async {
+    bool eligible() =>
+        archiveGroups(upload: upload).any((g) => g.paths.contains(path));
+    if (upload) {
+      _requireIdle(
+        submissions.where((s) => s.imagePaths.contains(path)).map((s) => s.id),
+      );
+    }
+    if (_transferringPath != null) throw const FormatException('사진을 전송 중입니다.');
+    _transferringPath = path;
+    try {
+      await archive.move(path, upload: upload, eligible: eligible);
+    } finally {
+      _transferringPath = null;
+    }
+    notifyListeners();
+  }
+
   final DiagnosticLog? diagnostics;
   final DraftStore draftStore;
   late final _draftQueue = DraftQueue(draftStore, () {
@@ -194,6 +259,12 @@ class AppController extends ChangeNotifier {
   }
 
   void _requireIdle(Iterable<String> ids) {
+    if (_transferringPath != null &&
+        submissions.any(
+          (s) => ids.contains(s.id) && s.imagePaths.contains(_transferringPath),
+        )) {
+      throw const FormatException('사진 전송이 끝난 뒤 다시 시도하세요.');
+    }
     if (ids.any(isGrading)) {
       throw const FormatException('채점 중인 답안은 완료 후 변경하거나 삭제하세요.');
     }
@@ -231,6 +302,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    try {
+      archive.load();
+    } catch (_) {
+      startupError = '사진 보관 목록을 읽지 못했습니다.';
+    }
     final trace = diagnostics?.session;
     Future<void> restore(Map<String, dynamic> state) async {
       final draftStep = trace?.start(DiagnosticStage.restoreDrafts);
@@ -251,11 +327,31 @@ class AppController extends ChangeNotifier {
         draftStep?.succeed();
       }
       final restored = restoreState(state, now: DateTime.now());
-      keys = restored.keys;
-      results = restored.results;
-      submissions = restored.submissions;
+      keys = [
+        for (final record in restored.keys)
+          record.copyWith(
+            imagePaths: record.imagePaths.map(archive.currentPath).toList(),
+          ),
+      ];
+      results = [
+        for (final record in restored.results)
+          record.copyWith(
+            imagePaths: record.imagePaths.map(archive.currentPath).toList(),
+          ),
+      ];
+      submissions = [
+        for (final record in restored.submissions)
+          record.copyWith(
+            imagePaths: record.imagePaths.map(archive.currentPath).toList(),
+          ),
+      ];
       examKeys = restored.examKeys;
-      keySheets = restored.keySheets;
+      keySheets = [
+        for (final record in restored.keySheets)
+          record.copyWith(
+            imagePaths: record.imagePaths.map(archive.currentPath).toList(),
+          ),
+      ];
       usage = restored.usage;
       _captureMethod = state['captureMethod'] == CaptureMethod.camera.name
           ? CaptureMethod.camera
@@ -1120,6 +1216,7 @@ class AppController extends ChangeNotifier {
         if (!inUse.contains(p)) p,
     }.toList();
     if (orphanPaths.isNotEmpty) {
+      await archive.forget(orphanPaths);
       await store.deletePages(orphanPaths);
     }
   }

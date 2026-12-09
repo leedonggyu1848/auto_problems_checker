@@ -131,6 +131,9 @@ class _CaptureScreenState extends State<CaptureScreen>
     }
     if (!mounted) return;
     final c = widget.controller;
+    if (!await restoreArchivedPhotos(context, c, s.imagePaths) || !mounted) {
+      return;
+    }
     final loaded = await c.run('사진 불러오는 중', () async {
       return [
         for (final path in s.imagePaths)

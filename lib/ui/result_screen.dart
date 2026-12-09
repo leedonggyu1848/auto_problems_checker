@@ -259,6 +259,7 @@ class _ResultScreenState extends State<ResultScreen> {
           context: context,
           builder: (_) => OriginalViewer(
             result.imagePaths,
+            controller: widget.controller,
             exportName: '${result.student}_채점지',
           ),
         ),

@@ -8,6 +8,7 @@ import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'json_view.dart';
 import 'reference_editor.dart';
+import 'widgets.dart' show restoreArchivedPhotos;
 
 /// Review of an extracted sheet: the photos or typed text beside the
 /// editable reference.
@@ -201,15 +202,38 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
                   ],
                 ),
               Expanded(
-                child: InteractiveViewer(
-                  key: ValueKey(page),
-                  maxScale: 6,
-                  child: Image.file(
-                    File(paths[page]),
-                    errorBuilder: (_, _, _) =>
-                        const Center(child: Text('사진을 열 수 없습니다.')),
-                  ),
-                ),
+                child: widget.controller.archive.stored(paths[page])
+                    ? Center(
+                        child: TextButton(
+                          onPressed: () async {
+                            await restoreArchivedPhotos(
+                              context,
+                              widget.controller,
+                              paths,
+                              closeEditor: () async {
+                                final route = ModalRoute.of(context)!;
+                                if (changed) {
+                                  await confirmClose();
+                                } else {
+                                  close();
+                                }
+                                return !route.isCurrent;
+                              },
+                            );
+                            if (mounted) setState(() {});
+                          },
+                          child: const Text('Drive에 보관됨 · 내려받기'),
+                        ),
+                      )
+                    : InteractiveViewer(
+                        key: ValueKey(page),
+                        maxScale: 6,
+                        child: Image.file(
+                          File(paths[page]),
+                          errorBuilder: (_, _, _) =>
+                              const Center(child: Text('사진을 열 수 없습니다.')),
+                        ),
+                      ),
               ),
             ],
           );

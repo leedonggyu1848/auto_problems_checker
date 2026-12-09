@@ -75,6 +75,46 @@ class _GradingListState extends State<GradingList> {
     final id = c.gradingListRevealId;
     c.gradingListRevealId = null;
     if (id != null) {
+      final revealed = c.submissions.where((s) => s.id == id).firstOrNull;
+      if (revealed != null) {
+        final revealedState = c.submissionState(revealed);
+        if (!c.gradingListFilter.matches(revealedState.status)) {
+          c.gradingListFilter = GradingListFilter.all;
+        }
+        final q = normalizeStudentName(c.gradingListSearch);
+        if (q.isNotEmpty &&
+            !normalizeStudentName(revealed.student).contains(q)) {
+          c.gradingListSearch = '';
+        }
+        final filterDate = c.gradingListDate;
+        if (filterDate != null &&
+            !DateUtils.isSameDay(revealed.savedAt.toLocal(), filterDate)) {
+          c.gradingListDate = null;
+        }
+        c.collapsedExams.remove(revealed.exam);
+        c.selectedAttempts[(revealed.exam, revealed.student)] = revealed.id;
+        final visiblePeers = [
+          for (final s in c.submissions)
+            if (s.exam == revealed.exam &&
+                s.student == revealed.student &&
+                c.gradingListFilter.matches(c.submissionState(s).status) &&
+                (c.gradingListDate == null ||
+                    DateUtils.isSameDay(
+                      s.savedAt.toLocal(),
+                      c.gradingListDate,
+                    )))
+              s,
+        ]..sort((a, b) => a.attempt.compareTo(b.attempt));
+        if (visiblePeers.isNotEmpty &&
+            c
+                    .submissionState(
+                      urgentSubmission(visiblePeers, c.submissionState),
+                    )
+                    .status ==
+                SubmissionStatus.checked) {
+          c.expandedCheckedExams.add(revealed.exam);
+        }
+      }
       final key = GlobalKey();
       _returnTarget = (id: id, key: key);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -254,15 +294,32 @@ class _GradingListState extends State<GradingList> {
       for (final f in GradingListFilter.values)
         f: f.status == null ? c.submissions.length : statusCounts[f.status!]!,
     };
+    final orderedGroups = orderGradingGroups(
+      c.submissions,
+      (s) => states[s.id]!,
+    );
     final query = normalizeStudentName(search.text);
-    final shown = c.submissions
-        .where((s) => filter.matches(states[s.id]!.status))
-        .where((s) => normalizeStudentName(s.student).contains(query))
-        .where(
-          (s) => date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date),
-        )
-        .toList();
-    final exams = groupSubmissions(shown);
+    bool matches(Submission s) =>
+        filter.matches(states[s.id]!.status) &&
+        normalizeStudentName(s.student).contains(query) &&
+        (date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date));
+    final exams = <String, List<MapEntry<String, List<Submission>>>>{};
+    for (final MapEntry(key: exam, value: orderedStudents)
+        in orderedGroups.entries) {
+      final filteredStudents = <MapEntry<String, List<Submission>>>[];
+      for (final MapEntry(key: student, value: attempts) in orderedStudents) {
+        final visible = [
+          for (final s in attempts)
+            if (matches(s)) s,
+        ];
+        if (visible.isNotEmpty) {
+          filteredStudents.add(MapEntry(student, visible));
+        }
+      }
+      if (filteredStudents.isNotEmpty) {
+        exams[exam] = filteredStudents;
+      }
+    }
     final ready = c.submissions
         .where((s) => states[s.id]!.readyForGrading)
         .toList();
@@ -287,9 +344,16 @@ class _GradingListState extends State<GradingList> {
         const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: _listActions(exams, ready, c, gradable, deletable, exportable),
+          child: _listActions(
+            exams.keys,
+            ready,
+            c,
+            gradable,
+            deletable,
+            exportable,
+          ),
         ),
-        if (shown.isEmpty)
+        if (exams.isEmpty)
           _emptyResults(hasSearch: query.isNotEmpty)
         else
           for (final MapEntry(key: exam, value: students) in exams.entries)
@@ -413,7 +477,7 @@ class _GradingListState extends State<GradingList> {
   );
 
   Widget _listActions(
-    Map<String, Map<String, List<Submission>>> exams,
+    Iterable<String> examNames,
     List<Submission> ready,
     AppController c,
     int gradable,
@@ -426,22 +490,22 @@ class _GradingListState extends State<GradingList> {
     children: [
       TextButton.icon(
         icon: Icon(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+          examNames.isNotEmpty && examNames.every(c.collapsedExams.contains)
               ? Icons.unfold_more
               : Icons.unfold_less,
         ),
         label: Text(
-          exams.isNotEmpty && exams.keys.every(c.collapsedExams.contains)
+          examNames.isNotEmpty && examNames.every(c.collapsedExams.contains)
               ? '모두 펼치기'
               : '모두 접기',
         ),
-        onPressed: exams.isEmpty
+        onPressed: examNames.isEmpty
             ? null
             : () => setState(() {
-                if (exams.keys.every(c.collapsedExams.contains)) {
-                  c.collapsedExams.removeAll(exams.keys);
+                if (examNames.every(c.collapsedExams.contains)) {
+                  c.collapsedExams.removeAll(examNames);
                 } else {
-                  c.collapsedExams.addAll(exams.keys);
+                  c.collapsedExams.addAll(examNames);
                 }
               }),
       ),
@@ -494,10 +558,49 @@ class _GradingListState extends State<GradingList> {
   );
 }
 
+Color _statusColor(SubmissionStatus status) => switch (status) {
+  SubmissionStatus.failed => failureColor,
+  SubmissionStatus.unlinked ||
+  SubmissionStatus.queued ||
+  SubmissionStatus.sending ||
+  SubmissionStatus.unchecked => reviewColor,
+  SubmissionStatus.notRequested => mutedInk,
+  SubmissionStatus.checked => green,
+};
+
+IconData _statusIcon(SubmissionStatus status) => switch (status) {
+  SubmissionStatus.notRequested => Icons.description_outlined,
+  SubmissionStatus.queued => Icons.schedule,
+  SubmissionStatus.sending => Icons.hourglass_top,
+  SubmissionStatus.unlinked => Icons.link_off,
+  SubmissionStatus.failed => Icons.error_outline,
+  SubmissionStatus.unchecked => Icons.rate_review_outlined,
+  SubmissionStatus.checked => Icons.check_circle,
+};
+
+String _statusLabel(SubmissionState state) {
+  final label = state.status.label;
+  return switch (state) {
+    Sending(:final elapsed) => '$label · ${elapsedLabel(elapsed)}',
+    Graded(:final result) => '${result.score.toStringAsFixed(0)}점 · $label',
+    _ => label,
+  };
+}
+
+String _rowStatusText(SubmissionState state) => switch (state) {
+  Failed(:final error) when error.trim().isNotEmpty => error,
+  _ => _statusLabel(state),
+};
+
+String _narrowStatusText(SubmissionState state) => switch (state) {
+  Failed() => '전송 실패',
+  _ => _statusLabel(state),
+};
+
 class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
-  final Map<String, List<Submission>> students;
+  final List<MapEntry<String, List<Submission>>> students;
   final Map<String, SubmissionState> states;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
@@ -521,112 +624,233 @@ class _ExamGroup extends StatelessWidget {
     required this.returnTarget,
   });
 
-  void toggleStudent(String student) {
-    final id = (exam, student);
-    controller.collapsedStudents.contains(id)
-        ? controller.collapsedStudents.remove(id)
-        : controller.collapsedStudents.add(id);
-    onToggle();
+  Submission _displayedFor(String student, List<Submission> attempts) {
+    final pickedId = controller.selectedAttempts[(exam, student)];
+    if (pickedId != null) {
+      for (final a in attempts) {
+        if (a.id == pickedId) return a;
+      }
+    }
+    return attempts.last;
   }
 
   @override
   Widget build(BuildContext context) {
     final c = controller, key = c.keyForExam(exam);
+    SubmissionState stateOf(Submission s) => states[s.id]!;
     final ready = c.submissions
         .where((s) => s.exam == exam && states[s.id]!.readyForGrading)
         .toList();
     final collapsed = c.collapsedExams.contains(exam);
+    final studentStatusCounts = {
+      for (final status in SubmissionStatus.values) status: 0,
+    };
+    final todoStudents = <MapEntry<String, List<Submission>>>[];
+    final checkedStudents = <MapEntry<String, List<Submission>>>[];
+    for (final entry in students) {
+      final status = stateOf(urgentSubmission(entry.value, stateOf)).status;
+      studentStatusCounts[status] = studentStatusCounts[status]! + 1;
+      if (status == SubmissionStatus.checked) {
+        checkedStudents.add(entry);
+      } else {
+        todoStudents.add(entry);
+      }
+    }
     final selectable = [
-      for (final attempts in students.values)
-        for (final s in attempts) s.id,
+      for (final entry in students) _displayedFor(entry.key, entry.value).id,
     ];
     final chosen = selectable.where(selected.contains).length;
-    return Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _groupHeader(
-            chosen,
-            selectable,
-            collapsed,
-            c,
-            context,
-            students,
-            key,
-            ready,
+    final checkedOpen =
+        c.expandedCheckedExams.contains(exam) || todoStudents.isEmpty;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 600;
+        return Panel(
+          padding: narrow
+              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
+              : const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _groupHeader(
+                chosen,
+                selectable,
+                collapsed,
+                c,
+                context,
+                students.length,
+                key,
+                ready,
+              ),
+              const SizedBox(height: 10),
+              _statusBar(studentStatusCounts, students.length),
+              const SizedBox(height: 6),
+              _statusLegend(context, studentStatusCounts),
+              if (!collapsed && todoStudents.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _studentRows(context, todoStudents, narrow),
+              ],
+              if (!collapsed &&
+                  checkedStudents.isNotEmpty &&
+                  todoStudents.isNotEmpty)
+                _checkedFoldToggle(
+                  context,
+                  c,
+                  checkedStudents.length,
+                  checkedOpen,
+                ),
+              if (!collapsed && checkedStudents.isNotEmpty && checkedOpen) ...[
+                if (todoStudents.isEmpty) const SizedBox(height: 8),
+                _studentRows(context, checkedStudents, narrow),
+              ],
+            ],
           ),
-          if (!collapsed) const SizedBox(height: 8),
-          if (!collapsed)
-            for (final entry in students.entries)
-              _studentSection(context, c, entry.key, entry.value),
-        ],
+        );
+      },
+    );
+  }
+
+  Widget _statusBar(Map<SubmissionStatus, int> counts, int total) {
+    if (total <= 0) return const SizedBox.shrink();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: Container(
+        height: 6,
+        color: neutralBorder,
+        child: Row(
+          children: [
+            for (final status in statusDisplayOrder)
+              if (counts[status]! > 0)
+                Expanded(
+                  flex: counts[status]!,
+                  child: Container(color: _statusColor(status)),
+                ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _studentSection(
+  Widget _statusLegend(
     BuildContext context,
-    AppController c,
-    String student,
-    List<Submission> attempts,
+    Map<SubmissionStatus, int> counts,
   ) {
-    final studentCollapsed = c.collapsedStudents.contains((exam, student));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final baseStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: mutedInk, fontSize: 13);
+    final countStyle = baseStyle?.copyWith(
+      color: ink,
+      fontWeight: FontWeight.w600,
+    );
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
       children: [
-        const Divider(),
-        InkWell(
-          onTap: () => toggleStudent(student),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
+        for (final status in statusDisplayOrder)
+          if (counts[status]! > 0)
+            Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        student,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      if (studentCollapsed)
-                        Text(
-                          '${attempts.length}회',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                    ],
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: _statusColor(status),
+                    shape: BoxShape.circle,
                   ),
                 ),
-                IconButton(
-                  tooltip: '$student 회차 ${studentCollapsed ? '펼치기' : '접기'}',
-                  onPressed: () => toggleStudent(student),
-                  icon: Icon(
-                    studentCollapsed ? Icons.chevron_right : Icons.expand_more,
+                const SizedBox(width: 4),
+                Text.rich(
+                  TextSpan(
+                    style: baseStyle,
+                    children: [
+                      TextSpan(text: '${status.label} '),
+                      TextSpan(text: '${counts[status]}', style: countStyle),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-        ),
-        if (!studentCollapsed)
-          for (final s in attempts)
-            _SubmissionTile(
-              key: returnTarget?.id == s.id ? returnTarget!.key : null,
-              controller: c,
-              submission: s,
-              state: states[s.id]!,
-              onGrade: () => onGrade(s),
-              onDelete: () => onDelete(s),
-              onEdit: () => onEdit(s),
-              onResult: onResult,
-              checked: selected.contains(s.id),
-              onCheck: (v) => onSelect([s.id], v),
-            ),
       ],
     );
+  }
+
+  Widget _checkedFoldToggle(
+    BuildContext context,
+    AppController c,
+    int count,
+    bool open,
+  ) => InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: () {
+      open
+          ? c.expandedCheckedExams.remove(exam)
+          : c.expandedCheckedExams.add(exam);
+      onToggle();
+    },
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+      child: Row(
+        children: [
+          Icon(
+            open ? Icons.expand_more : Icons.chevron_right,
+            size: 20,
+            color: mutedInk,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '확인 완료 $count명',
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: mutedInk),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _studentRows(
+    BuildContext context,
+    List<MapEntry<String, List<Submission>>> entries,
+    bool narrow,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 1, color: neutralBorder),
+      for (var i = 0; i < entries.length; i++) ...[
+        if (i > 0) const Divider(height: 1, color: neutralBorder),
+        _buildStudentRow(entries[i].key, entries[i].value, narrow),
+      ],
+    ],
+  );
+
+  Widget _buildStudentRow(
+    String student,
+    List<Submission> attempts,
+    bool narrow,
+  ) {
+    final displayed = _displayedFor(student, attempts);
+    final row = _StudentRow(
+      controller: controller,
+      student: student,
+      attempts: attempts,
+      displayed: displayed,
+      states: states,
+      narrow: narrow,
+      checked: selected.contains(displayed.id),
+      onCheck: (v) => onSelect([displayed.id], v),
+      onPickAttempt: (a) {
+        controller.selectedAttempts[(exam, student)] = a.id;
+        onToggle();
+      },
+      onGrade: () => onGrade(displayed),
+      onDelete: () => onDelete(displayed),
+      onEdit: () => onEdit(displayed),
+      onResult: onResult,
+    );
+    if (returnTarget?.id == displayed.id) {
+      return KeyedSubtree(key: returnTarget!.key, child: row);
+    }
+    return row;
   }
 
   Widget _groupHeader(
@@ -635,7 +859,7 @@ class _ExamGroup extends StatelessWidget {
     bool collapsed,
     AppController c,
     BuildContext context,
-    Map<String, List<Submission>> students,
+    int studentCount,
     AnswerKey? key,
     List<Submission> ready,
   ) => Wrap(
@@ -678,10 +902,12 @@ class _ExamGroup extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.bold),
               ),
-              if (collapsed) ...[
-                const SizedBox(width: 8),
-                Text('${students.length}명'),
-              ],
+              const SizedBox(width: 6),
+              Text(
+                '$studentCount명',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: mutedInk),
+              ),
             ],
           ),
         ),
@@ -725,21 +951,28 @@ class _ExamGroup extends StatelessWidget {
   );
 }
 
-class _SubmissionTile extends StatelessWidget {
+class _StudentRow extends StatelessWidget {
   final AppController controller;
-  final Submission submission;
-  final SubmissionState state;
-  final VoidCallback onGrade, onDelete, onEdit, onResult;
+  final String student;
+  final List<Submission> attempts;
+  final Submission displayed;
+  final Map<String, SubmissionState> states;
+  final bool narrow;
   final bool checked;
-
   final ValueChanged<bool> onCheck;
-  const _SubmissionTile({
-    super.key,
+  final ValueChanged<Submission> onPickAttempt;
+  final VoidCallback onGrade, onDelete, onEdit, onResult;
+
+  const _StudentRow({
+    required this.controller,
+    required this.student,
+    required this.attempts,
+    required this.displayed,
+    required this.states,
+    required this.narrow,
     required this.checked,
     required this.onCheck,
-    required this.controller,
-    required this.submission,
-    required this.state,
+    required this.onPickAttempt,
     required this.onGrade,
     required this.onDelete,
     required this.onEdit,
@@ -748,103 +981,406 @@ class _SubmissionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller, s = submission;
-    final label = state.status.label;
-    final (icon, color, statusText) = switch (state) {
-      Queued() => (Icons.schedule, reviewColor, label),
-      Sending(:final elapsed) => (
-        Icons.hourglass_top,
-        reviewColor,
-        '$label · ${elapsedLabel(elapsed)}',
-      ),
-      Failed() => (Icons.error_outline, failureColor, label),
-      Graded(:final result) => (
-        result.checked ? Icons.check_circle : Icons.rate_review_outlined,
-        result.checked ? green : reviewColor,
-        '${result.score.toStringAsFixed(0)}점 · $label',
-      ),
-      Unlinked() => (Icons.link_off, reviewColor, label),
-      NotRequested() => (Icons.description_outlined, ink, label),
-    };
-    final date = formatDate(s.savedAt, includeTime: true);
+    final c = controller, s = displayed;
+    final state = states[s.id]!;
+    final statusTooltip = _statusLabel(state);
+    final rowStatus = _rowStatusText(state);
+    final icon = _statusIcon(state.status);
+    final color = _statusColor(state.status);
+    final shortDate = formatDate(s.savedAt);
+    final fullDate = formatDate(s.savedAt, includeTime: true);
+    final urgentOther = moreUrgentOtherAttempt(
+      attempts,
+      s,
+      (item) => states[item.id]!,
+    );
+    final theme = Theme.of(context);
+    final canSend = state.canGrade && c.config != null;
+
     void openResult(GradeResult result) {
       c.current = result;
       onResult();
     }
 
-    final canSend = state.canGrade && c.config != null;
-    return ListTile(
+    final actionButton = _actionButton(context, state, canSend, openResult);
+    return InkWell(
       key: ValueKey(('submission', s.exam, s.student, s.attempt)),
       onTap: switch (state) {
         Graded(:final result) => () => openResult(result),
         _ when state.canEdit => onEdit,
         _ => null,
       },
-      contentPadding: EdgeInsets.zero,
-      leading: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Checkbox(
-            value: checked,
-            onChanged: (v) => onCheck(v!),
-            semanticLabel: '${s.student} 선택',
-          ),
-          Tooltip(
-            message: statusText,
-            excludeFromSemantics: true,
-            child: Icon(icon, color: color, semanticLabel: statusText),
-          ),
-        ],
-      ),
-      title: Text('${s.attempt}회차'),
-      subtitle: Text(
-        switch (state) {
-          Failed(:final error) => error,
-          _ => '$statusText · 사진 ${s.imagePaths.length}장 · $date',
-        },
-        style: TextStyle(color: state is Failed ? failureColor : null),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (state.result case final result?)
-            OutlinedButton(
-              onPressed: () => openResult(result),
-              child: const Text('결과'),
-            )
-          else if (canSend)
-            FilledButton(
-              onPressed: onGrade,
-              child: Text(state is Failed ? '재전송' : '채점'),
-            ),
-          PopupMenuButton<String>(
-            tooltip: '더 보기',
-            onSelected: (v) => switch (v) {
-              'photos' => showDialog<void>(
-                context: context,
-                builder: (_) => OriginalViewer(
-                  s.imagePaths,
-                  exportName: '${s.student}_채점지',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Checkbox(
+                value: checked,
+                onChanged: (v) => onCheck(v!),
+                semanticLabel: '${s.student} 선택',
+                materialTapTargetSize: narrow
+                    ? MaterialTapTargetSize.shrinkWrap
+                    : null,
+                visualDensity: narrow
+                    ? const VisualDensity(horizontal: -4, vertical: -2)
+                    : VisualDensity.compact,
+              ),
+              SizedBox(width: narrow ? 4 : 6),
+              Tooltip(
+                message: statusTooltip,
+                excludeFromSemantics: true,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: color,
+                  semanticLabel: statusTooltip,
                 ),
               ),
-              'edit' => onEdit(),
-              'regrade' => onGrade(),
-              'delete' => onDelete(),
-              _ => null,
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'photos', child: Text('사진 보기')),
-              if (state.canEdit)
-                const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
-              if (state.result != null && canSend)
-                const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
-              if (state.canDelete)
-                const PopupMenuItem(value: 'delete', child: Text('삭제')),
+              SizedBox(width: narrow ? 6 : 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          student,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: ink,
+                          ),
+                        ),
+                        if (attempts.length > 1) _attemptSelector(context),
+                        if (urgentOther != null)
+                          _urgentBadge(context, urgentOther),
+                      ],
+                    ),
+                    if (narrow)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: _narrowMetaLine(theme, state, shortDate),
+                      ),
+                  ],
+                ),
+              ),
+              if (!narrow) ...[
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: state is Failed && state.error.trim().isNotEmpty
+                      ? Tooltip(
+                          message: state.error,
+                          child: Text(
+                            rowStatus,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: failureColor,
+                              fontSize: 13,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          rowStatus,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: state is Failed ? failureColor : ink,
+                            fontSize: 13,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 10),
+                Tooltip(
+                  message: fullDate,
+                  child: Text(
+                    shortDate,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: mutedInk,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+              if (actionButton != null) ...[
+                SizedBox(width: narrow ? 6 : 10),
+                actionButton,
+              ],
+              PopupMenuButton<String>(
+                tooltip: '더 보기',
+                icon: Icon(
+                  Icons.more_vert,
+                  size: narrow ? 20 : 24,
+                  color: mutedInk,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: BoxConstraints(
+                  minWidth: narrow ? 28 : 36,
+                  minHeight: 40,
+                ),
+                onSelected: (v) => switch (v) {
+                  'error' => showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: Text('${s.student} · ${s.attempt}회차 실패 사유'),
+                      content: SelectableText((state as Failed).error),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('닫기'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  'photos' => showDialog<void>(
+                    context: context,
+                    builder: (_) => OriginalViewer(
+                      s.imagePaths,
+                      exportName: '${s.student}_채점지',
+                    ),
+                  ),
+                  'edit' => onEdit(),
+                  'regrade' => onGrade(),
+                  'delete' => onDelete(),
+                  _ => null,
+                },
+                itemBuilder: (_) => [
+                  if (state is Failed && state.error.trim().isNotEmpty)
+                    const PopupMenuItem(
+                      value: 'error',
+                      child: Text('실패 사유 보기'),
+                    ),
+                  PopupMenuItem(
+                    value: 'photos',
+                    child: Text('사진 보기 · ${s.imagePaths.length}장'),
+                  ),
+                  if (state.canEdit)
+                    const PopupMenuItem(value: 'edit', child: Text('사진 편집')),
+                  if (state.result != null && canSend)
+                    const PopupMenuItem(value: 'regrade', child: Text('다시 채점')),
+                  if (state.canDelete)
+                    const PopupMenuItem(value: 'delete', child: Text('삭제')),
+                ],
+              ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _narrowMetaLine(
+    ThemeData theme,
+    SubmissionState state,
+    String shortDate,
+  ) {
+    final isFailed = state is Failed;
+    final statusStyle = theme.textTheme.bodySmall?.copyWith(
+      color: isFailed ? failureColor : mutedInk,
+      fontSize: 12,
+    );
+    final dateStyle = theme.textTheme.bodySmall?.copyWith(
+      color: mutedInk,
+      fontSize: 12,
+    );
+    final row = Row(
+      children: [
+        Flexible(
+          child: Text(
+            _narrowStatusText(state),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: statusStyle,
+          ),
+        ),
+        Text(' · $shortDate', style: dateStyle),
+      ],
+    );
+    if (state is Failed && state.error.trim().isNotEmpty) {
+      return Tooltip(message: state.error, child: row);
+    }
+    return row;
+  }
+
+  Widget? _actionButton(
+    BuildContext context,
+    SubmissionState state,
+    bool canSend,
+    void Function(GradeResult) openResult,
+  ) {
+    final compact = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(narrow ? 44 : 48, 36)),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: narrow ? 10 : 14, vertical: 0),
+      ),
+      textStyle: narrow
+          ? WidgetStatePropertyAll(
+              Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13),
+            )
+          : null,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    if (state.result case final result?) {
+      return OutlinedButton(
+        style: compact,
+        onPressed: () => openResult(result),
+        child: const Text('결과'),
+      );
+    }
+    if (canSend) {
+      return FilledButton(
+        style: compact,
+        onPressed: onGrade,
+        child: Text(state is Failed ? '재전송' : '채점'),
+      );
+    }
+    return null;
+  }
+
+  Widget _attemptSelector(BuildContext context) {
+    final theme = Theme.of(context);
+    final scores = [
+      for (final a in attempts)
+        if (states[a.id]?.result case final r?) r.score.toStringAsFixed(0),
+    ];
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(Colors.white),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: const WidgetStatePropertyAll(6),
+        shadowColor: const WidgetStatePropertyAll(Color(0x26000000)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: neutralBorder),
+          ),
+        ),
+      ),
+      menuChildren: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$student · 회차 ${attempts.length}개',
+                style: theme.textTheme.bodySmall?.copyWith(color: mutedInk),
+              ),
+              if (scores.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '점수 변화 ${scores.join(' → ')}',
+                    style: theme.textTheme.bodySmall?.copyWith(color: mutedInk),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        for (final a in attempts.reversed)
+          _attemptMenuItem(a, states[a.id]!, a.id == displayed.id),
+      ],
+      builder: (context, menu, _) => Tooltip(
+        message: '회차 선택',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => menu.isOpen ? menu.close() : menu.open(),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(7, 1, 2, 1),
+            decoration: BoxDecoration(
+              border: Border.all(color: neutralBorder),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${displayed.attempt}회차',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: ink,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, size: 18, color: ink),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attemptMenuItem(
+    Submission attempt,
+    SubmissionState aState,
+    bool current,
+  ) => MenuItemButton(
+    style: current
+        ? MenuItemButton.styleFrom(backgroundColor: selectedFill)
+        : null,
+    onPressed: () => onPickAttempt(attempt),
+    child: SizedBox(
+      width: narrow ? 252 : 260,
+      child: Row(
+        children: [
+          Icon(
+            _statusIcon(aState.status),
+            size: 18,
+            color: _statusColor(aState.status),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '${attempt.attempt}회차',
+            style: const TextStyle(fontWeight: FontWeight.w600, color: ink),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              _statusLabel(aState),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: aState is Failed ? failureColor : ink,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            formatDate(attempt.savedAt),
+            style: const TextStyle(color: mutedInk, fontSize: 12),
+          ),
         ],
+      ),
+    ),
+  );
+
+  Widget _urgentBadge(BuildContext context, Submission other) {
+    final otherStatus = states[other.id]!.status;
+    return Tooltip(
+      message: '${other.attempt}회차로 전환',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => onPickAttempt(other),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: BoxDecoration(
+            color: reviewBannerFill,
+            border: Border.all(color: reviewBannerBorder),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '${other.attempt}회차 ${otherStatus.label}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: reviewColor, fontWeight: FontWeight.w500),
+          ),
+        ),
       ),
     );
   }

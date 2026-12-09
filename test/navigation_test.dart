@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
 
@@ -162,12 +163,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    // Completing the final unchecked result relaxes the conflicting 확인 전 filter
+    // to 전체 and expands 확인 완료 1명 so 가 stays visible on return.
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '확인 전 0'))
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전체 2'))
           .selected,
       isTrue,
     );
+    expect(find.text('가'), findsOneWidget);
+    expect(find.text('나'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 0'));
+    await tester.pumpAndSettle();
     expect(find.text('확인 전 답안이 없습니다'), findsOneWidget);
     expect(find.text('가'), findsNothing);
     expect(find.text('나'), findsNothing);
@@ -237,6 +245,7 @@ void main() {
         );
     c.submissions = [
       answer('other', '이나경', 1, today),
+      for (var i = 1; i <= 14; i++) answer('p$i', '김민서$i', 1, today),
       answer('previous', '김민수', 13, today.subtract(const Duration(days: 1))),
       for (var i = 1; i <= 12; i++) answer('s$i', '김민수', i, today),
     ];
@@ -265,7 +274,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
-    final dateLabel = find.text('${today.month}월 ${today.day}일');
+    final dateLabel = find.widgetWithText(
+      InputChip,
+      '${today.month}월 ${today.day}일',
+    );
     final row = find.byKey(const ValueKey(('submission', 'Day 1', '김민수', 12)));
     final checkbox = find.descendant(of: row, matching: find.byType(Checkbox));
     final result = find.descendant(of: row, matching: find.text('결과'));
@@ -299,6 +311,246 @@ void main() {
     expectListState();
   });
 
+  testWidgets(
+    'returning from a checked result expands the folded checked section and reveals the attempt',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('navigation-reveal-done');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      final today = DateUtils.dateOnly(DateTime.now());
+      c.submissions = [
+        for (var i = 1; i <= 14; i++)
+          Submission(
+            id: 'todo-$i',
+            exam: 'Day 1',
+            student: '대기$i',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: today,
+          ),
+        Submission(
+          id: 'done-1',
+          exam: 'Day 1',
+          student: '김완료',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: today,
+        ),
+        Submission(
+          id: 'done-2',
+          exam: 'Day 1',
+          student: '김완료',
+          attempt: 2,
+          imagePaths: const [],
+          savedAt: today,
+        ),
+      ];
+      c.results = [
+        GradeResult(
+          id: 'done-1',
+          exam: 'Day 1',
+          student: '김완료',
+          imagePaths: const [],
+          date: today,
+          checked: true,
+          items: const [],
+        ),
+        GradeResult(
+          id: 'done-2',
+          exam: 'Day 1',
+          student: '김완료',
+          imagePaths: const [],
+          date: today,
+          checked: false,
+          items: const [],
+        ),
+      ];
+      c.gradingView = true;
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+
+      final row2 = find.byKey(
+        const ValueKey(('submission', 'Day 1', '김완료', 2)),
+      );
+      await tester.ensureVisible(row2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: row2, matching: find.text('결과')));
+      await tester.pumpAndSettle();
+
+      // Mark the remaining attempt checked so 김완료 moves into the folded section.
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+        for (
+          var i = 0;
+          i < 100 &&
+              (c.busy ||
+                  !c.results.firstWhere((r) => r.id == 'done-2').checked);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(c.expandedCheckedExams, isEmpty);
+
+      // Returning to the list auto-expands 확인 완료 1명 and scrolls 김완료 into view.
+      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.pumpAndSettle();
+      expect(c.expandedCheckedExams, contains('Day 1'));
+      expect(find.text('확인 완료 1명'), findsOneWidget);
+      expect(row2.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'return reveal preserves compatible filters and minimally relaxes only conflicting filters',
+    (tester) async {
+      tester.view.physicalSize = const Size(1300, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final dir = Directory.systemTemp.createTempSync('navigation-reveal-min');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+      final dec7 = DateTime(2026, 12, 7);
+      final dec6 = DateTime(2026, 12, 6);
+      c.submissions = [
+        Submission(
+          id: 'kim-1',
+          exam: 'Day 1',
+          student: '김민준',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec7,
+        ),
+        Submission(
+          id: 'kim-other',
+          exam: 'Day 1',
+          student: '김민서',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec7,
+        ),
+        Submission(
+          id: 'park-1',
+          exam: 'Day 1',
+          student: '박지훈',
+          attempt: 1,
+          imagePaths: const [],
+          savedAt: dec6,
+        ),
+      ];
+      c.results = [
+        GradeResult(
+          id: 'kim-1',
+          exam: 'Day 1',
+          student: '김민준',
+          imagePaths: const [],
+          date: dec7,
+          checked: false,
+          items: const [],
+        ),
+        GradeResult(
+          id: 'park-1',
+          exam: 'Day 1',
+          student: '박지훈',
+          imagePaths: const [],
+          date: dec6,
+          checked: false,
+          items: const [],
+        ),
+      ];
+      c.gradingView = true;
+      c.gradingListFilter = GradingListFilter.unchecked;
+      c.gradingListSearch = '김민';
+      c.gradingListDate = dec7;
+
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      await tester.tap(find.text('채점하기').last);
+      await tester.pumpAndSettle();
+
+      // Case 1: Return without checking -> all three compatible filters remain active.
+      final kimRow = find.byKey(
+        const ValueKey(('submission', 'Day 1', '김민준', 1)),
+      );
+      expect(kimRow, findsOneWidget);
+      await tester.tap(find.descendant(of: kimRow, matching: find.text('결과')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.pumpAndSettle();
+      expect(c.gradingListFilter, GradingListFilter.unchecked);
+      expect(c.gradingListSearch, '김민');
+      expect(c.gradingListDate, dec7);
+      expect(kimRow, findsOneWidget);
+
+      // Case 2: Advance via 확인 · 다음 박지훈 (Dec 6, unchecked) and return ->
+      // compatible 확인 전 filter is preserved while conflicting search and date relax.
+      await tester.tap(find.descendant(of: kimRow, matching: find.text('결과')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, '확인 · 다음 박지훈'));
+        for (var i = 0; i < 100 && (c.busy || c.current?.id != 'park-1'); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.pumpAndSettle();
+      expect(c.gradingListFilter, GradingListFilter.unchecked);
+      expect(c.gradingListSearch, isEmpty);
+      expect(c.gradingListDate, isNull);
+      final parkRow = find.byKey(
+        const ValueKey(('submission', 'Day 1', '박지훈', 1)),
+      );
+      expect(parkRow, findsOneWidget);
+
+      // Case 3: With search '박지' and date dec6 active on the final unchecked result,
+      // completing 박지훈 and returning relaxes ONLY status filter (확인 전 -> 전체)
+      // while preserving compatible search and date, and reveals 박지훈.
+      c.gradingListSearch = '박지';
+      c.gradingListDate = dec6;
+      await tester.tap(find.descendant(of: parkRow, matching: find.text('결과')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+        for (
+          var i = 0;
+          i < 100 &&
+              (c.busy ||
+                  !c.results.firstWhere((r) => r.id == 'park-1').checked);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.pumpAndSettle();
+      expect(c.gradingListFilter, GradingListFilter.all);
+      expect(c.gradingListSearch, '박지');
+      expect(c.gradingListDate, dec6);
+      expect(parkRow, findsOneWidget);
+      expect(find.text('김민준'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a trend result does not scroll the grading list', (
     tester,
   ) async {
@@ -325,12 +577,12 @@ void main() {
       ),
     ];
     c.submissions = withOrphanResults([
-      for (var i = 1; i <= 12; i++)
+      for (var i = 1; i <= 15; i++)
         Submission(
           id: 's$i',
           exam: 'Day 1',
-          student: '이나경',
-          attempt: i,
+          student: '이나경$i',
+          attempt: 1,
           imagePaths: const [],
           savedAt: date,
         ),

@@ -206,7 +206,7 @@ void main() {
         expect(t.getSemantics(clearChip).tooltip, '날짜 필터 해제');
 
         // Tapping the selected chip label reopens the date picker to change date.
-        await t.tap(find.text(dec4));
+        await t.tap(find.descendant(of: chipFinder, matching: find.text(dec4)));
         await t.pumpAndSettle();
         await pickDate('12/05/2026');
 
@@ -249,7 +249,10 @@ void main() {
       await t.enterText(find.byType(TextField).last, '12/04/2026');
       await t.tap(find.text('선택'));
       await t.pumpAndSettle();
-      expect(find.text(formatDate(DateTime(2026, 12, 4))), findsOneWidget);
+      expect(
+        find.widgetWithText(InputChip, formatDate(DateTime(2026, 12, 4))),
+        findsOneWidget,
+      );
       expect(find.text('시험 B'), findsNothing);
       await t.enterText(find.byType(TextField), '민 수');
       await t.pump();

@@ -693,11 +693,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Day 1'), findsWidgets);
       expect(find.text('Day 2'), findsOneWidget);
-      expect(find.text('전체 3'), findsOneWidget);
-      expect(find.text('확인 전 1'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, '전체 3'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, '확인 전 1'), findsOneWidget);
       await tester.tap(find.text('더보기'));
       await tester.pumpAndSettle();
-      expect(find.text('미연결 1'), findsOneWidget);
+      expect(find.widgetWithText(MenuItemButton, '미연결 1'), findsOneWidget);
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
       expect(find.text('전체 채점 1'), findsOneWidget);
@@ -707,6 +707,8 @@ void main() {
       );
       expect(find.text('결과'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, '채점'), findsOneWidget);
+      expect(find.text('1명'), findsOneWidget);
+      expect(find.text('2명'), findsOneWidget);
       await tester.tap(find.text('Day 2'));
       await tester.pumpAndSettle();
       expect(
@@ -724,12 +726,15 @@ void main() {
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,
       );
-      expect(find.text('1명'), findsNothing);
       await tester.tap(find.text('더보기'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('미연결 1'));
+      await tester.tap(find.widgetWithText(MenuItemButton, '미연결 1'));
       await tester.pumpAndSettle();
-      expect(find.text('미연결 1'), findsOneWidget, reason: 'chip shows it');
+      expect(
+        find.widgetWithText(ChoiceChip, '미연결 1'),
+        findsOneWidget,
+        reason: 'chip shows it',
+      );
       expect(
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,
@@ -742,7 +747,7 @@ void main() {
     },
   );
   testWidgets(
-    'student attempts are grouped and collapse independently by exam',
+    'student attempts show in one row with dropdown and keep selection across exam collapse',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('student-attempts');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -772,25 +777,17 @@ void main() {
       expect(
         find.text('민수'),
         findsNWidgets(2),
-        reason: 'one student header per exam',
+        reason: 'one student row per exam',
       );
       expect(find.text('1회차 · 2회차'), findsNothing);
-      expect(find.text('2회'), findsNothing);
-      expect(find.text('1회'), findsNothing);
       final first = find.byKey(
         const ValueKey(('submission', 'Day 1', '민수', 1)),
       );
       final second = find.byKey(
         const ValueKey(('submission', 'Day 1', '민수', 2)),
       );
-      expect(first, findsOneWidget);
-      expect(second, findsOneWidget);
-      await tester.tap(find.byTooltip('민수 회차 접기').last);
-      await tester.pumpAndSettle();
+      expect(second, findsOneWidget, reason: 'defaults to latest attempt');
       expect(first, findsNothing);
-      expect(second, findsNothing);
-      expect(find.text('2회'), findsOneWidget);
-      expect(find.text('1회차 · 2회차'), findsNothing);
       expect(
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,
@@ -799,30 +796,32 @@ void main() {
         find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
         findsOneWidget,
       );
-      await tester.tap(find.text('Day 1'));
-      await tester.pumpAndSettle();
       expect(
         find.text('2명'),
         findsOneWidget,
         reason: 'counts students rather than attempts',
       );
+
+      // Switch Day 1 민수 to 1회차 via dropdown without affecting Day 2 민수.
+      await tester.tap(find.text('2회차'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1회차'));
+      await tester.pumpAndSettle();
+      expect(first, findsOneWidget);
+      expect(second, findsNothing);
+      expect(
+        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
+        findsOneWidget,
+      );
+
+      // Collapsing and reopening Day 1 keeps the chosen attempt.
       await tester.tap(find.text('Day 1'));
       await tester.pumpAndSettle();
-      expect(
-        first,
-        findsNothing,
-        reason: 'student stays collapsed after exam is reopened',
-      );
-      expect(find.text('2회'), findsOneWidget);
-      await tester.tap(find.byTooltip('민수 회차 펼치기'));
+      expect(first, findsNothing);
+      expect(find.text('2명'), findsOneWidget);
+      await tester.tap(find.text('Day 1'));
       await tester.pumpAndSettle();
-      expect(find.text('2회'), findsNothing);
       expect(first, findsOneWidget);
-      expect(second, findsOneWidget);
-      expect(
-        tester.getTopLeft(first).dy,
-        lessThan(tester.getTopLeft(second).dy),
-      );
       expect(tester.takeException(), isNull);
     },
   );

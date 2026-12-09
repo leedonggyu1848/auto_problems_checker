@@ -107,7 +107,13 @@ class AppController extends ChangeNotifier {
 
   /// Exams whose student rows are hidden in the grading list.
   final collapsedExams = <String>{};
-  final collapsedStudents = <(String, String)>{};
+
+  /// Exams whose checked-only student section is currently expanded.
+  final expandedCheckedExams = <String>{};
+
+  /// Attempt currently shown in each `(exam, student)` row, keyed by
+  /// submission id; absent entries default to the latest attempt.
+  final selectedAttempts = <(String, String), String>{};
   late final _gradingQueue = GradingQueue(
     concurrency: gradingConcurrency,
     clock: () => clock(),
@@ -682,20 +688,19 @@ class AppController extends ChangeNotifier {
   bool isUnchecked(Submission s) =>
       results.any((r) => r.id == s.id && !r.checked);
 
-  /// Results nobody has checked, in grading-list order: exams and students
-  /// in the order they first appear, each student's attempts oldest first.
+  /// Results nobody has checked, in grading-list order: exams in the order
+  /// they first appear, students ordered by overall urgency within each exam,
+  /// and each student's unchecked attempts oldest first.
   List<GradeResult> get uncheckedResults {
     final byId = {
       for (final r in results)
         if (!r.checked) r.id: r,
     };
-    final groups = groupSubmissions(
-      submissions.where((s) => byId.containsKey(s.id)),
-    );
+    final ordered = orderGradingGroups(submissions, submissionState);
     return [
-      for (final students in groups.values)
-        for (final attempts in students.values)
-          for (final s in attempts) byId[s.id]!,
+      for (final students in ordered.values)
+        for (final entry in students)
+          for (final s in entry.value) ?byId[s.id],
     ];
   }
 

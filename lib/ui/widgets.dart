@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../data/photo_export.dart';
 
 const ink = Color(0xff20362d),
+    mutedInk = Color(0xff6b7a70),
     green = Color(0xff294f3b),
-    background = Color(0xfff5f6f2);
+    background = Color(0xfff5f6f2),
+    selectedFill = Color(0xffe3ece4);
 
 const correctColor = green,
     failureColor = Color(0xffc62828),
@@ -215,7 +217,12 @@ class _StudentNameFieldState extends State<StudentNameField> {
 
 class Panel extends StatelessWidget {
   final Widget child;
-  const Panel({required this.child, super.key});
+  final EdgeInsetsGeometry padding;
+  const Panel({
+    required this.child,
+    this.padding = const EdgeInsets.all(24),
+    super.key,
+  });
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
@@ -227,7 +234,7 @@ class Panel extends StatelessWidget {
           side: const BorderSide(color: neutralBorder),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Padding(padding: const EdgeInsets.all(24), child: child),
+        child: Padding(padding: padding, child: child),
       ),
     ),
   );

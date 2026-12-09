@@ -113,9 +113,12 @@ git push origin v1.0.0
 
 ### Google Drive 사진 보관
 
-Google Cloud 프로젝트에서 Drive API를 활성화하고 OAuth 동의 화면을 구성합니다. 테스트 모드에서는 사용할 Google 계정을 테스트 사용자로 등록합니다. 앱은 `drive.file` 권한을 요청합니다.
+사용자는 사진 보관 탭의 **Google Drive 로그인** 버튼으로 자기 계정에 직접 로그인합니다. 빌드할 때 따로 넘길 값은 없습니다. 앱은 이 앱이 올린 파일에만 접근하는 `drive.file` 권한만 요청합니다.
 
-- Android는 패키지 `com.wordmark.wordmark`와 서명 인증서 SHA-1을 Android OAuth 클라이언트에 등록합니다. 디버그와 배포 서명이 다르면 각각 등록합니다. 같은 프로젝트의 **웹 애플리케이션 클라이언트 ID**를 `flutter build apk --dart-define=GOOGLE_DRIVE_CLIENT_ID=<웹-클라이언트-ID>`로 전달합니다.
-- macOS는 번들 ID `com.wordmark.wordmark`로 iOS 유형 OAuth 클라이언트를 등록합니다. `flutter build macos --dart-define=GOOGLE_DRIVE_CLIENT_ID=<Apple-클라이언트-ID>`로 전달하면 빌드 시 콜백 URL 스킴도 등록됩니다. 서명 시 Google Sign-In 키체인 공유 권한이 필요합니다.
+OAuth 클라이언트 ID는 공개값이라 `lib/data/drive_config.dart`에 들어 있습니다. Google Cloud 프로젝트에는 다음이 등록되어 있어야 합니다.
 
-사진 보관 탭에서 계정을 연결하고 옮길 답안을 선택합니다. 채점 기록과 사진을 찾는 데 필요한 동기화 인덱스는 기기에 남습니다. 앱 데이터를 지우면 Drive의 사진은 유지되지만 앱에서 기존 채점 기록과 연결할 수 없습니다.
+- Drive API 사용 설정, OAuth 동의 화면의 `drive.file` 범위와 프로덕션 게시(테스트 모드에서는 테스트 사용자만 로그인됩니다)
+- Android: 패키지 `com.wordmark.wordmark`와 서명 인증서 SHA-1로 만든 Android 클라이언트. 릴리즈 서명 키와 디버그 키를 각각 등록합니다. 앱 코드에는 같은 프로젝트의 **웹 애플리케이션 클라이언트 ID**(`driveWebClientId`)가 들어갑니다.
+- macOS: 번들 ID `com.wordmark.wordmark`로 만든 iOS 유형 클라이언트(`driveAppleClientId`). 비어 있으면 macOS에서는 로그인 버튼이 비활성화됩니다.
+
+로그인한 뒤 옮길 답안을 선택합니다. 채점 기록과 사진을 찾는 데 필요한 동기화 인덱스는 기기에 남습니다. 앱 데이터를 지우면 Drive의 사진은 유지되지만 앱에서 기존 채점 기록과 연결할 수 없습니다.

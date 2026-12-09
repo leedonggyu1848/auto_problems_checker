@@ -331,8 +331,26 @@ Future<bool> restoreArchivedPhotos(
       return false;
     }
 
-    if (archive.drive.account == null) {
-      return await sendToArchive('Google Drive 연결 필요', '사진을 보관한 계정을 연결하세요.');
+    if (archive.drive.accountId == null) {
+      if (!archive.drive.available) {
+        throw const FormatException(
+          '이 기기에서는 Google Drive 로그인을 지원하지 않아 보관한 사진을 내려받을 수 없습니다.',
+        );
+      }
+      if (!await confirm(
+            context,
+            title: 'Google Drive 로그인',
+            body:
+                '사진 ${missing.length}장이 Google Drive에 보관되어 있습니다. '
+                '사진을 올린 Google 계정으로 로그인하면 내려받습니다.',
+            action: 'Google Drive 로그인',
+          ) ||
+          !await archive.drive.connect() ||
+          !context.mounted) {
+        return false;
+      }
+      // Signing in was the consent to download; do not ask twice.
+      prompt = false;
     }
     final foreign = missing.where((p) => !archive.downloadable(p)).toList();
     if (foreign.isNotEmpty) {

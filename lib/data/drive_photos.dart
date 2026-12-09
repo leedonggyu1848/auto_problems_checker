@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import 'drive_config.dart';
+
 const _scope = ['https://www.googleapis.com/auth/drive.file'];
 
 class DrivePhotos {
@@ -26,10 +28,13 @@ class DrivePhotos {
   String? get accountId => account?.id;
   String? get accountEmail => account?.email;
   Future<void>? _initialization;
-  static const clientId = String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID');
+
+  /// Overridable so tests can stand in for a configured platform.
+  String get clientId => driveClientId;
+  bool get available => clientId.isNotEmpty;
 
   Future<void> initialize() async {
-    if (clientId.isEmpty) return;
+    if (!available) return;
     try {
       await (_initialization ??= _initialize());
     } catch (_) {
@@ -47,15 +52,23 @@ class DrivePhotos {
     account = await google.attemptLightweightAuthentication();
   }
 
-  Future<void> connect() async {
-    if (clientId.isEmpty) {
-      throw const FormatException('이 빌드에는 Drive 클라이언트 ID가 없습니다.');
+  /// Opens Google's own sign-in so the user picks an account and allows
+  /// Drive access. False when they close it without signing in.
+  Future<bool> connect() async {
+    if (!available) {
+      throw const FormatException('이 기기에서는 Google Drive 로그인을 지원하지 않습니다.');
     }
     await initialize();
-    final user = await GoogleSignIn.instance.authenticate(scopeHint: _scope);
-    await user.authorizationClient.authorizeScopes(_scope);
-    _folders.clear();
-    account = user;
+    try {
+      final user = await GoogleSignIn.instance.authenticate(scopeHint: _scope);
+      await user.authorizationClient.authorizeScopes(_scope);
+      _folders.clear();
+      account = user;
+      return true;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return false;
+      throw FormatException('Google 로그인에 실패했습니다. (${e.code.name})');
+    }
   }
 
   Future<void> disconnect() async {

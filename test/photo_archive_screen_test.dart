@@ -12,6 +12,8 @@ import 'package:wordmark/ui/photo_archive_screen.dart';
 
 class _Drive extends DrivePhotos {
   @override
+  String clientId = 'test-client';
+  @override
   String? accountId = 'teacher';
   @override
   String? accountEmail = 'a@school.kr';
@@ -33,8 +35,10 @@ final now = DateTime(2026, 12, 9, 12);
 /// Two exams with one checked answer each, saved on Dec 3 and Dec 4, and
 /// one key created on Dec 4.
 AppController seed(Directory dir, {DrivePhotos? drive}) {
-  final c = AppController(LocalStore(dir), photoDrive: drive)
-    ..clock = () => now;
+  final c = AppController(
+    LocalStore(dir),
+    photoDrive: drive ?? (_Drive()..gated = false),
+  )..clock = () => now;
   String page(String rel) {
     final f = File('${dir.path}/$rel')
       ..createSync(recursive: true)
@@ -300,4 +304,24 @@ void main() {
     expect(find.textContaining('지금 조건 3장'), findsOneWidget);
     c.dispose();
   });
+
+  testWidgets(
+    'signed out, the archive asks the user to sign in to Google Drive',
+    (tester) async {
+      final drive = _Drive()..accountId = null;
+      final c = seed(dir, drive: drive);
+      await pump(tester, c);
+      expect(find.text('Google Drive에 로그인하세요'), findsOneWidget);
+      expect(find.textContaining('지금 옮길 수 있는 사진 3장'), findsOneWidget);
+      final button = find.widgetWithText(FilledButton, 'Google Drive 로그인');
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(find.text('Drive로 이동 0장'), findsNothing, reason: 'no list yet');
+
+      drive.clientId = '';
+      await pump(tester, c);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(find.textContaining('아직 지원하지 않습니다'), findsOneWidget);
+      c.dispose();
+    },
+  );
 }

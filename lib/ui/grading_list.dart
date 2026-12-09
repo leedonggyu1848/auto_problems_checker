@@ -83,7 +83,8 @@ class _GradingListState extends State<GradingList> {
         }
         final q = normalizeStudentName(c.gradingListSearch);
         if (q.isNotEmpty &&
-            !normalizeStudentName(revealed.student).contains(q)) {
+            !normalizeStudentName(revealed.student).contains(q) &&
+            !normalizeStudentName(revealed.exam).contains(q)) {
           c.gradingListSearch = '';
         }
         final filterDate = c.gradingListDate;
@@ -309,7 +310,9 @@ class _GradingListState extends State<GradingList> {
     final query = normalizeStudentName(search.text);
     bool matches(Submission s) =>
         filter.matches(states[s.id]!.status) &&
-        normalizeStudentName(s.student).contains(query) &&
+        (query.isEmpty ||
+            normalizeStudentName(s.student).contains(query) ||
+            normalizeStudentName(s.exam).contains(query)) &&
         (date == null || DateUtils.isSameDay(s.savedAt.toLocal(), date));
     final exams = <String, List<MapEntry<String, List<Submission>>>>{};
     for (final MapEntry(key: exam, value: orderedStudents)
@@ -332,23 +335,12 @@ class _GradingListState extends State<GradingList> {
         .where((s) => states[s.id]!.readyForGrading)
         .toList();
     final exportable = chosenResults;
-    Widget detail(String exam) => _ExamGroup(
-      controller: c,
-      exam: exam,
-      students: exams[exam]!,
-      states: states,
-      onGradeExam: (ready) => gradeMany(ready, exam: exam),
-      onGrade: gradeOne,
-      onDelete: delete,
-      onEdit: widget.onEdit,
-      selected: selected,
-      onSelect: select,
-      onResult: widget.onResult,
-      onToggle: () => setState(() {}),
-      returnTarget: _returnTarget,
-    );
     final filtered =
         query.isNotEmpty || date != null || filter != GradingListFilter.all;
+    final totalFiltered = exams.values.fold<int>(
+      0,
+      (sum, list) => sum + list.length,
+    );
     final active = <String>[], completed = <String>[];
     final countsByExam = <String, Map<SubmissionStatus, int>>{};
     for (final entry in orderedGroups.entries) {
@@ -364,6 +356,49 @@ class _GradingListState extends State<GradingList> {
               : active)
           .add(entry.key);
     }
+    void openExam(String exam) {
+      setState(() {
+        search.clear();
+        c.gradingListSearch = '';
+        date = null;
+        c.gradingListFilter = GradingListFilter.all;
+        c.gradingListExam = exam;
+        c.gradingListDetail = true;
+        if (completed.contains(exam)) {
+          c.completedExamsOpen = true;
+        }
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final scrollable = Scrollable.maybeOf(context);
+        if (scrollable != null &&
+            scrollable.position.hasPixels &&
+            scrollable.position.pixels != 0) {
+          scrollable.position.jumpTo(0);
+        }
+      });
+    }
+
+    Widget detail(String exam, {bool flat = false}) => _ExamGroup(
+      controller: c,
+      exam: exam,
+      students: exams[exam]!,
+      totalAttemptsByStudent: {
+        for (final entry in orderedGroups[exam]!) entry.key: entry.value.length,
+      },
+      states: states,
+      flat: flat,
+      onOpenExam: flat ? () => openExam(exam) : null,
+      onGradeExam: (ready) => gradeMany(ready, exam: exam),
+      onGrade: gradeOne,
+      onDelete: delete,
+      onEdit: widget.onEdit,
+      selected: selected,
+      onSelect: select,
+      onResult: widget.onResult,
+      onToggle: () => setState(() {}),
+      returnTarget: _returnTarget,
+    );
     final selectedExam = c.gradingListExam;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -436,7 +471,7 @@ class _GradingListState extends State<GradingList> {
                 child: StudentNameField(
                   controller: search,
                   names: c.studentNames,
-                  label: '학생 이름 검색',
+                  label: '학생·시험 이름 검색',
                   clearable: true,
                   onChanged: (value) =>
                       setState(() => c.gradingListSearch = value),
@@ -451,9 +486,20 @@ class _GradingListState extends State<GradingList> {
             ),
             if (exams.isEmpty)
               _emptyResults(hasSearch: query.isNotEmpty)
-            else if (filtered)
-              for (final exam in exams.keys) detail(exam)
-            else if (wide)
+            else if (filtered) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                child: Text(
+                  '$totalFiltered명 · 시험별로 묶음',
+                  style: const TextStyle(
+                    color: mutedInk,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              for (final exam in exams.keys) detail(exam, flat: true),
+            ] else if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -471,7 +517,9 @@ class _GradingListState extends State<GradingList> {
                   if (showDetail) Expanded(child: detail(current)),
                 ],
               )
-            else if (showDetail) ...[detail(current)] else
+            else if (showDetail) ...[
+              detail(current),
+            ] else
               overview,
           ],
         );
@@ -484,7 +532,7 @@ class _GradingListState extends State<GradingList> {
     final pickedDate = date;
     final conditions = [
       if (filter != GradingListFilter.all) filter.label,
-      if (hasSearch) '학생 이름 “${search.text.trim()}”',
+      if (hasSearch) '검색어 “${search.text.trim()}”',
       if (pickedDate != null) formatDate(pickedDate),
     ];
     final registered = c.submissions.isNotEmpty;
@@ -541,7 +589,7 @@ class _GradingListState extends State<GradingList> {
     children: [
       InputChip(
         avatar: const Icon(Icons.calendar_today, size: 18),
-        label: Text(date == null ? '날짜' : formatDate(date!)),
+        label: Text(date == null ? '날짜' : '${formatDate(date!)} 결과'),
         selected: date != null,
         showCheckmark: false,
         tooltip: date == null ? '날짜 선택' : '날짜 변경',
@@ -806,6 +854,7 @@ class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
   final List<MapEntry<String, List<Submission>>> students;
+  final Map<String, int> totalAttemptsByStudent;
   final Map<String, SubmissionState> states;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
@@ -813,12 +862,15 @@ class _ExamGroup extends StatelessWidget {
   final Set<String> selected;
   final ({String id, GlobalKey key})? returnTarget;
   final void Function(Iterable<String> ids, bool value) onSelect;
+  final bool flat;
+  final VoidCallback? onOpenExam;
   const _ExamGroup({
     required this.selected,
     required this.onSelect,
     required this.controller,
     required this.exam,
     required this.students,
+    required this.totalAttemptsByStudent,
     required this.states,
     required this.onGradeExam,
     required this.onGrade,
@@ -827,6 +879,8 @@ class _ExamGroup extends StatelessWidget {
     required this.onResult,
     required this.onToggle,
     required this.returnTarget,
+    this.flat = false,
+    this.onOpenExam,
   });
 
   Submission _displayedFor(String student, List<Submission> attempts) {
@@ -870,6 +924,42 @@ class _ExamGroup extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 600;
+        if (flat) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        exam,
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: onOpenExam,
+                      child: const Text('시험 열기'),
+                    ),
+                  ],
+                ),
+              ),
+              Panel(
+                padding: narrow
+                    ? const EdgeInsets.symmetric(horizontal: 14, vertical: 4)
+                    : const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+                child: _studentRows(
+                  context,
+                  students,
+                  narrow,
+                  showTopDivider: false,
+                ),
+              ),
+            ],
+          );
+        }
         return Panel(
           padding: narrow
               ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
@@ -963,11 +1053,12 @@ class _ExamGroup extends StatelessWidget {
   Widget _studentRows(
     BuildContext context,
     List<MapEntry<String, List<Submission>>> entries,
-    bool narrow,
-  ) => Column(
+    bool narrow, {
+    bool showTopDivider = true,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Divider(height: 1, color: neutralBorder),
+      if (showTopDivider) const Divider(height: 1, color: neutralBorder),
       for (var i = 0; i < entries.length; i++) ...[
         if (i > 0) const Divider(height: 1, color: neutralBorder),
         _buildStudentRow(entries[i].key, entries[i].value, narrow),
@@ -985,6 +1076,7 @@ class _ExamGroup extends StatelessWidget {
       controller: controller,
       student: student,
       attempts: attempts,
+      totalAttempts: totalAttemptsByStudent[student] ?? attempts.length,
       displayed: displayed,
       states: states,
       narrow: narrow,
@@ -1083,6 +1175,7 @@ class _StudentRow extends StatelessWidget {
   final AppController controller;
   final String student;
   final List<Submission> attempts;
+  final int totalAttempts;
   final Submission displayed;
   final Map<String, SubmissionState> states;
   final bool narrow;
@@ -1095,6 +1188,7 @@ class _StudentRow extends StatelessWidget {
     required this.controller,
     required this.student,
     required this.attempts,
+    required this.totalAttempts,
     required this.displayed,
     required this.states,
     required this.narrow,
@@ -1184,7 +1278,26 @@ class _StudentRow extends StatelessWidget {
                             color: ink,
                           ),
                         ),
-                        if (attempts.length > 1) _attemptSelector(context),
+                        if (attempts.length > 1)
+                          _attemptSelector(context)
+                        else if (totalAttempts > 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: neutralBorder),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${displayed.attempt}회차',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: ink,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                         if (urgentOther != null)
                           _urgentBadge(context, urgentOther),
                       ],

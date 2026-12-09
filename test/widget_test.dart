@@ -79,7 +79,10 @@ void main() {
     await tester.enterText(field, '2026. 12. 4.');
     await tester.tap(find.text('선택'));
     await tester.pumpAndSettle();
-    expect(find.text(formatDate(DateTime(2026, 12, 4))), findsOneWidget);
+    expect(
+      find.text('${formatDate(DateTime(2026, 12, 4))} 결과'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('grading runs in history while other work remains available', (

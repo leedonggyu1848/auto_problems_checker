@@ -700,32 +700,20 @@ void main() {
       expect(find.widgetWithText(MenuItemButton, '미연결 1'), findsOneWidget);
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 1'));
+      await tester.pumpAndSettle();
       expect(find.text('전체 채점 1'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
-        findsOneWidget,
-      );
+      expect(find.text('서연'), findsOneWidget);
       expect(find.text('결과'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '채점'), findsOneWidget);
-      expect(find.text('1명'), findsOneWidget);
       expect(find.text('2명'), findsOneWidget);
+      await tester.tap(find.text('시험 목록'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Day 2'));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
-        findsNothing,
-      );
-      expect(find.text('1명'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Day 2'));
+      expect(find.text('민수'), findsOneWidget);
+      expect(find.text('서연'), findsNothing);
+      await tester.tap(find.text('시험 목록'));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
-        findsOneWidget,
-      );
       await tester.tap(find.text('더보기'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(MenuItemButton, '미연결 1'));
@@ -747,7 +735,7 @@ void main() {
     },
   );
   testWidgets(
-    'student attempts show in one row with dropdown and keep selection across exam collapse',
+    'student attempts show in one row with dropdown and keep selection when switching exams',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('student-attempts');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -774,52 +762,30 @@ void main() {
       await tester.pumpWidget(WordmarkApp(controller: c));
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
-      expect(
-        find.text('민수'),
-        findsNWidgets(2),
-        reason: 'one student row per exam',
-      );
-      expect(find.text('1회차 · 2회차'), findsNothing);
       final first = find.byKey(
         const ValueKey(('submission', 'Day 1', '민수', 1)),
       );
       final second = find.byKey(
         const ValueKey(('submission', 'Day 1', '민수', 2)),
       );
-      expect(second, findsOneWidget, reason: 'defaults to latest attempt');
-      expect(first, findsNothing);
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey(('submission', 'Day 1', '서연', 1))),
-        findsOneWidget,
-      );
-      expect(
-        find.text('2명'),
-        findsOneWidget,
-        reason: 'counts students rather than attempts',
-      );
-
-      // Switch Day 1 민수 to 1회차 via dropdown without affecting Day 2 민수.
+      expect(find.text('민수'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
+      await tester.pumpAndSettle();
+      expect(second, findsOneWidget);
+      expect(find.text('2명'), findsOneWidget);
       await tester.tap(find.text('2회차'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('1회차'));
       await tester.pumpAndSettle();
       expect(first, findsOneWidget);
-      expect(second, findsNothing);
+      await tester.tap(find.byKey(const ValueKey(('exam', 'Day 2'))));
+      await tester.pumpAndSettle();
+      expect(first, findsNothing);
       expect(
         find.byKey(const ValueKey(('submission', 'Day 2', '민수', 1))),
         findsOneWidget,
       );
-
-      // Collapsing and reopening Day 1 keeps the chosen attempt.
-      await tester.tap(find.text('Day 1'));
-      await tester.pumpAndSettle();
-      expect(first, findsNothing);
-      expect(find.text('2명'), findsOneWidget);
-      await tester.tap(find.text('Day 1'));
+      await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
       await tester.pumpAndSettle();
       expect(first, findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1014,11 +980,18 @@ void main() {
     expect(box('라 선택').onChanged, isNotNull, reason: 'any row can be checked');
     expect(find.text('전체 채점 3'), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
+    await tester.pumpAndSettle();
     await tester.tap(check('Day 1 전체 선택'));
     await tester.pump();
     expect(find.text('선택 채점 3'), findsOneWidget);
     await tester.tap(check('나 선택'));
+    await tester.tap(find.byKey(const ValueKey(('exam', 'Day 2'))));
+    await tester.pumpAndSettle();
     await tester.tap(check('라 선택'));
+    await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
+    await tester.pumpAndSettle();
+
     await tester.pump();
     expect(find.text('선택 채점 2'), findsOneWidget, reason: '라 has no key');
     expect(find.text('선택 삭제 3'), findsOneWidget);
@@ -1153,6 +1126,8 @@ void main() {
       // 1. Delete a graded item via popup menu in grading list.
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('더 보기').first);
       await tester.pumpAndSettle();
       expect(find.text('삭제'), findsOneWidget);
@@ -1219,5 +1194,7 @@ void showResult(AppController c, GradeResult r) {
     ),
   ];
   c.results = [r];
+  c.gradingListExam = r.exam;
+  c.gradingListDetail = true;
   c.gradingView = true;
 }

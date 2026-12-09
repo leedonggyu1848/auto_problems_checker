@@ -37,8 +37,12 @@ void main() {
         ),
     ];
   });
-  Future<void> mount(WidgetTester t, {bool capture = false}) async {
-    t.view.physicalSize = const Size(1300, 2400);
+  Future<void> mount(
+    WidgetTester t, {
+    bool capture = false,
+    double width = 1300,
+  }) async {
+    t.view.physicalSize = Size(width, width < 720 ? 844 : 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
@@ -101,26 +105,132 @@ void main() {
     },
   );
 
-  testWidgets(
-    'all groups collapse and expand; individual toggle remains usable',
-    (t) async {
-      await mount(t);
-      await t.tap(find.text('모두 접기'));
-      await t.pump();
-      expect(c.collapsedExams, {'시험 A', '시험 B'});
-      expect(find.text('김 민수'), findsNothing);
-      await t.tap(find.text('모두 펼치기'));
-      await t.pump();
-      expect(c.collapsedExams, isEmpty);
-      expect(find.text('김 민수'), findsOneWidget);
-      await t.tap(find.text('시험 A'));
-      await t.pump();
-      expect(c.collapsedExams, {'시험 A'});
-      await t.tap(find.text('시험 A'));
-      await t.pump();
-      expect(c.collapsedExams, isEmpty);
-    },
+  testWidgets('wide list opens newest exam and switches the detail pane', (
+    t,
+  ) async {
+    await mount(t);
+    expect(find.text('이민수'), findsOneWidget);
+    expect(find.text('김 민수'), findsNothing);
+    expect(
+      t.getTopLeft(find.byKey(const ValueKey(('exam', '시험 B')))).dy,
+      lessThan(t.getTopLeft(find.byKey(const ValueKey(('exam', '시험 A')))).dy),
+    );
+    await t.tap(find.byKey(const ValueKey(('exam', '시험 A'))));
+    await t.pump();
+    expect(find.text('김 민수'), findsOneWidget);
+    expect(find.text('이민수'), findsNothing);
+  });
+
+  GradeResult checkedResult(Submission s) => GradeResult(
+    id: s.id,
+    exam: s.exam,
+    student: s.student,
+    imagePaths: s.imagePaths,
+    date: s.savedAt,
+    items: const [],
+    checked: true,
   );
+
+  for (final completed in [false, true]) {
+    testWidgets(
+      'deleting the open exam returns to the phone overview (remaining checked: $completed)',
+      (t) async {
+        if (completed) c.results = [checkedResult(c.submissions.first)];
+        await mount(t, width: 390);
+        await t.tap(find.byKey(const ValueKey(('exam', '시험 B'))));
+        await t.pump();
+        expect(find.text('이민수'), findsOneWidget);
+        await t.runAsync(() => c.deleteSubmissions(['b']));
+        await mount(t, width: 390);
+        expect(find.text('시험 목록'), findsNothing);
+        if (completed) {
+          await t.tap(find.text('완료된 시험 1개'));
+          await t.pump();
+        }
+        expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsOneWidget);
+        expect(find.text('김 민수'), findsNothing);
+        expect(c.gradingListDetail, isFalse);
+        expect(c.gradingListExam, isNull);
+      },
+    );
+  }
+
+  testWidgets('wide completed exams retain detail when the list is folded', (
+    t,
+  ) async {
+    c.results = c.submissions.map(checkedResult).toList();
+    await mount(t);
+    expect(find.text('이민수'), findsOneWidget);
+    final fold = find.text('완료된 시험 2개');
+    await t.tap(fold);
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey(('exam', '시험 A'))));
+    await t.pump();
+    await t.tap(fold);
+    await t.pump();
+    expect(find.text('김 민수'), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsNothing);
+  });
+
+  testWidgets('unchecking a saved result moves its exam into ongoing work', (
+    t,
+  ) async {
+    c.results = c.submissions.map(checkedResult).toList();
+    await mount(t);
+    expect(find.text('완료된 시험 2개'), findsOneWidget);
+    await t.runAsync(() => c.setChecked('a', false));
+    await mount(t);
+    expect(find.text('진행 중 1'), findsOneWidget);
+    expect(find.text('완료된 시험 1개'), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 B'))), findsNothing);
+  });
+
+  testWidgets('a retake moves a completed exam to the top of ongoing work', (
+    t,
+  ) async {
+    final original = c.submissions.first;
+    c.results = [
+      GradeResult(
+        id: original.id,
+        exam: original.exam,
+        student: original.student,
+        imagePaths: const [],
+        date: original.savedAt,
+        items: const [],
+        checked: true,
+      ),
+    ];
+    await mount(t);
+    final older = find.byKey(const ValueKey(('exam', '시험 A')));
+    final newer = find.byKey(const ValueKey(('exam', '시험 B')));
+    expect(older, findsNothing);
+    await t.tap(find.text('완료된 시험 1개'));
+    await t.pump();
+    expect(t.getTopLeft(older).dy, greaterThan(t.getTopLeft(newer).dy));
+    c.submissions = [
+      ...c.submissions,
+      Submission(
+        id: 'retake',
+        exam: original.exam,
+        student: original.student,
+        attempt: 2,
+        imagePaths: const [],
+        savedAt: DateTime(2026, 12, 6),
+      ),
+    ];
+    await mount(t);
+    expect(find.text('진행 중 2'), findsOneWidget);
+    expect(find.text('완료된 시험 0개'), findsOneWidget);
+    expect(t.getTopLeft(older).dy, lessThan(t.getTopLeft(newer).dy));
+    expect(
+      find.descendant(
+        of: older,
+        matching: find.text('1명 · ${formatDate(DateTime(2026, 12, 6))}'),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'partial whitespace insensitive search combines with status and clears',
@@ -137,7 +247,7 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('검색 지우기'));
       await t.pump();
-      expect(find.text('시험 B'), findsOneWidget);
+      expect(find.byKey(const ValueKey(('exam', '시험 B'))), findsOneWidget);
     },
   );
 
@@ -231,7 +341,7 @@ void main() {
         expect(find.byTooltip('날짜 필터 해제'), findsNothing);
         expect(find.text('전체 날짜'), findsNothing);
         expect(find.text('시험 A'), findsOneWidget);
-        expect(find.text('시험 B'), findsOneWidget);
+        expect(find.byKey(const ValueKey(('exam', '시험 B'))), findsOneWidget);
       } finally {
         semanticsHandle.dispose();
       }
@@ -280,7 +390,7 @@ void main() {
       );
       expect(find.text('전체 답안 보기'), findsNothing);
       expect(find.text('시험 A'), findsOneWidget);
-      expect(find.text('시험 B'), findsOneWidget);
+      expect(find.byKey(const ValueKey(('exam', '시험 B'))), findsOneWidget);
     },
   );
 

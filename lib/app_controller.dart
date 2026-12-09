@@ -105,8 +105,14 @@ class AppController extends ChangeNotifier {
   /// The result's submission to reveal the next time the list appears.
   String? gradingListRevealId;
 
-  /// Exams whose student rows are hidden in the grading list.
-  final collapsedExams = <String>{};
+  /// The last exam the user opened in the grading list.
+  String? gradingListExam;
+
+  /// Whether the narrow layout shows the selected exam instead of the overview.
+  bool gradingListDetail = false;
+
+  /// Whether completed exams are visible in the overview.
+  bool completedExamsOpen = false;
 
   /// Exams whose checked-only student section is currently expanded.
   final expandedCheckedExams = <String>{};
@@ -688,8 +694,8 @@ class AppController extends ChangeNotifier {
   bool isUnchecked(Submission s) =>
       results.any((r) => r.id == s.id && !r.checked);
 
-  /// Results nobody has checked, in grading-list order: exams in the order
-  /// they first appear, students ordered by overall urgency within each exam,
+  /// Results nobody has checked, in grading-list order: most recently saved exam
+  /// first, students ordered by overall urgency within each exam,
   /// and each student's unchecked attempts oldest first.
   List<GradeResult> get uncheckedResults {
     final byId = {
@@ -1132,6 +1138,11 @@ class AppController extends ChangeNotifier {
         current = null;
       }
     });
+    if (gradingListExam != null &&
+        !submissions.any((s) => s.exam == gradingListExam)) {
+      gradingListExam = null;
+      gradingListDetail = false;
+    }
     await _deleteUnreferenced(imagePaths);
   }
 

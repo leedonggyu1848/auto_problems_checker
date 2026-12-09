@@ -378,6 +378,8 @@ void main() {
 
       // Not requested, unlinked, and failed rows open photo edit.
       for (final s in [fresh, unlinked, failed, regradeFailed]) {
+        await tester.tap(find.byKey(ValueKey(('exam', s.exam))));
+        await tester.pump();
         editedIds.clear();
         openedResults.clear();
         await tester.tap(rowOf(s));
@@ -539,12 +541,15 @@ void main() {
         GradingListFilter.notRequested: statusVisualOf(notRequested),
         GradingListFilter.queued: statusVisualOf(queued),
         GradingListFilter.sending: statusVisualOf(sending1),
-        GradingListFilter.unlinked: statusVisualOf(unlinked),
+
         GradingListFilter.failed: statusVisualOf(failed),
         GradingListFilter.unchecked: statusVisualOf(unchecked),
         GradingListFilter.checked: statusVisualOf(checked),
       };
 
+      await tester.tap(find.byKey(const ValueKey(('exam', 'Other'))));
+      await tester.pumpAndSettle();
+      byStatus[GradingListFilter.unlinked] = statusVisualOf(unlinked);
       expect(byStatus[GradingListFilter.notRequested], (
         Icons.description_outlined,
         '채점 전',
@@ -1022,6 +1027,8 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
+        ..gradingListDetail = true
         ..submissions = [
           Submission(
             id: 'k1',
@@ -1110,6 +1117,8 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
+        ..gradingListDetail = true
         ..submissions = [
           Submission(
             id: 'park-1',
@@ -1202,6 +1211,8 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
+        ..gradingListDetail = true
         ..submissions = [
           // Like-for-like 1-attempt row (no badge)
           Submission(
@@ -1334,6 +1345,8 @@ void main() {
       const first = 'ChristopherAlexanderMontgomery01';
       const second = 'ChristopherAlexanderMontgomery02';
       final controller = AppController(LocalStore(Directory.systemTemp))
+        ..gradingListExam = 'Day 1'
+        ..gradingListDetail = true
         ..submissions = [
           Submission(
             id: 'a1',
@@ -1701,21 +1714,25 @@ void main() {
         await tester.pump();
       }
 
-      // Check initial "all" count: checked-only students are folded under 확인 완료 1명 per exam.
       expect(find.widgetWithText(ChoiceChip, '전체 11'), findsOneWidget);
-      expect(find.text('확인 완료 1명'), findsNWidgets(2));
-      expect(
-        visibleRowKeys(),
-        expectedKeys(allExpected.difference({checked, unlinkedChecked})),
-      );
-
-      // Expand both folded checked sections to verify all 11 rows.
-      await tester.tap(find.text('확인 완료 1명').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('확인 완료 1명').last);
-      await tester.pumpAndSettle();
-      expect(visibleRowKeys(), expectedKeys(allExpected));
-
+      for (final exam in ['Other', 'Exam']) {
+        await tester.tap(find.byKey(ValueKey(('exam', exam))));
+        await tester.pump();
+        expect(
+          visibleRowKeys(),
+          expectedKeys(
+            allExpected.where(
+              (s) => s.exam == exam && s != checked && s != unlinkedChecked,
+            ),
+          ),
+        );
+        await tester.tap(find.text('확인 완료 1명'));
+        await tester.pump();
+        expect(
+          visibleRowKeys(),
+          expectedKeys(allExpected.where((s) => s.exam == exam)),
+        );
+      }
       // Verify row visuals for re-sent and failed-re-send graded submissions.
       Finder rowOf(Submission s) =>
           find.byKey(ValueKey(('submission', s.exam, s.student, s.attempt)));
@@ -1772,7 +1789,10 @@ void main() {
       }
 
       await selectFilter(GradingListFilter.all, allExpected.length);
-      expect(visibleRowKeys(), expectedKeys(allExpected));
+      expect(
+        visibleRowKeys(),
+        expectedKeys(allExpected.where((s) => s.exam == 'Exam')),
+      );
 
       await tester.runAsync(() async {
         for (var i = 0; i < 3; i++) {

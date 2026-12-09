@@ -364,14 +364,17 @@ class _GradingListState extends State<GradingList> {
               : active)
           .add(entry.key);
     }
-    final current = exams.containsKey(c.gradingListExam)
-        ? c.gradingListExam
-        : active.firstOrNull ??
-              (c.completedExamsOpen ? completed.firstOrNull : null);
+    final selectedExam = c.gradingListExam;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 720;
+        final current = orderedGroups.containsKey(selectedExam)
+            ? selectedExam
+            : wide
+            ? active.firstOrNull ?? completed.firstOrNull
+            : null;
         final showDetail = current != null && (wide || c.gradingListDetail);
+        final phoneDetail = !wide && showDetail && !filtered;
         Widget examRow(String exam) {
           final students = orderedGroups[exam]!;
           return _ExamRow(
@@ -392,15 +395,24 @@ class _GradingListState extends State<GradingList> {
         final overview = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('진행 중 ${active.length}'),
-            for (final exam in active) examRow(exam),
-            TextButton.icon(
-              onPressed: () =>
-                  setState(() => c.completedExamsOpen = !c.completedExamsOpen),
-              icon: Icon(
-                c.completedExamsOpen ? Icons.expand_more : Icons.chevron_right,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+              child: Text(
+                '진행 중 ${active.length}',
+                style: const TextStyle(
+                  color: mutedInk,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-              label: Text('완료된 시험 ${completed.length}개'),
+            ),
+            for (final exam in active) examRow(exam),
+            _foldToggle(
+              context,
+              '완료된 시험 ${completed.length}개',
+              c.completedExamsOpen,
+              () =>
+                  setState(() => c.completedExamsOpen = !c.completedExamsOpen),
             ),
             if (c.completedExamsOpen)
               for (final exam in completed) examRow(exam),
@@ -409,10 +421,16 @@ class _GradingListState extends State<GradingList> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (phoneDetail)
+              TextButton.icon(
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('시험 목록'),
+                onPressed: () => setState(() => c.gradingListDetail = false),
+              ),
             if (c.config == null)
               Panel(child: ApiMissingNotice(onSettings: widget.onSettings)),
             GradingProgressView(controller: c),
-            if (wide || !showDetail || filtered) ...[
+            if (!phoneDetail) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: StudentNameField(
@@ -425,8 +443,8 @@ class _GradingListState extends State<GradingList> {
                 ),
               ),
               _filters(counts, c),
+              const SizedBox(height: 16),
             ],
-            const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: _listActions(ready, c, gradable, deletable, exportable),
@@ -453,14 +471,7 @@ class _GradingListState extends State<GradingList> {
                   if (showDetail) Expanded(child: detail(current)),
                 ],
               )
-            else if (showDetail) ...[
-              TextButton.icon(
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('시험 목록'),
-                onPressed: () => setState(() => c.gradingListDetail = false),
-              ),
-              detail(current),
-            ] else
+            else if (showDetail) ...[detail(current)] else
               overview,
           ],
         );
@@ -739,12 +750,14 @@ class _ExamRow extends StatelessWidget {
                           child: _statusBar(counts, studentCount),
                         ),
                         const SizedBox(width: 8),
-                        if (!linked)
+                        if (!linked) ...[
                           const Icon(
                             Icons.link_off,
                             size: 16,
                             color: reviewColor,
                           ),
+                          const SizedBox(width: 4),
+                        ],
                         Expanded(
                           child: !linked
                               ? const Text(
@@ -882,11 +895,16 @@ class _ExamGroup extends StatelessWidget {
                 _studentRows(context, todoStudents, narrow),
               ],
               if (checkedStudents.isNotEmpty && todoStudents.isNotEmpty)
-                _checkedFoldToggle(
+                _foldToggle(
                   context,
-                  c,
-                  checkedStudents.length,
+                  '확인 완료 ${checkedStudents.length}명',
                   checkedOpen,
+                  () {
+                    checkedOpen
+                        ? c.expandedCheckedExams.remove(exam)
+                        : c.expandedCheckedExams.add(exam);
+                    onToggle();
+                  },
                 ),
               if (checkedStudents.isNotEmpty && checkedOpen) ...[
                 if (todoStudents.isEmpty) const SizedBox(height: 8),
@@ -941,39 +959,6 @@ class _ExamGroup extends StatelessWidget {
       ],
     );
   }
-
-  Widget _checkedFoldToggle(
-    BuildContext context,
-    AppController c,
-    int count,
-    bool open,
-  ) => InkWell(
-    borderRadius: BorderRadius.circular(8),
-    onTap: () {
-      open
-          ? c.expandedCheckedExams.remove(exam)
-          : c.expandedCheckedExams.add(exam);
-      onToggle();
-    },
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-      child: Row(
-        children: [
-          Icon(
-            open ? Icons.expand_more : Icons.chevron_right,
-            size: 20,
-            color: mutedInk,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '확인 완료 $count명',
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: mutedInk),
-          ),
-        ],
-      ),
-    ),
-  );
 
   Widget _studentRows(
     BuildContext context,
@@ -1050,7 +1035,11 @@ class _ExamGroup extends StatelessWidget {
         style: Theme.of(context).textTheme.titleLarge
             ?.copyWith(fontWeight: FontWeight.bold),
       ),
-      Text('$studentCount명'),
+      Text(
+        '$studentCount명',
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: mutedInk),
+      ),
       SizedBox(
         width: 240,
         child: DropdownButtonFormField<String?>(
@@ -1545,3 +1534,31 @@ Widget _statusBar(Map<SubmissionStatus, int> counts, int total) {
     ),
   );
 }
+
+Widget _foldToggle(
+  BuildContext context,
+  String label,
+  bool open,
+  VoidCallback onTap,
+) => InkWell(
+  borderRadius: BorderRadius.circular(8),
+  onTap: onTap,
+  child: Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+    child: Row(
+      children: [
+        Icon(
+          open ? Icons.expand_more : Icons.chevron_right,
+          size: 20,
+          color: mutedInk,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: mutedInk),
+        ),
+      ],
+    ),
+  ),
+);

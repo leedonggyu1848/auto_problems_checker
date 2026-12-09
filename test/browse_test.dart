@@ -37,8 +37,12 @@ void main() {
         ),
     ];
   });
-  Future<void> mount(WidgetTester t, {bool capture = false}) async {
-    t.view.physicalSize = const Size(1300, 2400);
+  Future<void> mount(
+    WidgetTester t, {
+    bool capture = false,
+    double width = 1300,
+  }) async {
+    t.view.physicalSize = Size(width, width < 720 ? 844 : 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
@@ -115,6 +119,71 @@ void main() {
     await t.pump();
     expect(find.text('김 민수'), findsOneWidget);
     expect(find.text('이민수'), findsNothing);
+  });
+
+  GradeResult checkedResult(Submission s) => GradeResult(
+    id: s.id,
+    exam: s.exam,
+    student: s.student,
+    imagePaths: s.imagePaths,
+    date: s.savedAt,
+    items: const [],
+    checked: true,
+  );
+
+  for (final completed in [false, true]) {
+    testWidgets(
+      'deleting the open exam returns to the phone overview (remaining checked: $completed)',
+      (t) async {
+        if (completed) c.results = [checkedResult(c.submissions.first)];
+        await mount(t, width: 390);
+        await t.tap(find.byKey(const ValueKey(('exam', '시험 B'))));
+        await t.pump();
+        expect(find.text('이민수'), findsOneWidget);
+        await t.runAsync(() => c.deleteSubmissions(['b']));
+        await mount(t, width: 390);
+        expect(find.text('시험 목록'), findsNothing);
+        if (completed) {
+          await t.tap(find.text('완료된 시험 1개'));
+          await t.pump();
+        }
+        expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsOneWidget);
+        expect(find.text('김 민수'), findsNothing);
+        expect(c.gradingListDetail, isFalse);
+        expect(c.gradingListExam, isNull);
+      },
+    );
+  }
+
+  testWidgets('wide completed exams retain detail when the list is folded', (
+    t,
+  ) async {
+    c.results = c.submissions.map(checkedResult).toList();
+    await mount(t);
+    expect(find.text('이민수'), findsOneWidget);
+    final fold = find.text('완료된 시험 2개');
+    await t.tap(fold);
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey(('exam', '시험 A'))));
+    await t.pump();
+    await t.tap(fold);
+    await t.pump();
+    expect(find.text('김 민수'), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsNothing);
+  });
+
+  testWidgets('unchecking a saved result moves its exam into ongoing work', (
+    t,
+  ) async {
+    c.results = c.submissions.map(checkedResult).toList();
+    await mount(t);
+    expect(find.text('완료된 시험 2개'), findsOneWidget);
+    await t.runAsync(() => c.setChecked('a', false));
+    await mount(t);
+    expect(find.text('진행 중 1'), findsOneWidget);
+    expect(find.text('완료된 시험 1개'), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 A'))), findsOneWidget);
+    expect(find.byKey(const ValueKey(('exam', '시험 B'))), findsNothing);
   });
 
   testWidgets('a retake moves a completed exam to the top of ongoing work', (

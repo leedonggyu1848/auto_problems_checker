@@ -1027,6 +1027,7 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
         ..gradingListDetail = true
         ..submissions = [
           Submission(
@@ -1116,6 +1117,7 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
         ..gradingListDetail = true
         ..submissions = [
           Submission(
@@ -1209,6 +1211,7 @@ void main() {
         ..keys = [
           AnswerKey('k1', 'Day 29', keyItems({1: 'a'})),
         ]
+        ..gradingListExam = 'Day 29'
         ..gradingListDetail = true
         ..submissions = [
           // Like-for-like 1-attempt row (no badge)
@@ -1342,6 +1345,7 @@ void main() {
       const first = 'ChristopherAlexanderMontgomery01';
       const second = 'ChristopherAlexanderMontgomery02';
       final controller = AppController(LocalStore(Directory.systemTemp))
+        ..gradingListExam = 'Day 1'
         ..gradingListDetail = true
         ..submissions = [
           Submission(

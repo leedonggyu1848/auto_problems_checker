@@ -356,21 +356,36 @@ class _GradingListState extends State<GradingList> {
               : active)
           .add(entry.key);
     }
-    void openExam(String exam) => setState(() {
-      search.clear();
-      c.gradingListSearch = '';
-      date = null;
-      c.gradingListFilter = GradingListFilter.all;
-      c.gradingListExam = exam;
-      c.gradingListDetail = true;
-      if (completed.contains(exam)) {
-        c.completedExamsOpen = true;
-      }
-    });
+    void openExam(String exam) {
+      setState(() {
+        search.clear();
+        c.gradingListSearch = '';
+        date = null;
+        c.gradingListFilter = GradingListFilter.all;
+        c.gradingListExam = exam;
+        c.gradingListDetail = true;
+        if (completed.contains(exam)) {
+          c.completedExamsOpen = true;
+        }
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final scrollable = Scrollable.maybeOf(context);
+        if (scrollable != null &&
+            scrollable.position.hasPixels &&
+            scrollable.position.pixels != 0) {
+          scrollable.position.jumpTo(0);
+        }
+      });
+    }
+
     Widget detail(String exam, {bool flat = false}) => _ExamGroup(
       controller: c,
       exam: exam,
       students: exams[exam]!,
+      totalAttemptsByStudent: {
+        for (final entry in orderedGroups[exam]!) entry.key: entry.value.length,
+      },
       states: states,
       flat: flat,
       onOpenExam: flat ? () => openExam(exam) : null,
@@ -484,8 +499,7 @@ class _GradingListState extends State<GradingList> {
                 ),
               ),
               for (final exam in exams.keys) detail(exam, flat: true),
-            ]
-            else if (wide)
+            ] else if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -503,7 +517,9 @@ class _GradingListState extends State<GradingList> {
                   if (showDetail) Expanded(child: detail(current)),
                 ],
               )
-            else if (showDetail) ...[detail(current)] else
+            else if (showDetail) ...[
+              detail(current),
+            ] else
               overview,
           ],
         );
@@ -838,6 +854,7 @@ class _ExamGroup extends StatelessWidget {
   final AppController controller;
   final String exam;
   final List<MapEntry<String, List<Submission>>> students;
+  final Map<String, int> totalAttemptsByStudent;
   final Map<String, SubmissionState> states;
   final void Function(List<Submission>) onGradeExam;
   final void Function(Submission) onGrade, onDelete, onEdit;
@@ -853,6 +870,7 @@ class _ExamGroup extends StatelessWidget {
     required this.controller,
     required this.exam,
     required this.students,
+    required this.totalAttemptsByStudent,
     required this.states,
     required this.onGradeExam,
     required this.onGrade,
@@ -917,9 +935,8 @@ class _ExamGroup extends StatelessWidget {
                     Expanded(
                       child: Text(
                         exam,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                     TextButton(
@@ -1059,6 +1076,7 @@ class _ExamGroup extends StatelessWidget {
       controller: controller,
       student: student,
       attempts: attempts,
+      totalAttempts: totalAttemptsByStudent[student] ?? attempts.length,
       displayed: displayed,
       states: states,
       narrow: narrow,
@@ -1157,6 +1175,7 @@ class _StudentRow extends StatelessWidget {
   final AppController controller;
   final String student;
   final List<Submission> attempts;
+  final int totalAttempts;
   final Submission displayed;
   final Map<String, SubmissionState> states;
   final bool narrow;
@@ -1169,6 +1188,7 @@ class _StudentRow extends StatelessWidget {
     required this.controller,
     required this.student,
     required this.attempts,
+    required this.totalAttempts,
     required this.displayed,
     required this.states,
     required this.narrow,
@@ -1258,7 +1278,26 @@ class _StudentRow extends StatelessWidget {
                             color: ink,
                           ),
                         ),
-                        if (attempts.length > 1) _attemptSelector(context),
+                        if (attempts.length > 1)
+                          _attemptSelector(context)
+                        else if (totalAttempts > 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: neutralBorder),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${displayed.attempt}회차',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: ink,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                         if (urgentOther != null)
                           _urgentBadge(context, urgentOther),
                       ],

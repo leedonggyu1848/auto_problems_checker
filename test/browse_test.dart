@@ -10,6 +10,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/domain/editor_draft.dart';
+import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/format_date.dart';
 import 'package:wordmark/ui/grading_list.dart';
 import 'package:wordmark/ui/capture_screen.dart';
@@ -629,6 +630,217 @@ void main() {
             find.byKey(const ValueKey(('exam', 'Day 29 · 문법'))),
             findsOneWidget,
           );
+        }
+      },
+    );
+
+    testWidgets(
+      'multi-attempt student shows actual attempt when filtered to one attempt and excludes filtered-out attempts at ${width.toInt()}dp',
+      (t) async {
+        t.view.physicalSize = Size(width, 900);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+
+        c.keys = [
+          AnswerKey('k29', 'Day 29 정답', const [
+            KeyItem(index: 1, context: '1. apple'),
+          ]),
+        ];
+        c.examKeys = {'Day 29 · 문법': 'k29'};
+        final nov25 = DateTime(2026, 11, 25, 10);
+        final nov29 = DateTime(2026, 11, 29, 10);
+        final dec3 = DateTime(2026, 12, 3, 10);
+        final dec7 = DateTime(2026, 12, 7, 10);
+        c.submissions = [
+          Submission(
+            id: 'k-1',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: nov25,
+          ),
+          Submission(
+            id: 'k-2',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 2,
+            imagePaths: const [],
+            savedAt: nov29,
+          ),
+          Submission(
+            id: 'k-3',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 3,
+            imagePaths: const [],
+            savedAt: dec3,
+          ),
+          Submission(
+            id: 'k-4',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 4,
+            imagePaths: const [],
+            savedAt: dec7,
+          ),
+          Submission(
+            id: 'single-1',
+            exam: 'Day 29 · 문법',
+            student: '이서연',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: nov29,
+          ),
+        ];
+        c.results = [
+          GradeResult(
+            id: 'k-1',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            imagePaths: const [],
+            date: nov25,
+            checked: true,
+            items: const [],
+          ),
+          GradeResult(
+            id: 'k-3',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            imagePaths: const [],
+            date: dec3,
+            checked: true,
+            items: const [],
+          ),
+          GradeResult(
+            id: 'k-4',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            imagePaths: const [],
+            date: dec7,
+            checked: false,
+            items: const [],
+          ),
+        ];
+
+        await mount(t, width: width);
+
+        // Filter: Day29 -> 11월 29일 -> 채점 전 (leaves only 김민준 attempt 2).
+        await t.enterText(find.byType(TextField), 'Day29');
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(InputChip, '날짜'));
+        await t.pumpAndSettle();
+        await t.tap(find.byIcon(Icons.edit_outlined));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField).last, '11/29/2026');
+        await t.tap(find.text('선택'));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(ChoiceChip, '채점 전 2'));
+        await t.pumpAndSettle();
+
+        final row2 = find.byKey(
+          const ValueKey(('submission', 'Day 29 · 문법', '김민준', 2)),
+        );
+        expect(row2, findsOneWidget);
+        expect(
+          find.descendant(of: row2, matching: find.text('2회차')),
+          findsOneWidget,
+        );
+        // Excluded attempts (1, 3, 4) are not in selection.
+        expect(
+          find.descendant(of: row2, matching: find.byTooltip('회차 선택')),
+          findsNothing,
+        );
+        // Single-attempt student on the same date does not show an attempt pill.
+        await t.tap(find.widgetWithText(ChoiceChip, '전체 5'));
+        await t.pumpAndSettle();
+        final leeRow = find.byKey(
+          const ValueKey(('submission', 'Day 29 · 문법', '이서연', 1)),
+        );
+        expect(leeRow, findsOneWidget);
+        expect(
+          find.descendant(of: leeRow, matching: find.text('1회차')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'opening a lower exam from a scrolled filtered list opens detail at top at ${width.toInt()}dp',
+      (t) async {
+        t.view.physicalSize = Size(width, 900);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+
+        c.keys = [
+          for (var n = 1; n <= 30; n++)
+            AnswerKey('k$n', 'Day $n 정답', const [
+              KeyItem(index: 1, context: '1. apple'),
+            ]),
+        ];
+        c.examKeys = {
+          for (var n = 1; n <= 30; n++)
+            'Day ${n.toString().padLeft(2, '0')} · 숙어': 'k$n',
+        };
+        c.submissions = [
+          for (var n = 30; n >= 1; n--)
+            Submission(
+              id: 's-$n',
+              exam: 'Day ${n.toString().padLeft(2, '0')} · 숙어',
+              student: '김민준',
+              attempt: 1,
+              imagePaths: const [],
+              savedAt: DateTime(2026, 12, 9).subtract(Duration(days: 30 - n)),
+            ),
+        ];
+        c.results = [
+          for (var n = 30; n >= 1; n--)
+            GradeResult(
+              id: 's-$n',
+              exam: 'Day ${n.toString().padLeft(2, '0')} · 숙어',
+              student: '김민준',
+              imagePaths: const [],
+              date: DateTime(2026, 12, 9).subtract(Duration(days: 30 - n)),
+              checked: true,
+              items: const [],
+            ),
+        ];
+        c.gradingView = true;
+        await t.pumpWidget(WordmarkApp(controller: c));
+        await t.pumpAndSettle();
+
+        await t.tap(find.text('채점하기').last);
+        await t.pumpAndSettle();
+
+        await t.enterText(find.widgetWithText(TextField, '학생·시험 이름 검색'), '김민준');
+        await t.pumpAndSettle();
+
+        final openButtons = find.text('시험 열기');
+        await t.scrollUntilVisible(
+          find.text('Day 01 · 숙어'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+
+        await t.tap(openButtons.last);
+        await t.pumpAndSettle();
+
+        final scrollable = t.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+        expect(scrollable.position.pixels, 0);
+        expect(c.gradingListExam, 'Day 01 · 숙어');
+        expect(c.gradingListSearch, isEmpty);
+        final detailTitle = find.text('Day 01 · 숙어').last;
+        expect(t.getTopLeft(detailTitle).dy, greaterThanOrEqualTo(0));
+        expect(t.getTopLeft(detailTitle).dy, lessThan(900));
+        if (width < 720) {
+          final backButton = find.text('시험 목록');
+          expect(backButton, findsOneWidget);
+          expect(t.getTopLeft(backButton).dy, greaterThanOrEqualTo(0));
         }
       },
     );

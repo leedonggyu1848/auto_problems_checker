@@ -1,0 +1,289 @@
+<title>채점 목록 개선 시안</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE work: design review of one app screen
+   IDEA the app itself, running with 30 exams of sample data
+   PICTURE one large app frame: exam list + exam detail, switchable to the current layout
+   COLOUR the app's palette: paper #F5F6F2, ink #20362D, primary #294F3B, amber #976422, red #C62828
+   TYPE Noto Sans KR at app sizes
+   LAYOUT title + toolbar, then the frame full width; frame switches to phone layout under 720px */
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f2,#121714);--surface:light-dark(#fff,#1b221e);--ink:light-dark(#20362d,#e3ebe5);--soft:light-dark(#6b7a70,#9aa9a0);--line:light-dark(#e0e5de,#2c3631);--primary:light-dark(#294f3b,#8fc6a5);--onprimary:light-dark(#fff,#0f1f16);--amber:light-dark(#976422,#e0b066);--amberbg:light-dark(#fdf6ea,#2e2719);--red:light-dark(#c62828,#ef8a80);--green:light-dark(#294f3b,#8fc6a5);--sel:light-dark(#e3ece4,#24352b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans KR",system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:28px 48px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin:0 auto}
+h1{font-size:clamp(26px,3.4vw,36px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px}
+.lead{color:var(--soft);margin:0 0 18px;max-width:66ch}
+.ms{font-family:"Material Symbols Outlined";font-size:20px;line-height:1;font-weight:400;font-style:normal;display:inline-block;width:1em;overflow:hidden;vertical-align:middle;user-select:none}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:14px;padding:8px 14px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--primary);color:var(--onprimary)}
+.meter{font-size:14px;color:var(--soft);margin-left:auto}
+.meter b{color:var(--ink)}
+.frame{height:720px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;margin-inline:auto;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.frame.old{overflow-y:auto;display:block}
+.phone .frame{max-width:380px;padding:10px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.search{flex:1 1 220px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 10px}
+.search input{border:0;background:none;color:var(--ink);font:inherit;font-size:16px;padding:8px 0;width:100%;outline:none}
+.chip{border:1px solid var(--line);border-radius:8px;padding:4px 10px;font:inherit;font-size:13px;background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--sel);border-color:var(--primary)}
+.body{flex:1;min-height:0;overflow-y:auto}
+.split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;height:100%}
+.split>*{overflow-y:auto;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.sec{font-size:13px;color:var(--soft);margin:4px 4px 6px;font-weight:500}
+.ex{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;color:var(--ink);font:inherit;cursor:pointer}
+.ex[aria-current=true]{border-color:var(--primary);background:var(--sel)}
+.ex .l1{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.ex .l1 small{font-weight:400;color:var(--soft);font-size:13px;white-space:nowrap}
+.ex .l2{font-size:13px;color:var(--soft);display:flex;align-items:center;gap:8px;margin-top:4px}
+.ex.done{padding:7px 12px}
+.mini{flex:none;width:56px;height:5px;border-radius:3px;background:var(--line);display:flex;overflow:hidden}
+.mini i,.bar i{display:block;height:100%}
+.fold{display:flex;align-items:center;gap:4px;width:100%;background:none;border:0;color:var(--soft);font:inherit;font-size:14px;padding:8px 2px;cursor:pointer;text-align:left}
+.ghead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.gtitle{font-weight:700;font-size:18px;margin-right:auto}
+.gtitle small{font-weight:400;font-size:14px;color:var(--soft);margin-left:6px}
+.keysel{border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:13px;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.keysel.off{color:var(--amber)}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--primary);border-radius:20px;padding:5px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn.fill{background:var(--primary);border-color:var(--primary);color:var(--onprimary)}
+.back{border:0;background:none;color:var(--primary);font:inherit;font-size:14px;padding:4px 0;cursor:pointer;display:flex;align-items:center;gap:2px}
+.bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line);margin:10px 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--soft)}
+.legend span{white-space:nowrap}
+.legend b{font-weight:500;color:var(--ink)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.cb{width:18px;height:18px;border:2px solid var(--soft);border-radius:3px;flex:none;display:inline-block}
+.more{color:var(--soft)}
+.rows{margin-top:8px;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto auto;align-items:center;gap:10px;min-height:48px;padding:4px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.who{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.who b{font-weight:500}
+.att{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:none;color:var(--ink);font:inherit;font-size:12px;padding:0 2px 0 7px;cursor:pointer;line-height:22px;white-space:nowrap}
+.att .ms{font-size:18px}
+.badge{border:1px solid light-dark(#e8cfa4,#5a4a2c);background:var(--amberbg);color:var(--amber);border-radius:10px;font:inherit;font-size:12px;padding:0 7px;line-height:20px;cursor:pointer;white-space:nowrap}
+.st{font-size:13px;white-space:nowrap}
+.st.sub{display:none;color:var(--soft)}
+.when{font-size:13px;color:var(--soft);white-space:nowrap}
+.narrow .row{grid-template-columns:auto auto minmax(0,1fr) auto auto}
+.narrow .row .when,.narrow .row .st.main{display:none}
+.narrow .st.sub{display:block}
+.gsub{font-size:14px;font-weight:500;margin:12px 2px 0;display:flex;justify-content:space-between;gap:8px}
+.gsub button{border:0;background:none;color:var(--primary);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.empty{padding:32px;text-align:center;color:var(--soft)}
+#menu{position:fixed;z-index:10;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:6px;min-width:260px;max-width:calc(100vw - 24px)}
+#menu .mh{font-size:12px;color:var(--soft);padding:4px 8px}
+#menu button{display:grid;grid-template-columns:22px auto auto minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;padding:7px 8px;border-radius:6px;cursor:pointer;text-align:left}
+#menu button:hover,#menu button[aria-current=true]{background:var(--sel)}
+#menu .d{color:var(--soft);white-space:nowrap}
+.trend{font-size:12px;color:var(--soft);padding:2px 8px 6px}
+/* old */
+.oh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.divider{border-top:1px solid var(--line);margin:8px 0 0}
+.shead{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-weight:700;font-size:16px}
+.tile{display:flex;align-items:center;gap:10px;padding:6px 0 10px}
+.tile .txt{flex:1}
+.tile .s{font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:14px 28px;margin-top:24px}
+.notes h3{font-size:15px;margin:0 0 4px}
+.notes p{margin:0;color:var(--soft);font-size:14px}
+.small{font-size:13px;color:var(--soft);margin-top:16px}
+</style>
+
+<div class="band">
+  <h1>채점 목록 개선 시안</h1>
+  <p class="lead">시험 30개, 학생 14명의 예시 데이터로 만든 시안입니다. 시험 목록과 시험 상세를 나눴고, 회차가 많은 학생은 회차 드롭다운으로 봅니다. “현재”를 누르면 같은 데이터를 지금 방식으로 보여줍니다.</p>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="화면"><button id="t-new" aria-pressed="true">개선안</button><button id="t-old" aria-pressed="false">현재</button></div>
+    <div class="seg" role="group" aria-label="폭"><button id="w-desk" aria-pressed="true">데스크톱 폭</button><button id="w-phone" aria-pressed="false">휴대폰 폭</button></div>
+    <span class="meter" id="meter"></span>
+  </div>
+  <div id="wrap">
+    <div class="frame" id="fnew">
+      <div class="top" id="topbar">
+        <label class="search"><span class="ms" aria-hidden="true">search</span><input id="q" placeholder="학생·시험 이름 검색" autocomplete="off"></label>
+        <span id="chips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+      </div>
+      <div class="body" id="nb"></div>
+    </div>
+    <div class="frame old" id="fold" hidden></div>
+  </div>
+  <div class="notes">
+    <div><h3>시험 목록 → 시험 상세</h3><p>시험은 1줄씩, 학생 답안이 가장 최근에 저장된 시험부터 정렬하고 날짜도 그 최근 저장일을 표시합니다. 할 일이 남은 시험만 “진행 중”에 둡니다. 나머지는 “완료된 시험 N개”로 접습니다. 데스크톱은 2단, 휴대폰은 화면 전환입니다.</p></div>
+    <div><h3>회차는 드롭다운 하나</h3><p>줄에는 최신 회차만 보이고 “4회차 ▾”로 바꿉니다. 처리 안 된 이전 회차는 주황 배지로 드러내고, 정렬은 가장 급한 회차 기준입니다.</p></div>
+    <div><h3>검색·필터 중에는 평평한 목록</h3><p>학생 이름 검색, 날짜 선택, 상태 칩 중 하나라도 걸리면 시험을 넘나드는 결과를 시험별로 묶어 보여줍니다. 조건은 함께 적용됩니다.</p></div>
+  </div>
+  <p class="small">예시 데이터입니다. 시험, 회차 드롭다운, 주황 배지, 검색창(예: 김민준), 날짜 칩, 상태 칩을 눌러 볼 수 있습니다. 날짜 칩은 시안에서는 답안이 있는 날짜 목록으로 대신했고, 앱에서는 지금처럼 달력 선택을 씁니다.</p>
+</div>
+<div id="menu" hidden></div>
+
+<script>
+{
+const S={
+  failed:{l:'전송 실패',i:'error',c:'var(--red)',p:0},
+  unlinked:{l:'미연결',i:'link_off',c:'var(--amber)',p:1},
+  notRequested:{l:'채점 전',i:'description',c:'var(--soft)',p:1},
+  sending:{l:'전송 중',i:'hourglass_top',c:'var(--amber)',p:2},
+  unchecked:{l:'확인 전',i:'rate_review',c:'var(--amber)',p:3},
+  checked:{l:'확인 완료',i:'check_circle',c:'var(--green)',p:5}
+};
+const ORDER=['failed','unlinked','notRequested','sending','unchecked','checked'];
+const NAMES=['김민준','이서연','박지훈','최유나','정하준','강수아','윤도윤','임채원','한지우','오서준','서예린','신우진','권나연','황시우'];
+const KINDS=['필수 영단어','숙어','문법'];
+let seed=7;const rnd=n=>(seed=seed*16807%2147483647)%n;
+const fmt=dt=>`${dt.getMonth()+1}월 ${dt.getDate()}일`;
+const A=(st,score,dt)=>({st,score:st==='checked'||st==='unchecked'?score:null,d:fmt(dt),t:+dt});
+const exams=[];
+for(let n=30;n>=1;n--){
+  const dt=new Date(2026,11,9-(30-n)*2);
+  const e={name:`Day ${String(n).padStart(2,'0')} · ${KINDS[n%3]}`,key:n===30?null:`Day ${String(n).padStart(2,'0')} 정답 · 20문항`,date:fmt(dt),students:[]};
+  const count=n===30?5:n>=28?14:10+rnd(5);
+  for(const name of NAMES.slice(0,count)){
+    let as=[A(n===30?'unlinked':'checked',55+rnd(10)*5,dt)];
+    if(n<29&&rnd(6)===0)as.unshift(A('checked',50+rnd(6)*5,new Date(dt-6048e5)));
+    e.students.push({name,as});
+  }
+  exams.push(e);
+}
+const d29=new Date(2026,11,7),pick=(e,nm)=>e.students.find(s=>s.name===nm);
+{const e=exams[1];
+ pick(e,'김민준').as=[A('checked',65,new Date(2026,10,25)),A('notRequested',0,new Date(2026,10,29)),A('checked',85,new Date(2026,11,3)),A('unchecked',95,d29)];
+ pick(e,'황시우').as=[50,60,65,75,85].map((s,i)=>A('checked',s,new Date(2026,10,17+i*4))).concat([A('unchecked',90,d29)]);
+ pick(e,'이서연').as=[A('notRequested',0,d29)];pick(e,'오서준').as=[A('notRequested',0,d29)];
+ pick(e,'박지훈').as=[A('failed',0,d29)];pick(e,'윤도윤').as=[A('sending',0,d29)];
+ pick(e,'정하준').as=[A('unchecked',70,d29)];pick(e,'신우진').as=[A('unchecked',80,d29)];}
+{const e=exams[2];pick(e,'최유나').as.push(A('unchecked',100,new Date(2026,11,6)));pick(e,'강수아').as=[A('unchecked',85,new Date(2026,11,5))];}
+{const e=exams.find(x=>x.name.startsWith('Day 12'));e.students[2].as.push(A('notRequested',0,new Date(2026,11,8)));}
+const latest=e=>Math.max(...e.students.flatMap(s=>s.as.map(a=>a.t)));
+exams.sort((x,y)=>latest(y)-latest(x));
+exams.forEach(e=>{e.date=fmt(new Date(latest(e)))});
+const urgent=as=>as.reduce((m,a)=>S[a.st].p<S[m.st].p?a:m,as.at(-1));
+const stuStatus=s=>urgent(s.as).st;
+const todo=e=>e.students.some(s=>stuStatus(s)!=='checked');
+const counts=list=>{const c={};list.forEach(s=>{const k=stuStatus(s);c[k]=(c[k]||0)+1});return c};
+const ms=n=>`<span class="ms" aria-hidden="true">${n}</span>`;
+const icon=st=>`<span class="ms" style="color:${S[st].c}" title="${S[st].l}">${S[st].i}</span>`;
+const label=a=>(a.score!=null?a.score+'점 · ':'')+S[a.st].l;
+const action=a=>a.score!=null?'<button class="btn">결과</button>':a.st==='failed'?'<button class="btn fill">재전송</button>':a.st==='notRequested'?'<button class="btn fill">채점</button>':'';
+const bars=(c,total,cls)=>ORDER.filter(s=>c[s]).map(s=>`<i style="width:${c[s]/total*100}%;background:${S[s].c}"></i>`).join('');
+
+const st={date:null,tab:'new',phone:false,sel:exams.findIndex(e=>e.name.startsWith('Day 29')),view:'list',q:'',f:'all',pick:{},doneOpen:{},exDone:false,menu:null};
+const fnew=document.getElementById('fnew'),nb=document.getElementById('nb'),fold=document.getElementById('fold');
+const wide=()=>fnew.clientWidth>=720;
+
+function row(ei,s,force){
+  const k=ei+'|'+s.name,idx=st.pick[k]??force??s.as.length-1,a=s.as[idx];
+  const older=s.as.findIndex((x,i)=>i!==idx&&x.st!=='checked'&&S[x.st].p<S[a.st].p);
+  return `<div class="row"><span class="cb"></span>${icon(a.st)}
+    <div><div class="who"><b>${s.name}</b>${s.as.length>1?`<button class="att" data-menu="${k}" aria-haspopup="menu">${idx+1}회차${ms('arrow_drop_down')}</button>`:''}${older>=0?`<button class="badge" data-k="${k}" data-i="${older}">${older+1}회차 ${S[s.as[older].st].l}</button>`:''}</div>
+    <div class="st sub">${label(a)} · ${a.d}</div></div>
+    <span class="st main" style="color:${a.st==='failed'?'var(--red)':'inherit'}">${label(a)}</span><span class="when">${a.d}</span>${action(a)}<span class="more">${ms('more_vert')}</span></div>`;
+}
+const sortUrgent=list=>[...list].sort((x,y)=>S[stuStatus(x)].p-S[stuStatus(y)].p);
+
+function detail(ei){
+  const e=exams[ei],c=counts(e.students);
+  const t=sortUrgent(e.students.filter(s=>stuStatus(s)!=='checked')),d=e.students.filter(s=>stuStatus(s)==='checked');
+  const open=st.doneOpen[ei]||!t.length,ready=e.students.filter(s=>s.as.some(a=>a.st==='notRequested')).length;
+  return `${!wide()?`<button class="back" data-back>${ms('arrow_back')} 시험 목록</button>`:''}<div class="panel">
+    <div class="ghead"><span class="cb"></span><span class="gtitle">${e.name}<small>${e.students.length}명</small></span>
+      <span class="keysel ${e.key?'':'off'}">${ms(e.key?'link':'link_off')} ${e.key||'답안지 연결 안 함'}</span>${ready?`<button class="btn">${ms('send')} 채점 ${ready}</button>`:''}</div>
+    <div class="bar">${bars(c,e.students.length)}</div>
+    <div class="legend">${ORDER.filter(s=>c[s]).map(s=>`<span><span class="dot" style="background:${S[s].c}"></span>${S[s].l} <b>${c[s]}</b></span>`).join('')}</div>
+    ${t.length?`<div class="rows">${t.map(s=>row(ei,s)).join('')}</div>`:''}
+    ${d.length&&t.length?`<button class="fold" data-done="${ei}">${ms(open?'expand_more':'chevron_right')} 확인 완료 ${d.length}명</button>`:''}
+    ${d.length&&open?`<div class="rows">${d.map(s=>row(ei,s)).join('')}</div>`:''}
+  </div>`;
+}
+
+function examItem(e,ei){
+  const c=counts(e.students),cur=wide()&&ei===st.sel;
+  if(!todo(e))return `<button class="ex done" data-ex="${ei}" aria-current="${cur}"><div class="l1"><span>${e.name}</span><small>${e.students.length}명 · ${e.date}</small></div></button>`;
+  const txt=!e.key?`<span style="color:var(--amber)">${ms('link_off')} 답안지 미연결</span>`:ORDER.filter(s=>s!=='checked'&&c[s]).map(s=>`<span style="color:${s==='failed'?'var(--red)':'inherit'}">${S[s].l} ${c[s]}</span>`).join(' · ');
+  return `<button class="ex" data-ex="${ei}" aria-current="${cur}"><div class="l1"><span>${e.name}</span><small>${e.students.length}명 · ${e.date}</small></div><div class="l2"><span class="mini">${bars(c,e.students.length)}</span><span>${txt}</span></div></button>`;
+}
+function overview(){
+  const act=exams.map((e,i)=>[e,i]).filter(([e])=>todo(e)),done=exams.map((e,i)=>[e,i]).filter(([e])=>!todo(e));
+  return `<div class="sec">진행 중 ${act.length}</div>${act.map(([e,i])=>examItem(e,i)).join('')}
+    <button class="fold" data-exdone>${ms(st.exDone?'expand_more':'chevron_right')} 완료된 시험 ${done.length}개</button>${st.exDone?done.map(([e,i])=>examItem(e,i)).join(''):''}`;
+}
+function flat(){
+  const q=st.q.replace(/\s/g,'');let total=0;
+  const groups=exams.map((e,ei)=>{
+    const exHit=q&&e.name.replace(/\s/g,'').includes(q);
+    const list=sortUrgent(e.students.filter(s=>(!q||exHit||s.name.includes(q))&&(st.f==='all'||stuStatus(s)===st.f)&&(!st.date||s.as.some(a=>a.d===st.date))));
+    total+=list.length;
+    return list.length?`<div class="gsub"><span>${e.name}</span><button data-ex="${ei}">시험 열기</button></div><div class="panel" style="padding-block:2px">${list.map(s=>{const i=st.date?s.as.map(a=>a.d).lastIndexOf(st.date):-1;return row(ei,s,i>=0?i:undefined)}).join('')}</div>`:'';
+  }).join('');
+  return total?`<div class="sec">${total}명 · 시험별로 묶음</div>${groups}`:'<div class="empty">조건에 맞는 답안이 없습니다</div>';
+}
+function renderNew(){
+  const all=exams.flatMap(e=>e.students),c=counts(all);
+  document.getElementById('chips').innerHTML=`<button class="chip" data-datemenu aria-haspopup="menu" aria-pressed="${!!st.date}">${ms('calendar_today')} ${st.date?st.date+' 결과':'날짜'}</button>${st.date?`<button class="chip" data-dateclear title="날짜 필터 해제" aria-label="날짜 필터 해제">${ms('close')}</button>`:''}`+[['all','전체'],['notRequested','채점 전'],['unchecked','확인 전'],['failed','실패']].map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${st.f===k}">${l}${k==='all'?'':' '+(c[k]||0)}</button>`).join('');
+  const isFlat=st.q.trim()||st.f!=='all'||st.date,w=wide();
+  fnew.classList.toggle('narrow',!w);
+  document.getElementById('topbar').hidden=!w&&!isFlat&&st.view==='detail';
+  const y=nb.scrollTop;
+  nb.innerHTML=isFlat?flat():w?`<div class="split"><div>${overview()}</div><div>${detail(st.sel)}</div></div>`:st.view==='list'?overview():detail(st.sel);
+  nb.scrollTop=y;
+  document.getElementById('meter').innerHTML=`시험 <b>30</b>개 · 진행 중 <b>${exams.filter(todo).length}</b>개`;
+}
+function renderOld(){
+  fold.innerHTML=exams.map(e=>`<div class="panel"><div class="oh"><span class="cb"></span><span class="gtitle" style="margin-right:0">${ms('expand_more')} ${e.name}</span><span class="keysel ${e.key?'':'off'}">${ms(e.key?'link':'link_off')} ${e.key||'연결 안 함'}</span><button class="btn">${ms('send')} 채점 ${e.students.filter(s=>s.as.some(a=>a.st==='notRequested')).length}</button></div>
+    ${e.students.map(s=>`<div class="divider"></div><div class="shead"><span>${s.name}</span><span class="more">${ms('expand_more')}</span></div>${s.as.map((a,i)=>`<div class="tile"><span class="cb"></span>${icon(a.st)}<div class="txt"><div>${i+1}회차</div><div class="s">${label(a)} · 사진 2장 · ${a.d}</div></div>${action(a)}<span class="more">${ms('more_vert')}</span></div>`).join('')}`).join('')}</div>`).join('');
+  requestAnimationFrame(()=>{document.getElementById('meter').innerHTML=`전체 스크롤 길이 약 <b>${Math.round(fold.scrollHeight/fold.clientHeight)}</b>화면`});
+}
+function render(){fnew.hidden=st.tab!=='new';fold.hidden=st.tab!=='old';st.tab==='new'?renderNew():renderOld()}
+
+const menu=document.getElementById('menu');
+function openMenu(btn,k){
+  const [ei,name]=k.split('|'),s=exams[ei].students.find(x=>x.name===name),cur=st.pick[k]??s.as.length-1;
+  const scores=s.as.filter(a=>a.score!=null).map(a=>a.score);
+  menu.innerHTML=`<div class="mh">${name} · 회차 ${s.as.length}개</div>${scores.length>1?`<div class="trend">점수 변화 ${scores.join(' → ')}</div>`:''}`+
+    s.as.map((a,i)=>[a,i]).reverse().map(([a,i])=>`<button data-k="${k}" data-i="${i}" aria-current="${i===cur}">${icon(a.st)}<b>${i+1}회차</b><span>${label(a)}</span><span></span><span class="d">${a.d}</span></button>`).join('');
+  menu.hidden=false;const r=btn.getBoundingClientRect(),mw=menu.offsetWidth,mh=menu.offsetHeight;
+  menu.style.left=Math.max(12,Math.min(r.left,innerWidth-mw-12))+'px';
+  menu.style.top=(r.bottom+mh+8>innerHeight?Math.max(8,r.top-mh-4):r.bottom+4)+'px';
+}
+const closeMenu=()=>{menu.hidden=true};
+function openDateMenu(btn){
+  const m=new Map();exams.forEach(e=>e.students.forEach(s=>s.as.forEach(a=>{const v=m.get(a.d)||{t:a.t,n:0};v.n++;m.set(a.d,v)})));
+  const list=[...m].sort((x,y)=>y[1].t-x[1].t);
+  menu.innerHTML=`<div class="mh">답안 저장일</div><div style="max-height:300px;overflow-y:auto">${list.map(([d,v])=>`<button data-date="${d}" aria-current="${d===st.date}">${ms('event')}<b>${d}</b><span></span><span></span><span class="d">답안 ${v.n}건</span></button>`).join('')}</div>`;
+  menu.hidden=false;const r=btn.getBoundingClientRect();
+  menu.style.left=Math.max(12,Math.min(r.left,innerWidth-menu.offsetWidth-12))+'px';menu.style.top=(r.bottom+4)+'px';
+}
+document.addEventListener('click',ev=>{
+  const t=ev.target.closest('button');
+  if(!t){closeMenu();return}
+  const ds=t.dataset;
+  if(ds.menu){ev.stopPropagation();menu.hidden?openMenu(t,ds.menu):closeMenu();return}
+  if('datemenu' in ds){ev.stopPropagation();menu.hidden?openDateMenu(t):closeMenu();return}
+  closeMenu();
+  if(ds.date){st.date=ds.date}
+  else if('dateclear' in ds){st.date=null}
+  else if(ds.k){st.pick[ds.k]=+ds.i}
+  else if(ds.ex){st.sel=+ds.ex;st.view='detail';st.q='';st.f='all';st.date=null;document.getElementById('q').value='';nb.scrollTop=0}
+  else if('back' in ds){st.view='list'}
+  else if(ds.done){st.doneOpen[ds.done]=!st.doneOpen[ds.done]}
+  else if('exdone' in ds){st.exDone=!st.exDone}
+  else if(ds.f){st.f=ds.f}
+  else return;
+  render();
+});
+document.getElementById('q').addEventListener('input',e=>{st.q=e.target.value;closeMenu();renderNew()});
+nb.addEventListener('scroll',closeMenu,true);addEventListener('resize',closeMenu);
+const seg=(a,b,on)=>{a.setAttribute('aria-pressed',on);b.setAttribute('aria-pressed',!on)};
+const tn=document.getElementById('t-new'),to=document.getElementById('t-old'),wd=document.getElementById('w-desk'),wp=document.getElementById('w-phone'),wrap=document.getElementById('wrap');
+tn.onclick=()=>{st.tab='new';seg(tn,to,true);render()};to.onclick=()=>{st.tab='old';seg(tn,to,false);render()};
+wd.onclick=()=>{wrap.classList.remove('phone');seg(wd,wp,true)};wp.onclick=()=>{wrap.classList.add('phone');seg(wd,wp,false)};
+let lastWide=null;const ro=new ResizeObserver(()=>{const w=wide();if(w!==lastWide&&st.tab==='new'){lastWide=w;renderNew()}});ro.observe(fnew);
+render();
+}
+</script>

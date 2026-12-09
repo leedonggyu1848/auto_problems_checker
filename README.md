@@ -119,6 +119,6 @@ OAuth 클라이언트 ID는 공개값이라 `lib/data/drive_config.dart`에 들�
 
 - Drive API 사용 설정, OAuth 동의 화면의 `drive.file` 범위와 프로덕션 게시(테스트 모드에서는 테스트 사용자만 로그인됩니다)
 - Android: 패키지 `com.wordmark.wordmark`와 서명 인증서 SHA-1로 만든 Android 클라이언트. 릴리즈 서명 키와 디버그 키를 각각 등록합니다. 앱 코드에는 같은 프로젝트의 **웹 애플리케이션 클라이언트 ID**(`driveWebClientId`)가 들어갑니다.
-- macOS: 번들 ID `com.wordmark.wordmark`로 만든 iOS 유형 클라이언트(`driveAppleClientId`). 로그인 후 돌아오는 URL 스킴(클라이언트 ID를 뒤집은 값)은 `macos/Runner/Info.plist`에 있으니 ID를 바꾸면 함께 바꿉니다. Google 로그인은 키체인 공유 권한을 쓰므로 Apple 개발자 팀으로 서명한 빌드에서만 동작합니다.
+- macOS: 아직 지원하지 않습니다. Google 로그인이 Apple 개발자 팀 서명 빌드에서만 쓸 수 있는 키체인 공유 권한을 요구하는데, 릴리즈는 ad-hoc 서명이기 때문입니다. macOS에서는 네 번째 탭이 사진 보관 대신 토큰 사용량입니다. 팀 서명을 갖추면 등록해 둔 iOS 유형 클라이언트(`driveAppleClientId`, 번들 ID `com.wordmark.wordmark`)와 `Info.plist`의 콜백 URL 스킴으로 켤 수 있습니다.
 
 로그인한 뒤 옮길 답안을 선택합니다. 채점 기록과 사진을 찾는 데 필요한 동기화 인덱스는 기기에 남습니다. 앱 데이터를 지우면 Drive의 사진은 유지되지만 앱에서 기존 채점 기록과 연결할 수 없습니다.

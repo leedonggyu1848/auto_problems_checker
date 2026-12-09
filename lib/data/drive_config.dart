@@ -12,7 +12,9 @@ const driveWebClientId =
     '358382509615-n9i4p1rnla4qkmrder6kke9s6q5lgscv.apps.googleusercontent.com';
 
 /// The iOS-type client registered for bundle id com.wordmark.wordmark,
-/// used by the macOS app. Its reversed form is the callback URL scheme in
+/// for the macOS app. Not used yet: Google Sign-In on macOS keeps tokens in
+/// a shared keychain group, which only Apple team-signed builds get, and
+/// releases are ad-hoc signed. Its reversed form is the callback URL scheme in
 /// macos/Runner/Info.plist; change both together.
 const driveAppleClientId =
     '358382509615-nc2e0t2qai2q7na27a3riv575f6d4776.apps.googleusercontent.com';
@@ -21,6 +23,6 @@ const driveAppleClientId =
 /// available here.
 String get driveClientId {
   if (Platform.isAndroid) return driveWebClientId;
-  if (Platform.isMacOS) return driveAppleClientId;
+  // macOS returns empty until releases are team-signed; see above.
   return '';
 }

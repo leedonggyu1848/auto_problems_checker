@@ -8,6 +8,7 @@ import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/drive_photos.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
+import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/photo_archive_screen.dart';
 
 class _Drive extends DrivePhotos {
@@ -324,4 +325,31 @@ void main() {
       c.dispose();
     },
   );
+
+  for (final supported in [true, false]) {
+    testWidgets(
+      'the fourth tab is ${supported ? 'the photo archive' : 'token usage'} when Drive sign-in is ${supported ? '' : 'not '}available',
+      (tester) async {
+        tester.view.physicalSize = const Size(1300, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final drive = _Drive()..accountId = null;
+        if (!supported) drive.clientId = '';
+        final c = AppController(LocalStore(dir), photoDrive: drive);
+        await tester.pumpWidget(WordmarkApp(controller: c));
+        await tester.pumpAndSettle();
+        expect(find.text('사진 보관'), supported ? findsOneWidget : findsNothing);
+        expect(find.text('사용량'), supported ? findsNothing : findsOneWidget);
+        await tester.tap(find.text('설정').last);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('토큰 사용량'),
+          supported ? findsOneWidget : findsNothing,
+          reason: 'usage moves into settings only beside the archive',
+        );
+        c.dispose();
+      },
+    );
+  }
 }

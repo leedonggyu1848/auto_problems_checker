@@ -61,12 +61,22 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int page = 0;
   String? initialExamName;
-  static const labels = ['답안지', '채점하기', '성적 추이', '사진 보관', '설정'];
-  static const icons = [
+
+  /// Whether this platform offers the Drive photo archive. Where it does
+  /// not, the fourth tab stays token usage as it was before the archive.
+  bool get archive => widget.controller.archive.drive.available;
+  List<String> get labels => [
+    '답안지',
+    '채점하기',
+    '성적 추이',
+    archive ? '사진 보관' : '사용량',
+    '설정',
+  ];
+  List<IconData> get icons => [
     Icons.library_books_outlined,
     Icons.document_scanner_outlined,
     Icons.show_chart,
-    Icons.cloud_outlined,
+    archive ? Icons.cloud_outlined : Icons.bar_chart,
     Icons.settings_outlined,
   ];
   static const settingsPage = 4;
@@ -107,7 +117,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    widget.controller.openPhotoArchive = () => go(archivePage);
+    widget.controller.openPhotoArchive = archive ? () => go(archivePage) : null;
     _at = _now;
     widget.controller.addListener(_track);
   }
@@ -211,13 +221,16 @@ class _AppShellState extends State<AppShell> {
               onSettings: () => go(apiSettingsPage),
             ),
             TrendScreen(controller: c, onResult: () => go(resultPage)),
-            PhotoArchiveScreen(
-              controller: c,
-              padding: EdgeInsets.all(wide ? 32 : 16),
-            ),
+            if (archive)
+              PhotoArchiveScreen(
+                controller: c,
+                padding: EdgeInsets.all(wide ? 32 : 16),
+              )
+            else
+              UsageScreen(controller: c),
             SettingsScreen(
               controller: c,
-              onUsage: () => go(usagePage),
+              onUsage: archive ? () => go(usagePage) : null,
               onApiSettings: () => go(apiSettingsPage),
             ),
             ResultScreen(
@@ -344,7 +357,7 @@ class _AppShellState extends State<AppShell> {
   Widget _pageBody(AppController c, bool wide, List<StatefulWidget> screens) =>
       AbsorbPointer(
         absorbing: c.busy,
-        child: page == resultPage || page == archivePage
+        child: page == resultPage || (archive && page == archivePage)
             // These screens limit their own content width so their
             // action bars can span the whole window.
             ? screens[page]

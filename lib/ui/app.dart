@@ -71,6 +71,8 @@ class _AppShellState extends State<AppShell> {
   ];
   static const settingsPage = 4;
   static const apiSettingsPage = 6;
+  static const archivePage = 3;
+  static const usagePage = 7;
   static const _gradingList = (page: 1, list: true);
 
   /// The result screen has no tab of its own: it opens from the grading
@@ -78,7 +80,7 @@ class _AppShellState extends State<AppShell> {
   /// it is shown.
   static const resultPage = 5;
   int get tab {
-    if (page == apiSettingsPage || page == 7) return settingsPage;
+    if (page == apiSettingsPage || page == usagePage) return settingsPage;
     if (page != resultPage) return page;
     final from = history.lastOrNull?.page;
     return from != null && from < resultPage ? from : 1;
@@ -105,7 +107,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    widget.controller.openPhotoArchive = () => go(3);
+    widget.controller.openPhotoArchive = () => go(archivePage);
     _at = _now;
     widget.controller.addListener(_track);
   }
@@ -209,10 +211,13 @@ class _AppShellState extends State<AppShell> {
               onSettings: () => go(apiSettingsPage),
             ),
             TrendScreen(controller: c, onResult: () => go(resultPage)),
-            PhotoArchiveScreen(controller: c),
+            PhotoArchiveScreen(
+              controller: c,
+              padding: EdgeInsets.all(wide ? 32 : 16),
+            ),
             SettingsScreen(
               controller: c,
-              onUsage: () => go(7),
+              onUsage: () => go(usagePage),
               onApiSettings: () => go(apiSettingsPage),
             ),
             ResultScreen(
@@ -221,7 +226,7 @@ class _AppShellState extends State<AppShell> {
               padding: EdgeInsets.all(wide ? 32 : 16),
             ),
             ApiSettingsScreen(controller: c, onBack: back),
-            UsageScreen(controller: c),
+            UsageScreen(controller: c, onBack: back),
           ];
           return PopScope(
             canPop: false,
@@ -339,9 +344,9 @@ class _AppShellState extends State<AppShell> {
   Widget _pageBody(AppController c, bool wide, List<StatefulWidget> screens) =>
       AbsorbPointer(
         absorbing: c.busy,
-        child: page == resultPage
-            // The result screen limits its own content width so its
-            // correction bar can span the whole window.
+        child: page == resultPage || page == archivePage
+            // These screens limit their own content width so their
+            // action bars can span the whole window.
             ? screens[page]
             : SingleChildScrollView(
                 key: page == apiSettingsPage

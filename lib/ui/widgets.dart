@@ -471,7 +471,9 @@ class _OriginalViewerState extends State<OriginalViewer> {
                   PopupMenuButton<_PhotoExport>(
                     key: _exportMenu,
                     enabled: count > 0 && !_exporting && archived.isEmpty,
-                    tooltip: '사진 내보내기',
+                    tooltip: archived.isEmpty
+                        ? '사진 내보내기'
+                        : 'Drive에 보관된 사진을 내려받은 뒤 내보낼 수 있습니다',
                     icon: const Icon(Icons.ios_share),
                     onSelected: _export,
                     itemBuilder: (_) => [

@@ -11,7 +11,15 @@ String _mb(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} MB';
 
 class PhotoArchiveScreen extends StatefulWidget {
   final AppController controller;
-  const PhotoArchiveScreen({super.key, required this.controller});
+
+  /// Space around the content; the screen scrolls its own list so the
+  /// action bar can stay pinned at the bottom.
+  final EdgeInsets padding;
+  const PhotoArchiveScreen({
+    super.key,
+    required this.controller,
+    this.padding = const EdgeInsets.all(16),
+  });
   @override
   State<PhotoArchiveScreen> createState() => _PhotoArchiveScreenState();
 }
@@ -19,6 +27,8 @@ class PhotoArchiveScreen extends StatefulWidget {
 class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   AppController get c => widget.controller;
   bool upload = true, unchecked = false, connecting = false;
+  bool filtersOpen = false;
+  final search = TextEditingController();
   int days = 3;
 
   /// A single picked day; the chip shows exactly this day.
@@ -37,6 +47,12 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   bool onDevice(String p) =>
       !c.archive.stored(p) &&
       (sizes.containsKey(p) || c.archive.remoteSize(p) > 0);
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -212,7 +228,13 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     final other = foreign(g);
     return ListTile(
       enabled: selectable(g),
-      leading: check([g]),
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          check([g]),
+          thumbnail(g),
+        ],
+      ),
       selected: selected.contains(g.id),
       selectedTileColor: selectedFill,
       title: Text(r == null ? g.exam : '${r.student} · ${g.attempt}회차'),
@@ -227,11 +249,56 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
           summary([g]),
         ].join('\n'),
       ),
-      trailing: Icon(
-        upload ? Icons.check_circle_outline : Icons.cloud_outlined,
-      ),
+      trailing: other.isEmpty
+          ? null
+          : const Tooltip(
+              message: '다른 Google 계정에 보관됨',
+              child: Icon(Icons.lock_outline),
+            ),
     );
   }
+
+  /// The first page, so the right sheet can be told apart at a glance;
+  /// a cloud stands in for a page that is only on Drive.
+  Widget thumbnail(ArchiveGroup g) {
+    final local = g.paths.where((p) => !c.archive.stored(p)).firstOrNull;
+    const size = Size(40, 52);
+    return Container(
+      width: size.width,
+      height: size.height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: local == null
+          ? const Icon(Icons.cloud_outlined, size: 20)
+          : Image.file(
+              File(local),
+              fit: BoxFit.cover,
+              cacheWidth: 120,
+              errorBuilder: (_, _, _) =>
+                  const Icon(Icons.image_not_supported_outlined, size: 20),
+            ),
+    );
+  }
+
+  String get conditions => [
+    date != null
+        ? '${formatDate(date!)} 하루'
+        : days == 0
+        ? '전체 기간'
+        : '$days일 이전',
+    if (upload) unchecked ? '확인 전 포함' : '확인 완료만',
+  ].join(' · ');
+
+  void clearConditions() => refilter(() {
+    date = null;
+    days = 0;
+    unchecked = true;
+    query = '';
+    search.clear();
+  });
 
   String summary(List<ArchiveGroup> rows) {
     final paths = rows.expand(pages).toSet();
@@ -240,6 +307,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final rows = groups;
     final exams = <String, List<ArchiveGroup>>{};
     for (final g in rows.where((g) => !g.isKey)) {
@@ -249,13 +317,11 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     final chosen = rows
         .where((g) => selected.contains(g.id) && selectable(g))
         .toList();
-    final paths = chosen
-        .expand(pages)
-        .where((p) => upload || c.archive.downloadable(p))
-        .toSet()
-        .toList();
+    bool usable(String p) => upload || c.archive.downloadable(p);
+    int bytes(Iterable<String> ps) => ps.fold(0, (n, p) => n + size(p));
+    final paths = chosen.expand(pages).where(usable).toSet().toList();
     final connected = c.archive.drive.accountId != null;
-    final elsewhere = c.archive.drive.accountId == null
+    final elsewhere = !connected
         ? const <String>[]
         : c
               .archiveGroups(upload: false)
@@ -267,16 +333,34 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
         .intersection(movableIds)
         .difference(chosen.map((g) => g.id).toSet())
         .length;
-    final local = {
-      ...sizes.keys,
-      ...c.archiveGroups(upload: false).expand((g) => g.paths),
-    }.where(onDevice).fold(0, (n, p) => n + size(p));
-    final movable = c
-        .archiveGroups(upload: true)
-        .expand((g) => g.paths)
-        .toSet()
-        .where(onDevice)
-        .fold(0, (n, p) => n + size(p));
+    final local = bytes(
+      {
+        ...sizes.keys,
+        ...c.archiveGroups(upload: false).expand((g) => g.paths),
+      }.where(onDevice),
+    );
+    final listed = rows.expand(pages).where(usable).toSet();
+
+    // Why movable items are not listed, so an empty list explains itself.
+    final all = movableGroups;
+    final q = query.toLowerCase();
+    final byDate = all.where((g) => !inDateRange(g)).length;
+    final byUnchecked = upload && !unchecked
+        ? all.where((g) => g.result != null && !g.result!.checked).length
+        : 0;
+    final bySearch = all
+        .where(
+          (g) =>
+              !'${g.exam} ${g.result?.student ?? ''}'.toLowerCase().contains(q),
+        )
+        .length;
+    final excluded = all.length - rows.length;
+    final reasons = [
+      if (byDate > 0) '기간 $byDate건',
+      if (byUnchecked > 0) '확인 전 $byUnchecked건',
+      if (bySearch > 0) '검색 $bySearch건',
+    ].join(' · ');
+
     final detail = exam == null ? null : exams[exam] ?? const <ArchiveGroup>[];
     final otherExams = exam == null
         ? 0
@@ -286,62 +370,90 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
         .map((g) => g.date)
         .whereType<DateTime>()
         .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PageHeading('사진 보관'),
-        Panel(
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.cloud_outlined),
-                title: Text(c.archive.drive.account?.email ?? 'Google Drive'),
-                trailing: TextButton(
-                  onPressed: locked ? null : account,
-                  child: Text(c.archive.drive.account == null ? '연결' : '연결 해제'),
-                ),
-              ),
-              Text(
-                '기기 ${_mb(local)} · 이동 가능 ${_mb(movable)} · Drive ${c.archive.count}장',
-              ),
-              LinearProgressIndicator(
-                value: local == 0 ? 0 : (movable / local).clamp(0, 1),
-              ),
-              if (elsewhere.isNotEmpty)
-                Text(
-                  '다른 계정에 보관된 사진 ${elsewhere.length}장 · ${owners(elsewhere)}\n'
-                  '내려받으려면 그 계정으로 다시 연결하세요.',
-                ),
-            ],
+    final muted = theme.textTheme.bodySmall?.copyWith(color: mutedInk);
+    final error = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.error,
+    );
+    final verb = upload ? 'Drive로 이동' : '내려받기';
+
+    final account = Panel(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: const Icon(Icons.cloud_outlined),
+            title: Text(
+              c.archive.drive.account?.email ??
+                  (connected ? 'Google Drive' : 'Google Drive 연결 안 됨'),
+            ),
+            subtitle: Text(
+              upload
+                  ? '지금 조건 ${listed.length}장 · ${_mb(bytes(listed))} 이동 가능 · 기기 ${_mb(local)}'
+                  : '지금 조건 ${listed.length}장 · ${_mb(bytes(listed))} 내려받기 가능 · Drive ${c.archive.count}장',
+            ),
+            trailing: TextButton(
+              onPressed: locked ? null : this.account,
+              child: Text(connected ? '연결 해제' : '연결'),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: true, label: Text('기기 → Drive')),
-            ButtonSegment(value: false, label: Text('Drive → 기기')),
-          ],
-          selected: {upload},
-          onSelectionChanged: locked
-              ? null
-              : (v) => setState(() {
-                  // The two directions list different photos, so a
-                  // selection made for one does not carry over.
-                  upload = v.first;
-                  days = upload ? 3 : 0;
-                  date = null;
-                  exam = null;
-                  selected.clear();
-                }),
-        ),
-        TextField(
-          enabled: !locked,
-          decoration: const InputDecoration(
-            labelText: '학생·시험 이름 검색',
-            prefixIcon: Icon(Icons.search),
+          if (elsewhere.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Text(
+                '다른 계정에 보관된 사진 ${elsewhere.length}장 · ${owners(elsewhere)}\n'
+                '내려받으려면 그 계정으로 다시 연결하세요.',
+                style: muted,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final filters = [
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: true, label: Text('기기 → Drive')),
+          ButtonSegment(value: false, label: Text('Drive → 기기')),
+        ],
+        selected: {upload},
+        onSelectionChanged: locked
+            ? null
+            : (v) => setState(() {
+                // The two directions list different photos, so a
+                // selection made for one does not carry over.
+                upload = v.first;
+                days = upload ? 3 : 0;
+                date = null;
+                exam = null;
+                selected.clear();
+              }),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: search,
+              enabled: !locked,
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: '학생·시험 이름 검색',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (v) => refilter(() => query = v.trim()),
+            ),
           ),
-          onChanged: (v) => refilter(() => query = v.trim()),
-        ),
+          const SizedBox(width: 4),
+          TextButton.icon(
+            onPressed: () => setState(() => filtersOpen = !filtersOpen),
+            icon: Icon(filtersOpen ? Icons.expand_less : Icons.tune),
+            label: Text(conditions),
+          ),
+        ],
+      ),
+      if (filtersOpen)
         Wrap(
           spacing: 6,
           children: [
@@ -382,107 +494,208 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
               ),
           ],
         ),
-        if (current != null && current.running) ...[
-          LinearProgressIndicator(value: current.done / current.total),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              Text(jobSummary(current)),
-              TextButton(
-                onPressed: current.stopping ? null : c.stopArchiveTransfer,
-                child: const Text('중지'),
-              ),
-            ],
+    ];
+
+    final List<Widget> list;
+    if (all.isEmpty) {
+      list = [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(
+            upload
+                ? '기기에서 Drive로 옮길 수 있는 사진이 없습니다.\n채점을 마친 답안과 등록된 답안지만 옮길 수 있습니다.'
+                : 'Drive에 보관된 사진이 없습니다.',
+            textAlign: TextAlign.center,
+            style: muted,
           ),
-        ] else ...[
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              FilledButton(
-                onPressed: locked || paths.isEmpty || !connected
-                    ? null
-                    : () => transfer(paths),
-                child: Text(
-                  '${upload ? 'Drive로 이동' : '내려받기'} ${paths.length}장',
-                ),
-              ),
-              Text(
-                [
-                  '선택 ${chosen.length}건 · ${_mb(paths.fold(0, (n, p) => n + size(p)))}',
-                  if (otherExams > 0) '다른 시험·답안지 $otherExams건 포함',
-                  if (hidden > 0) '검색·필터로 숨겨진 선택 $hidden건 제외',
-                  if (!connected)
-                    'Drive를 연결해야 ${upload ? '이동' : '내려받기'}할 수 있습니다',
-                ].join(' · '),
-              ),
-              TextButton(
-                onPressed: locked || selected.isEmpty
-                    ? null
-                    : () => setState(selected.clear),
-                child: const Text('선택 해제'),
-              ),
-            ],
-          ),
-          if (current != null)
-            Row(
-              children: [
-                Expanded(child: Text(jobSummary(current))),
-                IconButton(
-                  tooltip: '닫기',
-                  icon: const Icon(Icons.close),
-                  onPressed: c.dismissArchiveTransfer,
-                ),
-              ],
-            ),
-        ],
-        if (message != null) Text(message!),
-        if (detail != null) ...[
-          TextButton(
+        ),
+      ];
+    } else if (detail != null) {
+      list = [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
             onPressed: () => setState(() => exam = null),
             child: const Text('← 시험 목록'),
           ),
-          ListTile(
-            leading: detail.isEmpty ? null : check(detail),
-            title: Text(exam!),
-            subtitle: Text(
-              '이 시험 ${detail.where((g) => selected.contains(g.id)).length}/${detail.length}건 선택',
+        ),
+        ListTile(
+          leading: detail.isEmpty ? null : check(detail),
+          title: Text(exam!),
+          subtitle: Text(
+            '이 시험 ${detail.where((g) => selected.contains(g.id)).length}/${detail.length}건 선택',
+          ),
+        ),
+        if (detail.isEmpty) Text('검색·필터 조건에 맞는 답안이 없습니다.', style: muted),
+        ...detail.map(groupRow),
+      ];
+    } else {
+      list = [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: rows.isEmpty ? null : check(rows),
+          title: Text('시험 ${exams.length}개 · 답안지 ${keys.length}개'),
+          subtitle: excluded > 0 ? Text('조건에서 제외 $excluded건 ($reasons)') : null,
+          trailing: excluded > 0
+              ? TextButton(
+                  onPressed: locked ? null : clearConditions,
+                  child: const Text('모두 보기'),
+                )
+              : null,
+        ),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              '지금 조건에 맞는 항목이 없습니다.',
+              textAlign: TextAlign.center,
+              style: muted,
             ),
           ),
-          if (detail.isEmpty) const Text('검색·필터 조건에 맞는 답안이 없습니다.'),
-          ...detail.map(groupRow),
-        ] else ...[
-          ListTile(
-            leading: rows.isEmpty ? null : check(rows),
-            title: Text('시험 ${exams.length}개 · 답안지 ${keys.length}개'),
-            subtitle: const Text('보이는 항목 모두 선택'),
-          ),
-          for (final entry in exams.entries)
-            Card(
-              child: ListTile(
-                leading: check(entry.value),
-                title: Text(entry.key),
-                selected: entry.value.any((g) => selected.contains(g.id)),
-                selectedTileColor: selectedFill,
-                subtitle: Text(
-                  [
-                    '${entry.value.length}건',
-                    if (latest(entry.value) case final d?)
-                      '최근 ${formatDate(d)}',
-                    summary(entry.value),
-                    if (entry.value.expand(foreign).length case final f
-                        when f > 0)
-                      '다른 계정 $f장',
-                  ].join(' · '),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => setState(() => exam = entry.key),
+        for (final entry in exams.entries)
+          Card(
+            child: ListTile(
+              leading: check(entry.value),
+              title: Text(entry.key),
+              selected: entry.value.any((g) => selected.contains(g.id)),
+              selectedTileColor: selectedFill,
+              subtitle: Text(
+                [
+                  '${entry.value.length}건',
+                  if (latest(entry.value) case final d?) '최근 ${formatDate(d)}',
+                  summary(entry.value),
+                  if (entry.value.expand(foreign).length case final f
+                      when f > 0)
+                    '다른 계정 $f장',
+                ].join(' · '),
               ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => setState(() => exam = entry.key),
             ),
-          Text('답안지 ${keys.length}개'),
+          ),
+        if (keys.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              '답안지 ${keys.length}개',
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
           ...keys.map(groupRow),
         ],
+      ];
+    }
+
+    final bar = current != null && current.running
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LinearProgressIndicator(value: current.done / current.total),
+              Row(
+                children: [
+                  Expanded(child: Text(jobSummary(current))),
+                  TextButton(
+                    onPressed: current.stopping ? null : c.stopArchiveTransfer,
+                    child: const Text('중지'),
+                  ),
+                ],
+              ),
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (current != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        jobSummary(current),
+                        style: current.error == null ? null : error,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '닫기',
+                      icon: const Icon(Icons.close),
+                      onPressed: c.dismissArchiveTransfer,
+                    ),
+                  ],
+                ),
+              if (message != null) Text(message!, style: error),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('선택 ${chosen.length}건 · ${_mb(bytes(paths))}'),
+                        for (final note in [
+                          if (otherExams > 0) '다른 시험·답안지 $otherExams건 포함',
+                          if (hidden > 0) '숨겨진 선택 $hidden건 제외',
+                          if (!connected) 'Drive를 연결해야 $verb할 수 있습니다',
+                        ])
+                          Text(note, style: muted),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '선택 해제',
+                    onPressed: locked || selected.isEmpty
+                        ? null
+                        : () => setState(selected.clear),
+                    icon: const Icon(Icons.deselect),
+                  ),
+                  FilledButton(
+                    onPressed: locked || paths.isEmpty || !connected
+                        ? null
+                        : () => transfer(paths),
+                    child: Text('$verb ${paths.length}장'),
+                  ),
+                ],
+              ),
+            ],
+          );
+
+    Widget constrained(Widget child, EdgeInsets padding) => Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1200),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+    final pad = widget.padding;
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: constrained(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const PageHeading('사진 보관'),
+                  account,
+                  const SizedBox(height: 8),
+                  ...filters,
+                  const SizedBox(height: 4),
+                  ...list,
+                ],
+              ),
+              pad,
+            ),
+          ),
+        ),
+        Material(
+          elevation: 3,
+          color: theme.colorScheme.surface,
+          child: SafeArea(
+            top: false,
+            child: constrained(
+              bar,
+              EdgeInsets.fromLTRB(pad.left, 8, pad.right, 8),
+            ),
+          ),
+        ),
       ],
     );
   }

@@ -96,8 +96,7 @@ Future<void> pump(WidgetTester tester, AppController c) async {
         home: Scaffold(
           body: ListenableBuilder(
             listenable: c,
-            builder: (_, _) =>
-                SingleChildScrollView(child: PhotoArchiveScreen(controller: c)),
+            builder: (_, _) => PhotoArchiveScreen(controller: c),
           ),
         ),
       ),
@@ -126,6 +125,8 @@ void main() {
       expect(find.text('Drive로 이동 1장'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '가');
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, '전체'));
       await tester.pumpAndSettle();
       expect(find.text('← 시험 목록'), findsOneWidget, reason: 'stays in the exam');
@@ -147,12 +148,18 @@ void main() {
   ) async {
     final c = seed(dir);
     await pump(tester, c);
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('날짜'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('4'));
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('하루'), findsOneWidget);
+    expect(
+      find.textContaining('하루'),
+      findsNWidgets(2),
+      reason: 'the chip and the condition summary',
+    );
     expect(find.text('수학'), findsOneWidget, reason: 'saved Dec 4');
     expect(find.text('국어'), findsOneWidget, reason: 'only the Dec 4 key');
     expect(find.text('시험 1개 · 답안지 1개'), findsOneWidget);
@@ -232,8 +239,8 @@ void main() {
       expect(find.text('내려받기 1장'), findsOneWidget);
 
       await tester.ensureVisible(find.text('수학'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('수학'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('수학'));
       await tester.pumpAndSettle();
       expect(find.textContaining('다른 계정에 보관됨 · b@school.kr'), findsOneWidget);
       final row = tester.widget<ListTile>(
@@ -246,4 +253,51 @@ void main() {
       c.dispose();
     },
   );
+
+  testWidgets(
+    'on a phone the list starts high and the action bar stays on screen',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = seed(dir);
+      for (var i = 0; i < 12; i++) {
+        final f = File('${dir.path}/keys/x$i/1/p1.jpg')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([1]);
+        c.keys = [
+          ...c.keys,
+          AnswerKey('$i', '시험$i', [], imagePaths: [f.path]),
+        ];
+      }
+      await pump(tester, c);
+      expect(tester.getTopLeft(find.text('국어').first).dy, lessThan(420));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -2000),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('국어').hitTestable(), findsNothing, reason: 'scrolled');
+      expect(find.text('Drive로 이동 0장').hitTestable(), findsOneWidget);
+      expect(find.textContaining('선택 0건').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      c.dispose();
+    },
+  );
+
+  testWidgets('an empty list says which conditions hide the movable photos', (
+    tester,
+  ) async {
+    final c = seed(dir)..clock = () => DateTime(2026, 12, 5);
+    await pump(tester, c);
+    expect(find.text('지금 조건에 맞는 항목이 없습니다.'), findsOneWidget);
+    expect(find.textContaining('조건에서 제외 3건 (기간 3건)'), findsOneWidget);
+    expect(find.textContaining('지금 조건 0장'), findsOneWidget);
+    await tester.tap(find.text('모두 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('국어'), findsWidgets);
+    expect(find.textContaining('지금 조건 3장'), findsOneWidget);
+    c.dispose();
+  });
 }

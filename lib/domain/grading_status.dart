@@ -1,3 +1,7 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
+import 'models.dart';
+
 abstract final class StatusLabel {
   static const notRequested = '채점 전';
   static const unchecked = '확인 전';
@@ -17,6 +21,8 @@ enum GradingStatus {
 
   final String label;
   const GradingStatus(this.label);
+
+  bool get isActive => this == waiting || this == sending;
 }
 
 /// Display status of one submission in the grading list.
@@ -66,4 +72,88 @@ enum GradingListFilter {
 
   String get label => status?.label ?? '전체';
   bool matches(SubmissionStatus value) => status == null || status == value;
+}
+
+sealed class SubmissionState {
+  const SubmissionState(this.linked);
+
+  final bool linked;
+  SubmissionStatus get status;
+  GradeResult? get result => null;
+  bool get isGrading => status.isGrading;
+  bool get canEdit => !isGrading;
+  bool get canDelete => !isGrading;
+  bool get canGrade => linked && !isGrading;
+  bool get readyForGrading => canGrade && result == null;
+  bool get canArchivePhotos => false;
+}
+
+final class Queued extends SubmissionState {
+  const Queued(super.linked, this.result);
+  @override
+  final GradeResult? result;
+  @override
+  SubmissionStatus get status => SubmissionStatus.queued;
+}
+
+final class Sending extends SubmissionState {
+  const Sending(super.linked, this.result, this.elapsed);
+  @override
+  final GradeResult? result;
+  final Duration elapsed;
+  @override
+  SubmissionStatus get status => SubmissionStatus.sending;
+}
+
+final class Failed extends SubmissionState {
+  const Failed(super.linked, this.result, this.error);
+  @override
+  final GradeResult? result;
+  final String error;
+  @override
+  SubmissionStatus get status => SubmissionStatus.failed;
+}
+
+final class Graded extends SubmissionState {
+  const Graded(super.linked, this.result, this.canArchivePhotos);
+  @override
+  final GradeResult result;
+  @override
+  final bool canArchivePhotos;
+  @override
+  SubmissionStatus get status =>
+      result.checked ? SubmissionStatus.checked : SubmissionStatus.unchecked;
+}
+
+final class Unlinked extends SubmissionState {
+  const Unlinked() : super(false);
+  @override
+  SubmissionStatus get status => SubmissionStatus.unlinked;
+}
+
+final class NotRequested extends SubmissionState {
+  const NotRequested() : super(true);
+  @override
+  SubmissionStatus get status => SubmissionStatus.notRequested;
+}
+
+SubmissionState submissionStateOf(
+  Submission submission, {
+  required bool linked,
+  required GradeResult? result,
+  required GradingStatus? stage,
+  required Duration elapsed,
+}) {
+  if (stage == GradingStatus.waiting) return Queued(linked, result);
+  if (stage == GradingStatus.sending) return Sending(linked, result, elapsed);
+  if (submission.error case final error?) return Failed(linked, result, error);
+  if (result != null) {
+    // A previous result stays viewable after replacing the answer photos.
+    return Graded(
+      linked,
+      result,
+      listEquals(submission.imagePaths, result.imagePaths),
+    );
+  }
+  return linked ? const NotRequested() : const Unlinked();
 }

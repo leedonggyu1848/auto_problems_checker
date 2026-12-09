@@ -132,6 +132,33 @@ void main() {
     expect(store.saved[DraftKind.key]!.name, 'new');
     expect(queue.error, isNull);
   });
+  test('queue guards transitions and keeps timestamps only while sending', () {
+    var now = DateTime(2026);
+    final queue = GradingQueue(concurrency: 1, clock: () => now);
+    expect(() => queue.markSending('a'), throwsStateError);
+    expect(() => queue.markFailed('a'), throwsStateError);
+    queue.enqueue({'a', 'b'});
+    expect(() => queue.enqueue({'c', 'a'}), throwsStateError);
+    expect(queue.stages.containsKey('c'), isFalse);
+    expect(() => queue.markCompleted('a'), throwsStateError);
+    queue.markSending('a');
+    now = now.add(const Duration(seconds: 2));
+    expect(() => queue.markSending('a'), throwsStateError);
+    expect(queue.sendingElapsed('a'), const Duration(seconds: 2));
+    queue.markCompleted('a');
+    expect(queue.sendingElapsed('a'), isNull);
+    expect(() => queue.markFailed('a'), throwsStateError);
+    queue.enqueue({'a'});
+    queue.markFailed('b');
+    expect(queue.sendingElapsed('b'), isNull);
+    queue.markSending('a');
+    expect(queue.sendingElapsed('a'), Duration.zero);
+    queue.markFailed('a');
+    expect(queue.sendingElapsed('a'), isNull);
+    expect(queue.stages.values, everyElement(GradingStatus.failed));
+    queue.enqueue({'c'});
+    expect(queue.stages, {'c': GradingStatus.waiting});
+  });
   test('grading slots transfer in FIFO order and elapsed uses clock', () async {
     var now = DateTime(2026);
     final queue = GradingQueue(concurrency: 1, clock: () => now);
@@ -142,8 +169,8 @@ void main() {
     expect(acquired, isFalse);
     queue.release();
     await waiting;
-    queue.stages['s'] = GradingStatus.sending;
-    queue.sendingSince['s'] = now;
+    queue.enqueue({'s'});
+    queue.markSending('s');
     now = now.add(const Duration(seconds: 5));
     expect(queue.sendingElapsed('s'), const Duration(seconds: 5));
     expect(queue.sendingElapsed('missing'), isNull);

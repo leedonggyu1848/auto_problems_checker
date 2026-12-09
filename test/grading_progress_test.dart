@@ -80,6 +80,29 @@ void main() {
     expect(AppController.gradingConcurrency, 2);
   });
 
+  test(
+    'finishing a batch preserves a retry already running in another batch',
+    () async {
+      final provider = QueuedGrader();
+      final (c, _) = await setUpController(provider);
+      final a = await save(c, 'A', 11);
+      final b = await save(c, 'B', 12);
+      final d = await save(c, 'D', 13);
+      final first = c.gradeSubmissions([a.id, b.id, d.id]);
+      await provider.started(2);
+      provider.call(11).complete(okJson);
+      await provider.started(3);
+      final retry = c.gradeSubmissions([a.id]);
+      provider.call(12).complete(okJson);
+      await provider.started(4);
+      provider.call(13).complete(okJson);
+      await first;
+      expect(c.gradingStatus(a.id), GradingStatus.sending);
+      provider.call(11).complete(okJson);
+      expect(await retry, 1);
+    },
+  );
+
   test('batch shows queued, sending, completion and failure counts and retries reset totals', () async {
     final provider = QueuedGrader();
     final (c, root) = await setUpController(provider);

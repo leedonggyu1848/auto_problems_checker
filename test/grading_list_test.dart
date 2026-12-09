@@ -69,7 +69,7 @@ void main() {
     final positions = chipPositions();
     expect(
       tester.getBottomLeft(find.text('API 미연결')).dy,
-      lessThan(tester.getTopLeft(find.text('학생 이름 검색')).dy),
+      lessThan(tester.getTopLeft(find.text('학생·시험 이름 검색')).dy),
     );
     expect(
       tester.getBottomLeft(find.widgetWithText(InputChip, '날짜')).dy,

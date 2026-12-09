@@ -266,7 +266,7 @@ void main() {
     await tester.tap(find.textContaining('채점 목록'));
     await tester.pumpAndSettle();
 
-    final search = find.widgetWithText(TextField, '학생 이름 검색');
+    final search = find.widgetWithText(TextField, '학생·시험 이름 검색');
     await tester.enterText(search, '김민');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
@@ -276,7 +276,7 @@ void main() {
     await tester.pumpAndSettle();
     final dateLabel = find.widgetWithText(
       InputChip,
-      '${today.month}월 ${today.day}일',
+      '${today.month}월 ${today.day}일 결과',
     );
     final row = find.byKey(const ValueKey(('submission', 'Day 1', '김민수', 12)));
     final checkbox = find.descendant(of: row, matching: find.byType(Checkbox));
@@ -623,7 +623,7 @@ void main() {
     expect(listResult, findsOneWidget);
     expect(listResult.hitTestable(), findsNothing);
     expect(
-      find.widgetWithText(TextField, '학생 이름 검색').hitTestable(),
+      find.widgetWithText(TextField, '학생·시험 이름 검색').hitTestable(),
       findsOneWidget,
     );
   });

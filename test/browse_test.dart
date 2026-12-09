@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
+import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/domain/editor_draft.dart';
 import 'package:wordmark/ui/format_date.dart';
@@ -242,7 +243,7 @@ void main() {
       expect(find.text('시험 B'), findsNothing);
       await t.tap(find.text('확인 전 0'));
       await t.pump();
-      expect(find.text('확인 전 · 학생 이름 “김민” 조건에 맞는 답안이 없습니다'), findsOneWidget);
+      expect(find.text('확인 전 · 검색어 “김민” 조건에 맞는 답안이 없습니다'), findsOneWidget);
       await t.tap(find.text('전체 2'));
       await t.pump();
       await t.tap(find.byTooltip('검색 지우기'));
@@ -289,7 +290,7 @@ void main() {
         await pickDate('12/04/2026');
 
         expect(chipFinder, findsOneWidget);
-        final dec4 = formatDate(DateTime(2026, 12, 4));
+        final dec4 = '${formatDate(DateTime(2026, 12, 4))} 결과';
         expect(
           find.descendant(of: chipFinder, matching: find.text(dec4)),
           findsOneWidget,
@@ -320,7 +321,7 @@ void main() {
         await t.pumpAndSettle();
         await pickDate('12/05/2026');
 
-        final dec5 = formatDate(DateTime(2026, 12, 5));
+        final dec5 = '${formatDate(DateTime(2026, 12, 5))} 결과';
         expect(
           find.descendant(of: chipFinder, matching: find.text(dec5)),
           findsOneWidget,
@@ -360,7 +361,10 @@ void main() {
       await t.tap(find.text('선택'));
       await t.pumpAndSettle();
       expect(
-        find.widgetWithText(InputChip, formatDate(DateTime(2026, 12, 4))),
+        find.widgetWithText(
+          InputChip,
+          '${formatDate(DateTime(2026, 12, 4))} 결과',
+        ),
         findsOneWidget,
       );
       expect(find.text('시험 B'), findsNothing);
@@ -373,7 +377,7 @@ void main() {
       await t.pump();
       expect(
         find.text(
-          '확인 전 · 학생 이름 “민 수” · ${formatDate(DateTime(2026, 12, 4))} 조건에 맞는 답안이 없습니다',
+          '확인 전 · 검색어 “민 수” · ${formatDate(DateTime(2026, 12, 4))} 조건에 맞는 답안이 없습니다',
         ),
         findsOneWidget,
       );
@@ -442,4 +446,193 @@ void main() {
     expect(c.submissions.any((s) => s.student == '새 학생'), isTrue);
     expect(c.drafts[DraftKind.submission]?.student ?? '', isEmpty);
   });
+
+  for (final width in [390.0, 1300.0]) {
+    testWidgets(
+      'flat filter results search exams, combine filters, open exam, and restore overview at ${width.toInt()}dp',
+      (t) async {
+        t.view.physicalSize = Size(width, 900);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+
+        c.keys = [
+          AnswerKey('k1', 'Day 29 정답', const [
+            KeyItem(index: 1, context: '1. apple'),
+          ]),
+          AnswerKey('k2', 'Day 12 정답', const [
+            KeyItem(index: 1, context: '1. book'),
+          ]),
+        ];
+        c.examKeys = {'Day 29 · 문법': 'k1', 'Day 12 · 영단어': 'k2'};
+        final dec7 = DateTime(2026, 12, 7, 10);
+        final dec5 = DateTime(2026, 12, 5, 10);
+        final dec8 = DateTime(2026, 12, 8, 10);
+        c.submissions = [
+          // Kim Minjun has 2 attempts in Day 29: attempt 1 (dec5, unchecked) and attempt 2 (dec7, checked).
+          Submission(
+            id: 'd29-kim-1',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: dec5,
+          ),
+          Submission(
+            id: 'd29-kim-2',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            attempt: 2,
+            imagePaths: const [],
+            savedAt: dec7,
+          ),
+          Submission(
+            id: 'd29-lee-1',
+            exam: 'Day 29 · 문법',
+            student: '이서연',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: dec7,
+          ),
+          Submission(
+            id: 'd12-kim-1',
+            exam: 'Day 12 · 영단어',
+            student: '김민준',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: dec8,
+          ),
+        ];
+        c.results = [
+          GradeResult(
+            id: 'd29-kim-1',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            imagePaths: const [],
+            date: dec5,
+            checked: false,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'apple',
+                read: 'apple',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+          GradeResult(
+            id: 'd29-kim-2',
+            exam: 'Day 29 · 문법',
+            student: '김민준',
+            imagePaths: const [],
+            date: dec7,
+            checked: true,
+            items: const [
+              GradeItem(
+                index: 1,
+                expected: 'apple',
+                read: 'apple',
+                automaticCorrect: true,
+              ),
+            ],
+          ),
+        ];
+
+        await mount(t, width: width);
+
+        // Overview starts without flat summary or 시험 열기.
+        expect(find.textContaining('명 · 시험별로 묶음'), findsNothing);
+        expect(find.text('시험 열기'), findsNothing);
+        expect(
+          find.byKey(const ValueKey(('exam', 'Day 12 · 영단어'))),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey(('exam', 'Day 29 · 문법'))),
+          findsOneWidget,
+        );
+
+        // 1. Exam name search (whitespace-insensitive, partial) shows all students of matching exam.
+        await t.enterText(find.byType(TextField), 'day29');
+        await t.pumpAndSettle();
+        expect(find.text('2명 · 시험별로 묶음'), findsOneWidget);
+        expect(find.text('Day 29 · 문법'), findsOneWidget);
+        expect(find.text('Day 12 · 영단어'), findsNothing);
+        expect(find.text('김민준'), findsOneWidget);
+        expect(find.text('이서연'), findsOneWidget);
+        expect(find.text('시험 열기'), findsOneWidget);
+
+        // 2. Combined filters (exam search + date + status) select the matching attempt.
+        await t.tap(find.widgetWithText(InputChip, '날짜'));
+        await t.pumpAndSettle();
+        await t.tap(find.byIcon(Icons.edit_outlined));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField).last, '12/05/2026');
+        await t.tap(find.text('선택'));
+        await t.pumpAndSettle();
+        expect(
+          find.widgetWithText(InputChip, '${formatDate(dec5)} 결과'),
+          findsOneWidget,
+        );
+        await t.tap(find.widgetWithText(ChoiceChip, '확인 전 1'));
+        await t.pumpAndSettle();
+        expect(find.text('1명 · 시험별로 묶음'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey(('submission', 'Day 29 · 문법', '김민준', 1))),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey(('submission', 'Day 29 · 문법', '김민준', 2))),
+          findsNothing,
+        );
+        expect(find.text('이서연'), findsNothing);
+
+        // 3. Clearing all filters restores overview at both widths.
+        await t.tap(find.byTooltip('날짜 필터 해제'));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(ChoiceChip, '전체 4'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('검색 지우기'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('명 · 시험별로 묶음'), findsNothing);
+        expect(find.text('시험 열기'), findsNothing);
+        expect(
+          find.byKey(const ValueKey(('exam', 'Day 12 · 영단어'))),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey(('exam', 'Day 29 · 문법'))),
+          findsOneWidget,
+        );
+
+        // 4. Searching student across exams groups by exam in overview order; 시험 열기 clears filters and opens detail.
+        await t.enterText(find.byType(TextField), '김민준');
+        await t.pumpAndSettle();
+        expect(find.text('2명 · 시험별로 묶음'), findsOneWidget);
+        expect(find.text('시험 열기'), findsNWidgets(2));
+        final d12Top = testerTop(t, find.text('Day 12 · 영단어'));
+        final d29Top = testerTop(t, find.text('Day 29 · 문법'));
+        expect(d12Top, lessThan(d29Top));
+
+        await t.tap(find.text('시험 열기').last);
+        await t.pumpAndSettle();
+        expect(c.gradingListSearch, isEmpty);
+        expect(c.gradingListDate, isNull);
+        expect(c.gradingListFilter, GradingListFilter.all);
+        expect(c.gradingListExam, 'Day 29 · 문법');
+        expect(find.text('시험 열기'), findsNothing);
+        expect(find.text('이서연'), findsOneWidget);
+        if (width < 720) {
+          expect(find.text('시험 목록'), findsOneWidget);
+        } else {
+          expect(
+            find.byKey(const ValueKey(('exam', 'Day 29 · 문법'))),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
 }
+
+double testerTop(WidgetTester t, Finder finder) => t.getTopLeft(finder).dy;

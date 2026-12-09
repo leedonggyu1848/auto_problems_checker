@@ -172,7 +172,7 @@ void main() {
       isTrue,
     );
     expect(find.text('가'), findsOneWidget);
-    expect(find.text('나'), findsOneWidget);
+    expect(find.text('나'), findsNothing);
 
     await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 0'));
     await tester.pumpAndSettle();
@@ -212,7 +212,7 @@ void main() {
       isTrue,
     );
     expect(find.text('가'), findsOneWidget);
-    expect(find.text('나'), findsOneWidget);
+    expect(find.text('나'), findsNothing);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -311,103 +311,119 @@ void main() {
     expectListState();
   });
 
-  testWidgets(
-    'returning from a checked result expands the folded checked section and reveals the attempt',
-    (tester) async {
-      tester.view.physicalSize = const Size(1300, 780);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final dir = Directory.systemTemp.createTempSync('navigation-reveal-done');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
-      final today = DateUtils.dateOnly(DateTime.now());
-      c.submissions = [
-        for (var i = 1; i <= 14; i++)
+  for (final width in [390.0, 1300.0]) {
+    testWidgets(
+      'returning from a checked result expands the folded checked section and reveals the attempt at $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final dir = Directory.systemTemp.createTempSync(
+          'navigation-reveal-done',
+        );
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final c = AppController(
+          LocalStore(dir),
+          draftStore: MemoryDraftStore(),
+        );
+        final today = DateUtils.dateOnly(DateTime.now());
+        c.submissions = [
           Submission(
-            id: 'todo-$i',
+            id: 'newer',
+            exam: 'Day 2',
+            student: '다른 학생',
+            attempt: 1,
+            imagePaths: const [],
+            savedAt: today.add(const Duration(days: 1)),
+          ),
+          for (var i = 1; i <= 14; i++)
+            Submission(
+              id: 'todo-$i',
+              exam: 'Day 1',
+              student: '대기$i',
+              attempt: 1,
+              imagePaths: const [],
+              savedAt: today,
+            ),
+          Submission(
+            id: 'done-1',
             exam: 'Day 1',
-            student: '대기$i',
+            student: '김완료',
             attempt: 1,
             imagePaths: const [],
             savedAt: today,
           ),
-        Submission(
-          id: 'done-1',
-          exam: 'Day 1',
-          student: '김완료',
-          attempt: 1,
-          imagePaths: const [],
-          savedAt: today,
-        ),
-        Submission(
-          id: 'done-2',
-          exam: 'Day 1',
-          student: '김완료',
-          attempt: 2,
-          imagePaths: const [],
-          savedAt: today,
-        ),
-      ];
-      c.results = [
-        GradeResult(
-          id: 'done-1',
-          exam: 'Day 1',
-          student: '김완료',
-          imagePaths: const [],
-          date: today,
-          checked: true,
-          items: const [],
-        ),
-        GradeResult(
-          id: 'done-2',
-          exam: 'Day 1',
-          student: '김완료',
-          imagePaths: const [],
-          date: today,
-          checked: false,
-          items: const [],
-        ),
-      ];
-      c.gradingView = true;
-      await tester.pumpWidget(WordmarkApp(controller: c));
-      await tester.tap(find.text('채점하기').last);
-      await tester.pumpAndSettle();
+          Submission(
+            id: 'done-2',
+            exam: 'Day 1',
+            student: '김완료',
+            attempt: 2,
+            imagePaths: const [],
+            savedAt: today,
+          ),
+        ];
+        c.results = [
+          GradeResult(
+            id: 'done-1',
+            exam: 'Day 1',
+            student: '김완료',
+            imagePaths: const [],
+            date: today,
+            checked: true,
+            items: const [],
+          ),
+          GradeResult(
+            id: 'done-2',
+            exam: 'Day 1',
+            student: '김완료',
+            imagePaths: const [],
+            date: today,
+            checked: false,
+            items: const [],
+          ),
+        ];
+        c.gradingView = true;
+        await tester.pumpWidget(WordmarkApp(controller: c));
+        await tester.tap(find.text('채점하기').last);
+        await tester.pumpAndSettle();
 
-      final row2 = find.byKey(
-        const ValueKey(('submission', 'Day 1', '김완료', 2)),
-      );
-      await tester.ensureVisible(row2);
-      await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: row2, matching: find.text('결과')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey(('exam', 'Day 1'))));
+        await tester.pumpAndSettle();
+        final row2 = find.byKey(
+          const ValueKey(('submission', 'Day 1', '김완료', 2)),
+        );
+        await tester.ensureVisible(row2);
+        await tester.pumpAndSettle();
+        await tester.tap(find.descendant(of: row2, matching: find.text('결과')));
+        await tester.pumpAndSettle();
 
-      // Mark the remaining attempt checked so 김완료 moves into the folded section.
-      await tester.runAsync(() async {
-        await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
-        for (
-          var i = 0;
-          i < 100 &&
-              (c.busy ||
-                  !c.results.firstWhere((r) => r.id == 'done-2').checked);
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-      });
-      await tester.pumpAndSettle();
-      expect(c.expandedCheckedExams, isEmpty);
+        // Mark the remaining attempt checked so 김완료 moves into the folded section.
+        await tester.runAsync(() async {
+          await tester.tap(find.widgetWithText(FilledButton, '확인 완료'));
+          for (
+            var i = 0;
+            i < 100 &&
+                (c.busy ||
+                    !c.results.firstWhere((r) => r.id == 'done-2').checked);
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(c.expandedCheckedExams, isEmpty);
 
-      // Returning to the list auto-expands 확인 완료 1명 and scrolls 김완료 into view.
-      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
-      await tester.pumpAndSettle();
-      expect(c.expandedCheckedExams, contains('Day 1'));
-      expect(find.text('확인 완료 1명'), findsOneWidget);
-      expect(row2.hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
+        // Returning to the list auto-expands 확인 완료 1명 and scrolls 김완료 into view.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(c.expandedCheckedExams, contains('Day 1'));
+        expect(find.text('확인 완료 1명'), findsOneWidget);
+        expect(row2.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets(
     'return reveal preserves compatible filters and minimally relaxes only conflicting filters',
     (tester) async {

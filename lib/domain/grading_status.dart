@@ -234,7 +234,7 @@ List<MapEntry<String, List<Submission>>> sortStudentsByUrgency(
   return [for (final (_, entry) in indexed) entry];
 }
 
-/// Groups [allSubmissions] by exam in first-seen order and orders each exam's
+/// Groups [allSubmissions] by most recently saved exam and orders each exam's
 /// students by their overall urgency across all attempts.
 ///
 /// Both the grading list (regardless of active filters) and
@@ -245,8 +245,22 @@ Map<String, List<MapEntry<String, List<Submission>>>> orderGradingGroups(
   SubmissionState Function(Submission) stateOf,
 ) {
   final groups = groupSubmissions(allSubmissions);
+  final latest = <String, DateTime>{};
+  for (final entry in groups.entries) {
+    latest[entry.key] = latestExamSave(entry.value.values);
+  }
+  final exams = groups.keys.toList()
+    ..sort((a, b) {
+      final byDate = latest[b]!.compareTo(latest[a]!);
+      return byDate != 0 ? byDate : a.compareTo(b);
+    });
   return {
-    for (final MapEntry(key: exam, value: students) in groups.entries)
-      exam: sortStudentsByUrgency(students, stateOf),
+    for (final exam in exams)
+      exam: sortStudentsByUrgency(groups[exam]!, stateOf),
   };
 }
+
+DateTime latestExamSave(Iterable<List<Submission>> students) => students
+    .expand((attempts) => attempts)
+    .map((s) => s.savedAt)
+    .reduce((a, b) => a.isAfter(b) ? a : b);

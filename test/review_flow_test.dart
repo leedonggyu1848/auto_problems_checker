@@ -220,7 +220,10 @@ void main() {
         submission('e3-han-2', '한지민', 2, exam: '3과'),
         submission('e3-han-1', '한지민', 1, exam: '3과'),
       ];
-      c.submissions = allSubmissions;
+      c.submissions = [
+        for (final s in allSubmissions)
+          s.copyWith(savedAt: DateTime(2026, 12, int.parse(s.exam[0]))),
+      ];
       await tester.runAsync(() async {
         for (final r in [
           result('e3-park-1', '박지훈', exam: '3과', checked: true),
@@ -286,16 +289,14 @@ void main() {
 
       // Each student shows one row (latest attempt) ordered by urgency per exam;
       // checked-only student 박지훈 in 3과 is folded under 확인 완료 1명.
-      expect(renderedSubmissionOrder(), [
-        'e3-han-2',
-        'e2-lee-2',
-        'e2-kim-3',
-        'e1-kim-1',
-        'e1-choi-2',
-        'e1-lee-1',
-      ]);
+      expect(renderedSubmissionOrder(), ['e3-han-2']);
       expect(find.text('확인 완료 1명'), findsOneWidget);
-
+      await tester.tap(find.byKey(const ValueKey(('exam', '2과'))));
+      await tester.pump();
+      expect(renderedSubmissionOrder(), ['e2-lee-2', 'e2-kim-3']);
+      await tester.tap(find.byKey(const ValueKey(('exam', '1과'))));
+      await tester.pump();
+      expect(renderedSubmissionOrder(), ['e1-kim-1', 'e1-choi-2', 'e1-lee-1']);
       // uncheckedResults follows the same exam and urgency-sorted student order.
       const expectedUncheckedOrder = [
         'e3-han-1',

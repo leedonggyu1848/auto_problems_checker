@@ -105,8 +105,9 @@ class AppController extends ChangeNotifier {
   /// The result's submission to reveal the next time the list appears.
   String? gradingListRevealId;
 
-  /// Exams whose student rows are hidden in the grading list.
-  final collapsedExams = <String>{};
+  String? gradingListExam;
+  bool gradingListDetail = false;
+  bool completedExamsOpen = false;
 
   /// Exams whose checked-only student section is currently expanded.
   final expandedCheckedExams = <String>{};

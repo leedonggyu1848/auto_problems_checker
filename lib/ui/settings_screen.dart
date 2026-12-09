@@ -110,11 +110,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: const Icon(Icons.chevron_right),
               onTap: widget.onApiSettings,
             ),
-            ListTile(
-              title: const Text('토큰 사용량'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: widget.onUsage,
-            ),
+            // Usage has its own tab where there is no photo archive.
+            if (widget.onUsage != null)
+              ListTile(
+                title: const Text('토큰 사용량'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.onUsage,
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Align(

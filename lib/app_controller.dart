@@ -30,7 +30,10 @@ typedef TrendPoint = ({GradeResult result, DateTime date, int attempt});
 
 class AppController extends ChangeNotifier {
   final LocalStore store;
-  late final archive = PhotoArchive(store.root, DrivePhotos());
+  late final archive = PhotoArchive(store.root, photoDrive ?? DrivePhotos());
+
+  /// Replaces the Google Drive client, for tests.
+  final DrivePhotos? photoDrive;
   VoidCallback? openPhotoArchive;
   String? _transferringPath;
 
@@ -63,6 +66,7 @@ class AppController extends ChangeNotifier {
           result.imagePaths,
           result: result,
           attempt: s.attempt,
+          date: s.savedAt,
         ),
       );
     }
@@ -71,8 +75,65 @@ class AppController extends ChangeNotifier {
     }
     for (final k in keys) {
       if (upload && k.imagePaths.any(blocked.contains)) continue;
-      yield ArchiveGroup('key/${k.id}', k.name, k.imagePaths);
+      final micros = int.tryParse(k.id);
+      yield ArchiveGroup(
+        'key/${k.id}',
+        k.name,
+        k.imagePaths,
+        date: micros == null
+            ? null
+            : DateTime.fromMicrosecondsSinceEpoch(micros),
+      );
     }
+  }
+
+  /// The running or last finished batch move; kept here so leaving the
+  /// archive screen neither stops it nor loses its outcome.
+  ArchiveTransfer? archiveTransfer;
+
+  Future<void> transferPhotos(
+    List<String> paths, {
+    required bool upload,
+    required Map<String, int> sizes,
+  }) async {
+    if (archiveTransfer?.running ?? false) {
+      throw const FormatException('사진을 전송 중입니다.');
+    }
+    final job = archiveTransfer = ArchiveTransfer(
+      upload: upload,
+      total: paths.length,
+    );
+    notifyListeners();
+    try {
+      for (final path in paths) {
+        if (job.stopping) break;
+        await transferPhoto(path, upload: upload);
+        job
+          ..done += 1
+          ..bytes += sizes[path] ?? 0;
+        notifyListeners();
+      }
+    } catch (e) {
+      job.error = e is FormatException
+          ? e.message
+          : '전송에 실패했습니다. 계정과 네트워크를 확인하세요.';
+    } finally {
+      job.running = false;
+      notifyListeners();
+    }
+  }
+
+  void stopArchiveTransfer() {
+    final job = archiveTransfer;
+    if (job == null || !job.running) return;
+    job.stopping = true;
+    notifyListeners();
+  }
+
+  void dismissArchiveTransfer() {
+    if (archiveTransfer?.running ?? true) return;
+    archiveTransfer = null;
+    notifyListeners();
   }
 
   Future<void> transferPhoto(String path, {required bool upload}) async {
@@ -282,6 +343,7 @@ class AppController extends ChangeNotifier {
     ApiSettings? settings,
     VlmProvider? provider,
     DraftStore? draftStore,
+    this.photoDrive,
     this.diagnostics,
   }) : draftStore = draftStore ?? DraftStore(store.root),
        settings = settings ?? ApiSettings(),

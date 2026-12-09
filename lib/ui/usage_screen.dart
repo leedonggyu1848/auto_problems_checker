@@ -47,7 +47,8 @@ List<UsageDay> usageRange(
 
 class UsageScreen extends StatefulWidget {
   final AppController controller;
-  const UsageScreen({required this.controller, super.key});
+  final VoidCallback? onBack;
+  const UsageScreen({required this.controller, this.onBack, super.key});
   @override
   State<UsageScreen> createState() => _UsageScreenState();
 }
@@ -76,6 +77,16 @@ class _UsageScreenState extends State<UsageScreen> {
       children: [
         PageHeading(
           '토큰 사용량',
+          leading: widget.onBack == null
+              ? null
+              : Tooltip(
+                  message: '뒤로',
+                  excludeFromSemantics: true,
+                  child: IconButton(
+                    onPressed: widget.onBack,
+                    icon: const Icon(Icons.arrow_back, semanticLabel: '뒤로'),
+                  ),
+                ),
           action: SegmentedButton<int>(
             segments: const [
               ButtonSegment(value: 7, label: Text('7일')),

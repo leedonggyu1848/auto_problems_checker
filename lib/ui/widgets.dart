@@ -321,19 +321,30 @@ Future<bool> restoreArchivedPhotos(
   try {
     await archive.drive.initialize();
     if (!context.mounted) return false;
-    if (archive.drive.account == null) {
-      if (await confirm(
-            context,
-            title: 'Google Drive 연결 필요',
-            body: '사진을 보관한 계정을 연결하세요.',
-            action: '사진 보관',
-          ) &&
+    Future<bool> sendToArchive(String title, String body) async {
+      if (await confirm(context, title: title, body: body, action: '사진 보관') &&
           context.mounted) {
         if (closeEditor != null && !await closeEditor()) return false;
         if (inDialog && context.mounted) Navigator.pop(context);
         controller.openPhotoArchive?.call();
       }
       return false;
+    }
+
+    if (archive.drive.account == null) {
+      return await sendToArchive('Google Drive 연결 필요', '사진을 보관한 계정을 연결하세요.');
+    }
+    final foreign = missing.where((p) => !archive.downloadable(p)).toList();
+    if (foreign.isNotEmpty) {
+      final emails = foreign
+          .map(archive.ownerEmail)
+          .whereType<String>()
+          .toSet();
+      return await sendToArchive(
+        'Google 계정 확인',
+        '사진 ${foreign.length}장은 ${emails.isEmpty ? '다른 Google 계정' : emails.join(', ')}에 '
+            '보관되어 있습니다. 사진 보관에서 그 계정으로 다시 연결하세요.',
+      );
     }
     if (prompt &&
         !await confirm(
@@ -460,7 +471,9 @@ class _OriginalViewerState extends State<OriginalViewer> {
                   PopupMenuButton<_PhotoExport>(
                     key: _exportMenu,
                     enabled: count > 0 && !_exporting && archived.isEmpty,
-                    tooltip: '사진 내보내기',
+                    tooltip: archived.isEmpty
+                        ? '사진 내보내기'
+                        : 'Drive에 보관된 사진을 내려받은 뒤 내보낼 수 있습니다',
                     icon: const Icon(Icons.ios_share),
                     onSelected: _export,
                     itemBuilder: (_) => [

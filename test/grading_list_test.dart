@@ -747,7 +747,7 @@ void main() {
     },
   );
 
-  test('submissionStatusOf preserves priority across re-sends, failures, results, and key links', () async {
+  test('submission state preserves priority across re-sends, failures, results, and key links', () async {
     expect({
       for (final f in GradingListFilter.values)
         if (f.status != null) f.status!,
@@ -781,8 +781,11 @@ void main() {
     Submission current(Submission s) =>
         c.submissions.firstWhere((item) => item.id == s.id);
 
-    expect(submissionStatusOf(c, current(a)), SubmissionStatus.notRequested);
-    expect(submissionStatusOf(c, current(unlinked)), SubmissionStatus.unlinked);
+    expect(c.submissionState(current(a)).status, SubmissionStatus.notRequested);
+    expect(
+      c.submissionState(current(unlinked)).status,
+      SubmissionStatus.unlinked,
+    );
 
     Future<void> putResult(Submission s, {required bool checked}) =>
         c.saveResult(
@@ -808,13 +811,13 @@ void main() {
     await putResult(a, checked: false);
     await putResult(b, checked: true);
     await putResult(d, checked: true);
-    expect(submissionStatusOf(c, current(a)), SubmissionStatus.unchecked);
-    expect(submissionStatusOf(c, current(b)), SubmissionStatus.checked);
+    expect(c.submissionState(current(a)).status, SubmissionStatus.unchecked);
+    expect(c.submissionState(current(b)).status, SubmissionStatus.checked);
 
     // Graded status wins over a later unlinked key.
     await c.linkExamKey('Exam', null);
-    expect(submissionStatusOf(c, current(a)), SubmissionStatus.unchecked);
-    expect(submissionStatusOf(c, current(b)), SubmissionStatus.checked);
+    expect(c.submissionState(current(a)).status, SubmissionStatus.unchecked);
+    expect(c.submissionState(current(b)).status, SubmissionStatus.checked);
     await c.linkExamKey('Exam', c.keys.single.id);
 
     // Failure wins over a prior unchecked or checked result (and unlinked key).
@@ -826,8 +829,8 @@ void main() {
           s,
     ];
     await c.linkExamKey('Exam', null);
-    expect(submissionStatusOf(c, current(a)), SubmissionStatus.failed);
-    expect(submissionStatusOf(c, current(b)), SubmissionStatus.failed);
+    expect(c.submissionState(current(a)).status, SubmissionStatus.failed);
+    expect(c.submissionState(current(b)).status, SubmissionStatus.failed);
     await c.linkExamKey('Exam', c.keys.single.id);
 
     // Active sending and queued statuses win over failure, prior result, and unlinking.
@@ -838,9 +841,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     await c.linkExamKey('Exam', null);
-    expect(submissionStatusOf(c, current(a)), SubmissionStatus.sending);
-    expect(submissionStatusOf(c, current(b)), SubmissionStatus.sending);
-    expect(submissionStatusOf(c, current(d)), SubmissionStatus.queued);
+    expect(c.submissionState(current(a)).status, SubmissionStatus.sending);
+    expect(c.submissionState(current(b)).status, SubmissionStatus.sending);
+    expect(c.submissionState(current(d)).status, SubmissionStatus.queued);
 
     for (var i = 0; i < 3; i++) {
       for (var j = 0; j < 200 && provider.calls.length <= i; j++) {

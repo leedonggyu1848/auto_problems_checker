@@ -140,13 +140,18 @@ class AppController extends ChangeNotifier {
 
   Set<String> get _gradingIds => {
     for (final entry in _gradingQueue.stages.entries)
-      if (entry.value == GradingStatus.waiting ||
-          entry.value == GradingStatus.sending)
-        entry.key,
+      if (entry.value.isActive) entry.key,
   };
-  bool isGrading(String id) =>
-      _gradingQueue.stages[id] == GradingStatus.waiting ||
-      _gradingQueue.stages[id] == GradingStatus.sending;
+  bool isGrading(String id) => _gradingQueue.isActive(id);
+
+  SubmissionState submissionState(Submission s) => submissionStateOf(
+    s,
+    linked: keyFor(s) != null,
+    result: results.where((r) => r.id == s.id).firstOrNull,
+    stage: _gradingQueue.stages[s.id],
+    elapsed: sendingElapsed(s.id) ?? Duration.zero,
+  );
+
   GradingStatus gradingStatus(String id) {
     if (_gradingQueue.stages[id] case final stage?) return stage;
     if (submissions.any((s) => s.id == id && s.error != null)) {
@@ -894,9 +899,8 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  List<Submission> get readySubmissions => submissions
-      .where((s) => keyFor(s) != null && !isGraded(s) && !isGrading(s.id))
-      .toList();
+  List<Submission> get readySubmissions =>
+      submissions.where((s) => submissionState(s).readyForGrading).toList();
 
   Future<int> gradeAllReady({String? exam}) => gradeSubmissions([
     for (final s in readySubmissions)
@@ -937,10 +941,8 @@ class AppController extends ChangeNotifier {
     final waits = [
       for (final item in traces) item?.start(DiagnosticStage.queueWait),
     ];
-    if (_gradingIds.isEmpty) _gradingQueue.stages.clear();
-    for (final id in unique) {
-      _gradingQueue.stages[id] = GradingStatus.waiting;
-    }
+    _gradingQueue.enqueue(unique);
+    final pending = {...unique};
     notifyListeners();
     var failed = 0;
     // Set once a save fails: items not sent yet stay queued and are marked
@@ -954,19 +956,18 @@ class AppController extends ChangeNotifier {
         if (stopped) return;
         waits[i]?.succeed();
         final grading = item?.start(DiagnosticStage.grading);
-        _gradingQueue.stages[s.id] = GradingStatus.sending;
-        _gradingQueue.sendingSince[s.id] = clock();
+        _gradingQueue.markSending(s.id);
+        pending.remove(s.id);
         notifyListeners();
         try {
           await _gradeSubmission(s, keys[i], config, selectResult, item);
-          _gradingQueue.stages[s.id] = GradingStatus.completed;
+          _gradingQueue.markCompleted(s.id);
           grading?.succeed();
         } catch (_) {
-          _gradingQueue.stages[s.id] = GradingStatus.failed;
+          _gradingQueue.markFailed(s.id);
           failed++;
           grading?.fail(DiagnosticFailure.gradingFailed);
         } finally {
-          _gradingQueue.sendingSince.remove(s.id);
           final save = item?.start(DiagnosticStage.saveQueueStatus);
           try {
             await _save();
@@ -1000,10 +1001,9 @@ class AppController extends ChangeNotifier {
     } finally {
       for (var i = 0; i < targets.length; i++) {
         final id = targets[i].id;
-        if (isGrading(id)) {
+        if (pending.contains(id)) {
           waits[i]?.fail(DiagnosticFailure.interrupted);
-          _gradingQueue.stages[id] = GradingStatus.failed;
-          _gradingQueue.sendingSince.remove(id);
+          _gradingQueue.markFailed(id);
           // Keep interrupted batch entries visible with a retry action.
           submissions = [
             for (final s in submissions)

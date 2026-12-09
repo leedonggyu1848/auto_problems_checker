@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleURLTypes</key>
-	<array><dict><key>CFBundleURLSchemes</key><array><string>wordmark-drive-unconfigured</string></array></dict></array>
+	<array><dict><key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.358382509615-nc2e0t2qai2q7na27a3riv575f6d4776</string></array></dict></array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>

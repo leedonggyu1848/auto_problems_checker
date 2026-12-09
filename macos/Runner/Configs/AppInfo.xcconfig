@@ -12,3 +12,10 @@ PRODUCT_BUNDLE_IDENTIFIER = com.wordmark.wordmark
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.wordmark. All rights reserved.
+
+// Team-signed builds enable Google Sign-In keychain sharing.
+WORDMARK_TEAM_SUFFIX_ = Local
+WORDMARK_SUFFIX_Local =
+WORDMARK_SUFFIX_Signed = Drive
+WORDMARK_TEAM_KIND = $(WORDMARK_TEAM_SUFFIX_$(DEVELOPMENT_TEAM):default=Signed)
+WORDMARK_DRIVE_ENTITLEMENTS = $(WORDMARK_SUFFIX_$(WORDMARK_TEAM_KIND))

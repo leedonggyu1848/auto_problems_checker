@@ -12,9 +12,11 @@ import 'widgets.dart';
 class SettingsScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onApiSettings;
+  final VoidCallback? onUsage;
   const SettingsScreen({
     required this.controller,
     required this.onApiSettings,
+    this.onUsage,
     super.key,
   });
 
@@ -107,6 +109,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('API 설정'),
               trailing: const Icon(Icons.chevron_right),
               onTap: widget.onApiSettings,
+            ),
+            ListTile(
+              title: const Text('토큰 사용량'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: widget.onUsage,
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/photo_export.dart';
+import '../app_controller.dart';
 
 const ink = Color(0xff20362d),
     mutedInk = Color(0xff6b7a70),
@@ -306,10 +307,69 @@ class TwoColumns extends StatelessWidget {
   );
 }
 
+Future<bool> restoreArchivedPhotos(
+  BuildContext context,
+  AppController controller,
+  Iterable<String> paths, {
+  bool prompt = true,
+  bool inDialog = false,
+  Future<bool> Function()? closeEditor,
+}) async {
+  final archive = controller.archive;
+  final missing = paths.where(archive.stored).toSet();
+  if (missing.isEmpty) return true;
+  try {
+    await archive.drive.initialize();
+    if (!context.mounted) return false;
+    if (archive.drive.account == null) {
+      if (await confirm(
+            context,
+            title: 'Google Drive 연결 필요',
+            body: '사진을 보관한 계정을 연결하세요.',
+            action: '사진 보관',
+          ) &&
+          context.mounted) {
+        if (closeEditor != null && !await closeEditor()) return false;
+        if (inDialog && context.mounted) Navigator.pop(context);
+        controller.openPhotoArchive?.call();
+      }
+      return false;
+    }
+    if (prompt &&
+        !await confirm(
+          context,
+          title: '보관한 사진 내려받기',
+          body: '사진 ${missing.length}장을 내려받은 뒤 계속합니다.',
+          action: '내려받기',
+        )) {
+      return false;
+    }
+    for (final path in missing) {
+      await controller.transferPhoto(path, upload: false);
+    }
+    return true;
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is FormatException ? e.message : '사진을 내려받지 못했습니다.'),
+        ),
+      );
+    }
+    return false;
+  }
+}
+
 class OriginalViewer extends StatefulWidget {
   final List<String> paths;
   final String exportName;
-  const OriginalViewer(this.paths, {this.exportName = '사진', super.key});
+  final AppController? controller;
+  const OriginalViewer(
+    this.paths, {
+    this.controller,
+    this.exportName = '사진',
+    super.key,
+  });
   @override
   State<OriginalViewer> createState() => _OriginalViewerState();
 }
@@ -321,6 +381,20 @@ class _OriginalViewerState extends State<OriginalViewer> {
   var page = 0;
   var _exporting = false;
   String? _exportMessage;
+
+  Future<void> _restore({bool save = false}) async {
+    setState(() => _exporting = true);
+    final restored = await restoreArchivedPhotos(
+      context,
+      widget.controller!,
+      widget.paths,
+      prompt: save,
+      inDialog: true,
+    );
+    if (!mounted) return;
+    setState(() => _exporting = false);
+    if (restored && save) await _export(_PhotoExport.saveAll);
+  }
 
   Future<void> _export(_PhotoExport action) async {
     if (_exporting) return;
@@ -351,6 +425,9 @@ class _OriginalViewerState extends State<OriginalViewer> {
   @override
   Widget build(BuildContext context) {
     final count = widget.paths.length;
+    final archived = widget.paths
+        .where((p) => widget.controller?.archive.stored(p) ?? false)
+        .toSet();
     return Dialog(
       child: SizedBox(
         width: 1000,
@@ -382,7 +459,7 @@ class _OriginalViewerState extends State<OriginalViewer> {
                   ],
                   PopupMenuButton<_PhotoExport>(
                     key: _exportMenu,
-                    enabled: count > 0 && !_exporting,
+                    enabled: count > 0 && !_exporting && archived.isEmpty,
                     tooltip: '사진 내보내기',
                     icon: const Icon(Icons.ios_share),
                     onSelected: _export,
@@ -427,6 +504,25 @@ class _OriginalViewerState extends State<OriginalViewer> {
             Expanded(
               child: count == 0
                   ? const Center(child: Text('원본 사진을 열 수 없습니다.'))
+                  : archived.contains(widget.paths[page])
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Drive에 보관됨'),
+                          TextButton(
+                            onPressed: _exporting ? null : () => _restore(),
+                            child: Text('내려받기 ${archived.length}장'),
+                          ),
+                          TextButton(
+                            onPressed: _exporting
+                                ? null
+                                : () => _restore(save: true),
+                            child: const Text('내려받아 모두 저장'),
+                          ),
+                        ],
+                      ),
+                    )
                   : InteractiveViewer(
                       key: ValueKey(page),
                       minScale: .5,

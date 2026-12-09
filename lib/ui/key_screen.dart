@@ -146,6 +146,11 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
   /// added to or removed like new ones.
   Future<void> edit(String exam, List<String> paths, {String? sheetId}) async {
     if (!await _confirmReplace()) return;
+    if (!mounted ||
+        !await restoreArchivedPhotos(context, widget.controller, paths) ||
+        !mounted) {
+      return;
+    }
     final loaded = await widget.controller.run('사진 불러오는 중', () async {
       return [for (final p in paths) await File(p).readAsBytes()];
     });
@@ -459,6 +464,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                         context: context,
                         builder: (_) => OriginalViewer(
                           k.imagePaths,
+                          controller: widget.controller,
                           exportName: '${k.name}_답안지',
                         ),
                       ),

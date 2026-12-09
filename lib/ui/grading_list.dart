@@ -182,6 +182,14 @@ class _GradingListState extends State<GradingList> {
     final targets = chosen.where((s) => c.submissionState(s).canGrade).toList();
     final photos = targets.fold<int>(0, (n, s) => n + s.imagePaths.length);
     if (!await confirmSend(photos)) return;
+    if (!mounted ||
+        !await restoreArchivedPhotos(
+          context,
+          c,
+          targets.expand((s) => s.imagePaths),
+        )) {
+      return;
+    }
     c.requestGrading([for (final s in targets) s.id]);
     if (mounted) setState(() => selected.removeAll(targets.map((s) => s.id)));
   }
@@ -198,12 +206,23 @@ class _GradingListState extends State<GradingList> {
   Future<void> gradeOne(Submission s) async {
     if (!await confirmSend(s.imagePaths.length)) return;
     final c = widget.controller;
+    if (!mounted || !await restoreArchivedPhotos(context, c, s.imagePaths)) {
+      return;
+    }
     c.requestGrading([s.id]);
   }
 
   Future<void> gradeMany(List<Submission> ready, {String? exam}) async {
     final photos = ready.fold<int>(0, (n, s) => n + s.imagePaths.length);
     if (!await confirmSend(photos)) return;
+    if (!mounted ||
+        !await restoreArchivedPhotos(
+          context,
+          widget.controller,
+          ready.expand((s) => s.imagePaths),
+        )) {
+      return;
+    }
     widget.controller.requestGrading([for (final s in ready) s.id]);
   }
 
@@ -1207,7 +1226,9 @@ class _StudentRow extends StatelessWidget {
     final state = states[s.id]!;
     final statusTooltip = _statusLabel(state);
     final rowStatus = _rowStatusText(state);
-    final icon = _statusIcon(state.status);
+    final icon = s.imagePaths.isNotEmpty && s.imagePaths.every(c.archive.stored)
+        ? Icons.cloud_outlined
+        : _statusIcon(state.status);
     final color = _statusColor(state.status);
     final shortDate = formatDate(s.savedAt);
     final fullDate = formatDate(s.savedAt, includeTime: true);
@@ -1383,6 +1404,7 @@ class _StudentRow extends StatelessWidget {
                     context: context,
                     builder: (_) => OriginalViewer(
                       s.imagePaths,
+                      controller: c,
                       exportName: '${s.student}_채점지',
                     ),
                   ),

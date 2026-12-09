@@ -59,12 +59,22 @@ void main() {
       final text = keyTextPrompt('1. apple');
       expect(text, contains('<answer_key>\n1. apple\n</answer_key>'));
       expect(text, isNot(contains('{{')));
+      // Answer keys are transcribed, never decided: a missing answer is left
+      // as printed and flagged in review (which blocks saving the key), with
+      // any guess offered only there. No marker can clash with printed blanks.
+      for (final key in [keyPromptTemplate, keyTextPromptTemplate]) {
+        expect(key, contains('정답을 직접 판단하지 마세요'));
+        expect(key, contains('그대로 두고, "review"에'));
+        expect(key, contains('추정:'));
+        expect(key, isNot(contains('____')));
+      }
+      expect(studentPromptTemplate, isNot(contains('____')));
       final one = studentPrompt({'items': []});
-      expect(one, contains('below.\n\nRules:'));
+      expect(one, contains('채점합니다.\n\n규칙:'));
       expect(one, endsWith('Reference:\n{"items":[]}\n'));
       expect(
         studentPrompt({'items': []}, 2),
-        contains('The 2 images are consecutive pages'),
+        contains('사진 2장은 같은 답안지의 연속된 페이지'),
       );
     });
 

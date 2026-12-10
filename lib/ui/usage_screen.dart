@@ -87,7 +87,7 @@ class _UsageScreenState extends State<UsageScreen> {
                     icon: const Icon(Icons.arrow_back, semanticLabel: '뒤로'),
                   ),
                 ),
-          action: SegmentedButton<int>(
+          action: WorkspaceSegments<int>(
             segments: const [
               ButtonSegment(value: 7, label: Text('7일')),
               ButtonSegment(value: 30, label: Text('30일')),
@@ -127,8 +127,7 @@ class _UsageScreenState extends State<UsageScreen> {
                       '날짜별 토큰',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    SegmentedButton<bool>(
-                      showSelectedIcon: false,
+                    WorkspaceSegments<bool>(
                       segments: const [
                         ButtonSegment(
                           value: false,

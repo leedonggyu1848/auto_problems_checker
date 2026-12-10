@@ -10,6 +10,7 @@ import '../domain/models.dart';
 import 'json_view.dart';
 import 'reference_editor.dart';
 import 'widgets.dart' show photoPreviewError, restoreArchivedPhotos;
+import 'workspace_theme.dart';
 
 /// Review of an extracted sheet: the photos or typed text beside the
 /// editable reference.
@@ -117,6 +118,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
         canKeep && e.items.isNotEmpty && !e.items.any((i) => i.needsReview);
     final choice = await showDialog<_Close>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => AlertDialog(
         title: const Text('변경 내용이 있습니다'),
         content: Text(

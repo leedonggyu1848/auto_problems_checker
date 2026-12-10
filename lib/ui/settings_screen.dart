@@ -49,6 +49,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _chooseCaptureMethod() async {
     final method = await showDialog<CaptureMethod>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => SimpleDialog(
         title: const Text('기본 촬영 방식'),
         children: [
@@ -67,6 +68,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _editPrompt(PromptKind kind) => showDialog<void>(
     context: context,
+    animationStyle: WorkspaceMotion.dialog(context),
     barrierDismissible: false,
     builder: (_) =>
         PromptEditorDialog(controller: widget.controller, kind: kind),

@@ -45,10 +45,11 @@ class GradingList extends StatefulWidget {
   /// Opens a submission's photos for cropping and other edits.
   final void Function(Submission) onEdit;
   final ValueChanged<String>? onOpenExam;
-  final VoidCallback? onBackFromExam;
+  final VoidCallback? onBackFromExam, onAddSubmission;
   const GradingList({
     this.onOpenExam,
     this.onBackFromExam,
+    this.onAddSubmission,
     required this.controller,
     required this.onResult,
     required this.onSettings,
@@ -254,6 +255,7 @@ class _GradingListState extends State<GradingList> {
           '사진 ${photos.length}장도 함께 삭제합니다.'
           '${graded > 0 ? '\n채점 결과 $graded건도 함께 삭제합니다.' : ''}',
       action: '삭제',
+      destructive: true,
     );
     if (yes != true || !mounted) return;
     final deleted = await c.run(
@@ -316,6 +318,7 @@ class _GradingListState extends State<GradingList> {
           ? '채점 결과와 사진 ${photos.length}장도 함께 삭제합니다.'
           : '사진 ${photos.length}장도 함께 삭제합니다.',
       action: '삭제',
+      destructive: true,
     );
     if (yes != true) return;
     await c.run(
@@ -609,6 +612,11 @@ class _GradingListState extends State<GradingList> {
           child: Column(
             children: [
               Text(message, textAlign: TextAlign.center),
+              if (!registered && widget.onAddSubmission != null)
+                TextButton(
+                  onPressed: widget.onAddSubmission,
+                  child: const Text('학생 답안 저장'),
+                ),
               if (registered)
                 TextButton(
                   onPressed: () => setState(() {
@@ -815,12 +823,12 @@ class _ExamRow extends StatelessWidget {
     ];
     const meta = TextStyle(color: mutedInk, fontSize: 13);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: selected ? selectedFill : Colors.white,
+        color: selected ? selectedFill : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: selected ? green : neutralBorder),
+          side: BorderSide.none,
         ),
         child: InkWell(
           onTap: onTap,
@@ -829,7 +837,7 @@ class _ExamRow extends StatelessWidget {
             selected: selected,
             child: Padding(
               padding: EdgeInsets.symmetric(
-                vertical: pending ? 9 : 7,
+                vertical: pending ? 12 : 10,
                 horizontal: 12,
               ),
               child: Column(
@@ -844,9 +852,11 @@ class _ExamRow extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '$studentCount명 · ${formatDate(latestSave)}',
-                        style: meta,
+                      Flexible(
+                        child: Text(
+                          '$studentCount명 · ${formatDate(latestSave)}',
+                          style: meta,
+                        ),
                       ),
                     ],
                   ),
@@ -1421,6 +1431,7 @@ class _StudentRow extends StatelessWidget {
                 actionButton,
               ],
               PopupMenuButton<String>(
+                popUpAnimationStyle: WorkspaceMotion.menu(context),
                 tooltip: '더 보기',
                 icon: Icon(
                   Icons.more_vert,
@@ -1435,6 +1446,7 @@ class _StudentRow extends StatelessWidget {
                 onSelected: (v) => switch (v) {
                   'error' => showDialog<void>(
                     context: context,
+                    animationStyle: WorkspaceMotion.dialog(context),
                     builder: (dialogContext) => AlertDialog(
                       title: Text('${s.student} · ${s.attempt}회차 실패 사유'),
                       content: SelectableText((state as Failed).error),
@@ -1448,6 +1460,7 @@ class _StudentRow extends StatelessWidget {
                   ),
                   'photos' => showDialog<void>(
                     context: context,
+                    animationStyle: WorkspaceMotion.dialog(context),
                     builder: (_) => OriginalViewer(
                       s.imagePaths,
                       controller: c,
@@ -1498,18 +1511,25 @@ class _StudentRow extends StatelessWidget {
       color: mutedInk,
       fontSize: 12,
     );
-    final row = Row(
-      children: [
-        Flexible(
-          child: Text(
-            _narrowStatusText(state),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: statusStyle,
-          ),
-        ),
-        Text(' · $shortDate', style: dateStyle),
-      ],
+    final row = LayoutBuilder(
+      builder: (context, box) {
+        final status = Text(
+          _narrowStatusText(state),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: statusStyle,
+        );
+        final date = Text(' · $shortDate', style: dateStyle);
+        if (box.maxWidth < MediaQuery.textScalerOf(context).scale(108)) {
+          return Wrap(children: [status, date]);
+        }
+        return Row(
+          children: [
+            Flexible(child: status),
+            date,
+          ],
+        );
+      },
     );
     if (state is Failed && state.error.trim().isNotEmpty) {
       return Tooltip(message: state.error, child: row);
@@ -1543,7 +1563,7 @@ class _StudentRow extends StatelessWidget {
       );
     }
     if (canSend) {
-      return FilledButton(
+      return TextButton(
         style: compact,
         onPressed: onGrade,
         child: Text(state is Failed ? '재전송' : '채점'),
@@ -1728,10 +1748,11 @@ Widget _foldToggle(
     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
     child: Row(
       children: [
-        Icon(
-          open ? Icons.expand_more : Icons.chevron_right,
-          size: 20,
-          color: mutedInk,
+        AnimatedRotation(
+          turns: open ? .25 : 0,
+          duration: WorkspaceMotion.time(context, open ? 180 : 140),
+          curve: WorkspaceMotion.settle,
+          child: const Icon(Icons.chevron_right, size: 20, color: mutedInk),
         ),
         const SizedBox(width: 4),
         Text(

@@ -246,6 +246,7 @@ class CaptureScreenState extends State<CaptureScreen>
           onPressed: () => selectView(true),
         ),
       ),
+      snackBarAnimationStyle: WorkspaceMotion.dialog(context),
     );
   }
 
@@ -258,7 +259,7 @@ class CaptureScreenState extends State<CaptureScreen>
       children: [
         PageHeading(
           '채점하기',
-          action: SegmentedButton<bool>(
+          action: WorkspaceSegments<bool>(
             segments: [
               const ButtonSegment(
                 value: false,
@@ -283,6 +284,7 @@ class CaptureScreenState extends State<CaptureScreen>
             onEdit: edit,
             onOpenExam: widget.onOpenExam,
             onBackFromExam: widget.onBackFromExam,
+            onAddSubmission: () => selectView(false),
           )
         else ...[
           if (hasInput && c.draftError == null)
@@ -324,7 +326,16 @@ class CaptureScreenState extends State<CaptureScreen>
               enabled: editing == null,
               onSubmitted: (_) => pages.isNotEmpty ? save() : null,
             ),
-            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+      Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('답안 사진', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+
             Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -344,27 +355,15 @@ class CaptureScreenState extends State<CaptureScreen>
                   ),
               ],
             ),
-          ],
-        ),
-      ),
-      Panel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (pages.isEmpty)
-              const SizedBox(
-                height: 240,
-                child: Center(
-                  child: Icon(
-                    Icons.image_outlined,
-                    size: 48,
-                    color: Color(0xffb7c0b9),
-                  ),
-                ),
-              )
-            else
-              pageEditor(),
+            if (pages.isNotEmpty) ...[const SizedBox(height: 16), pageEditor()],
             const SizedBox(height: 18),
+            if (editing == null) ...[
+              Text(
+                '사진은 기기에 저장하고, 채점을 요청할 때 전송해요.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
               child: editing != null
@@ -386,7 +385,7 @@ class CaptureScreenState extends State<CaptureScreen>
                   : FilledButton(
                       onPressed: pages.isNotEmpty ? save : null,
                       child: Text(
-                        pages.length > 1 ? '사진 ${pages.length}장 저장' : '저장',
+                        pages.isEmpty ? '사진 저장' : '사진 ${pages.length}장 저장',
                       ),
                     ),
             ),

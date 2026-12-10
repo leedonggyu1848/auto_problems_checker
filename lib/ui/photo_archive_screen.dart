@@ -988,13 +988,12 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PageHeading('사진 보관', action: accountButton()),
-        SegmentedButton<bool>(
+        WorkspaceSegments<bool>(
           segments: const [
             ButtonSegment(value: true, label: Text('기기 → Drive')),
             ButtonSegment(value: false, label: Text('Drive → 기기')),
           ],
           selected: {upload},
-          showSelectedIcon: false,
           onSelectionChanged: locked
               ? null
               : (v) => setState(() {

@@ -210,8 +210,6 @@ class AppController extends ChangeNotifier {
   Map<String, String> examKeys = {};
 
   /// Whether the grading tab shows the grading list instead of the save form.
-  /// Changes are announced so the app shell can record them for back
-  /// navigation.
   bool get gradingView => _gradingView;
   set gradingView(bool value) {
     if (_gradingView == value) return;

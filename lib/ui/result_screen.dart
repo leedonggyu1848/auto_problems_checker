@@ -8,10 +8,12 @@ import 'widgets.dart';
 class ResultScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onNext;
+  final VoidCallback? onDeleted;
   final EdgeInsets padding;
   const ResultScreen({
     required this.controller,
     required this.onNext,
+    this.onDeleted,
     this.padding = const EdgeInsets.all(16),
     super.key,
   });
@@ -101,8 +103,7 @@ class _ResultScreenState extends State<ResultScreen> {
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('삭제됨')));
-      // Nothing is left to show here; results open from the grading list.
-      widget.onNext();
+      (widget.onDeleted ?? widget.onNext)();
     }
   }
 

@@ -26,7 +26,15 @@ class CaptureScreen extends StatefulWidget {
   final DocumentPhotoScanner? scanner;
   final KeyPhotoPicker? photoPicker;
   final VoidCallback onResult, onSettings;
+  final ValueChanged<bool>? onSelectView;
+  final ValueChanged<String>? onOpenExam, onOpenEdit;
+  final VoidCallback? onCloseEdit, onBackFromExam;
   const CaptureScreen({
+    this.onSelectView,
+    this.onOpenExam,
+    this.onOpenEdit,
+    this.onCloseEdit,
+    this.onBackFromExam,
     required this.controller,
     this.initialExamName,
     this.scanner,
@@ -36,10 +44,10 @@ class CaptureScreen extends StatefulWidget {
     super.key,
   });
   @override
-  State<CaptureScreen> createState() => _CaptureScreenState();
+  State<CaptureScreen> createState() => CaptureScreenState();
 }
 
-class _CaptureScreenState extends State<CaptureScreen>
+class CaptureScreenState extends State<CaptureScreen>
     with PhotoEditor<CaptureScreen> {
   @override
   AppController get editorApp => widget.controller;
@@ -149,7 +157,7 @@ class _CaptureScreenState extends State<CaptureScreen>
     });
     if (loaded == null || !mounted) return;
     change(() {
-      c.gradingView = false;
+      if (widget.onOpenEdit == null) c.gradingView = false;
       editing = s;
       exam.text = s.exam;
       student.text = s.student;
@@ -158,15 +166,32 @@ class _CaptureScreenState extends State<CaptureScreen>
         ..addAll(loaded);
       shown = 0;
     });
+    widget.onOpenEdit?.call(s.id);
   }
 
-  void cancelEdit() => change(() {
+  void selectView(bool list) {
+    if (widget.onSelectView case final callback?) {
+      callback(list);
+    } else {
+      change(() => widget.controller.gradingView = list);
+    }
+  }
+
+  void cancelEdit() {
+    if (widget.onCloseEdit case final close?) {
+      close();
+    } else {
+      clearEdit();
+      selectView(true);
+    }
+  }
+
+  void clearEdit() => change(() {
     editing = null;
     pages.clear();
     shown = 0;
     student.clear();
     defaultExam = exam.text;
-    widget.controller.gradingView = true;
   });
 
   /// Saves the edited photos over the submission being edited. A graded
@@ -216,7 +241,7 @@ class _CaptureScreenState extends State<CaptureScreen>
         persist: false,
         action: SnackBarAction(
           label: '채점 목록',
-          onPressed: () => change(() => c.gradingView = true),
+          onPressed: () => selectView(true),
         ),
       ),
     );
@@ -245,9 +270,7 @@ class _CaptureScreenState extends State<CaptureScreen>
               ),
             ],
             selected: {c.gradingView},
-            onSelectionChanged: (v) => change(() {
-              c.gradingView = v.first;
-            }),
+            onSelectionChanged: (v) => selectView(v.first),
           ),
         ),
         if (c.gradingView)
@@ -256,6 +279,8 @@ class _CaptureScreenState extends State<CaptureScreen>
             onResult: widget.onResult,
             onSettings: widget.onSettings,
             onEdit: edit,
+            onOpenExam: widget.onOpenExam,
+            onBackFromExam: widget.onBackFromExam,
           )
         else ...[
           if (hasInput && c.draftError == null)

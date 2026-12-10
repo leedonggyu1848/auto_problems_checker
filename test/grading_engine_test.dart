@@ -1,3 +1,4 @@
+import 'package:wordmark/ui/workspace_theme.dart' show failureColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wordmark/domain/grading_engine.dart';
 import 'package:material_ui/material_ui.dart';
@@ -209,7 +210,20 @@ void main() {
           question: question,
           wrongParts: wrong,
         );
-    bool red(TextSpan s) => s.style?.color == const Color(0xffc62828);
+    bool red(TextSpan s) => s.style?.color == failureColor;
+    test('reference emphasizes only the replacement in matching context', () {
+      const sample = GradeItem(
+        index: 1,
+        expected: 'I saw her.',
+        read: 'I see her.',
+        wrongParts: ['see'],
+        automaticCorrect: false,
+      );
+      final spans = referenceSpans(sample);
+      expect(spans.map((span) => span.text), ['I ', 'saw', ' her.']);
+      expect(spans[1].style?.fontWeight, FontWeight.bold);
+      expect(referenceSpans(item('I see her.', ['see'])).single.style, isNull);
+    });
     test('only the marked part is red', () {
       final spans = answerSpans(item('recieve', ['ie']));
       expect(spans.map((s) => s.text), ['rec', 'ie', 've']);

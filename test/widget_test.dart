@@ -672,7 +672,7 @@ void main() {
       expect(tester.getRect(bar).left, pane.left);
       expect(tester.getRect(bar).right, pane.right);
       // The actions start exactly where the centered content column starts.
-      final contentLeft = pane.left + (pane.width - 1200) / 2;
+      final contentLeft = pane.left + (pane.width - 760) / 2;
       final questions = find
           .ancestor(of: find.text('오답 2'), matching: find.byType(Panel))
           .last;
@@ -736,7 +736,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Day 1'));
       await tester.pumpAndSettle();
-      expect(find.text('전체 채점 1'), findsOneWidget);
+      expect(find.text('전체 채점 1'), findsNothing);
+      expect(find.text('채점 1'), findsOneWidget);
       expect(find.text('서연'), findsOneWidget);
       expect(find.text('결과'), findsOneWidget);
       expect(find.text('2명'), findsOneWidget);

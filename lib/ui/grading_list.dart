@@ -39,6 +39,7 @@ String elapsedLabel(Duration d) {
 /// Saved answers grouped by exam: each exam links one answer key, and
 /// grading is sent per student or for a whole exam.
 class GradingList extends StatefulWidget {
+  final Widget? heading;
   final AppController controller;
   final VoidCallback onResult, onSettings;
 
@@ -47,6 +48,7 @@ class GradingList extends StatefulWidget {
   final ValueChanged<String>? onOpenExam;
   final VoidCallback? onBackFromExam, onAddSubmission;
   const GradingList({
+    this.heading,
     this.onOpenExam,
     this.onBackFromExam,
     this.onAddSubmission,
@@ -517,6 +519,7 @@ class _GradingListState extends State<GradingList> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!phoneDetail && widget.heading != null) widget.heading!,
             if (phoneDetail)
               TextButton.icon(
                 icon: const Icon(Icons.arrow_back),
@@ -543,10 +546,11 @@ class _GradingListState extends State<GradingList> {
               _filters(counts, c),
               const SizedBox(height: 16),
             ],
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _listActions(ready, c, gradable, deletable, exportable),
-            ),
+            if (!phoneDetail || selected.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _listActions(ready, c, gradable, deletable, exportable),
+              ),
             if (exams.isEmpty)
               _emptyResults(hasSearch: query.isNotEmpty)
             else if (filtered) ...[
@@ -1032,8 +1036,9 @@ class _ExamGroup extends StatelessWidget {
           );
         }
         return Panel(
+          flat: narrow,
           padding: narrow
-              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
+              ? const EdgeInsets.symmetric(vertical: 12)
               : const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

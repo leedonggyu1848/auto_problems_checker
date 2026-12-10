@@ -614,7 +614,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
+    expect(find.text('Kim · 1회차'), findsOneWidget);
+    expect(find.text('Exam'), findsWidgets);
     expect(find.text('확인 전 1'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Lee'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Park'), findsNothing);
@@ -672,7 +673,8 @@ void main() {
     await tester.pump();
     expect(c.results.firstWhere((r) => r.id == 'a').checked, isTrue);
     expect(c.current!.id, 'b');
-    expect(find.text('Exam · Lee · 1회차'), findsOneWidget);
+    expect(find.text('Lee · 1회차'), findsOneWidget);
+    expect(find.text('Exam'), findsWidgets);
     expect(find.text('확인 전 0'), findsOneWidget);
     expect(find.text('확인 전 답안이 없습니다.'), findsOneWidget);
     expect(find.textContaining('다음 학생:'), findsNothing);
@@ -705,7 +707,8 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Kim'));
     await tester.pump();
     expect(c.current!.id, 'a');
-    expect(find.text('Exam · Kim · 1회차'), findsOneWidget);
+    expect(find.text('Kim · 1회차'), findsOneWidget);
+    expect(find.text('Exam'), findsWidgets);
     expect(find.widgetWithText(FilledButton, '확인 · 다음 Lee'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

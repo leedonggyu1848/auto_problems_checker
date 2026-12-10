@@ -22,7 +22,7 @@ class ResultScreen extends StatefulWidget {
   State<ResultScreen> createState() => _ResultScreenState();
 }
 
-const _maxContentWidth = 1200.0;
+const _maxContentWidth = 760.0;
 
 class _ResultScreenState extends State<ResultScreen> {
   final selected = <int>{};
@@ -302,8 +302,14 @@ class _ResultScreenState extends State<ResultScreen> {
 
     final unsure = !i.correct && i.uncertainty != null;
     final note = i.correct ? null : i.uncertainty ?? i.reason;
-    final body = Theme.of(context).textTheme.bodyLarge
-        ?.copyWith(color: ink, height: 1.5);
+    final separatePrompt = i.question.isNotEmpty && i.question != i.expected;
+    const manuscript = TextStyle(
+      fontFamily: 'Georgia',
+      fontFamilyFallback: ['Noto Serif', 'serif'],
+      fontSize: 21,
+      height: 1.4,
+      color: ink,
+    );
     return Semantics(
       label:
           '${i.index}번 ${i.correct
@@ -316,31 +322,12 @@ class _ResultScreenState extends State<ResultScreen> {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
-          color: on
-              ? const Color(0xffe8f0e3)
-              : i.correct
-              ? correctFill
-              : unsure
-              ? unsureFill
-              : wrongFill,
-          shape: RoundedRectangleBorder(
-            side: BorderSide(
-              color: on
-                  ? green
-                  : i.correct
-                  ? neutralBorder
-                  : unsure
-                  ? reviewColor
-                  : failureColor,
-              width: on || !i.correct ? 1.5 : 1,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
+          color: on ? selectedFill : Colors.transparent,
+          shape: const Border(top: BorderSide(color: neutralBorder)),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
             onTap: toggle,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -395,18 +382,76 @@ class _ResultScreenState extends State<ResultScreen> {
                         _originalButton(context, result),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text.rich(TextSpan(style: body, children: questionSpans(i))),
-                  const SizedBox(height: 8),
-                  if (i.expected != i.question)
-                    Text(
-                      '정답 ${i.expected}',
-                      style: const TextStyle(color: correctColor, fontSize: 13),
+                  const Text(
+                    '학생 답안',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: mutedInk,
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  Text.rich(
+                    TextSpan(
+                      style: manuscript,
+                      children: separatePrompt
+                          ? questionSpans(i)
+                          : answerSpans(i),
+                    ),
+                  ),
+                  if (i.expected.isNotEmpty &&
+                      (!i.correct || i.expected != i.read)) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.subdirectory_arrow_right,
+                            color: correctionInk,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '채점 기준',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: correctionInk,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text.rich(
+                                TextSpan(children: referenceSpans(i)),
+                                style: const TextStyle(
+                                  fontFamily: 'Georgia',
+                                  fontFamilyFallback: ['Noto Serif', 'serif'],
+                                  fontSize: 18,
+                                  height: 1.4,
+                                  color: correctionInk,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (note != null)
-                    Text(
-                      note,
-                      style: const TextStyle(color: reviewColor, fontSize: 13),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        note,
+                        style: const TextStyle(
+                          color: mutedInk,
+                          fontSize: 14,
+                          height: 1.45,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -504,6 +549,8 @@ class _ResultScreenState extends State<ResultScreen> {
     GradeResult r, {
     Widget? check,
   }) => Panel(
+    flat: true,
+    padding: EdgeInsets.zero,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -604,20 +651,58 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget _scoreSummary(
     GradeResult r,
     ({int correct, int incorrect, int uncertain}) counts,
-  ) => SummaryCards(
-    [
-      (label: '점수', value: '${r.score.toStringAsFixed(0)}점', note: null),
-      (label: 'O 정답', value: '${counts.correct}', note: null),
-      (label: 'X 오답', value: '${counts.incorrect}', note: null),
-      (label: StatusLabel.uncertain, value: '${counts.uncertain}', note: null),
-    ],
-    valueSize: 26,
-    primaryLabel: '점수',
-    labelTips: {
-      if (counts.uncertain > 0)
-        '점수': '${StatusLabel.uncertain} ${counts.uncertain}개는 0점으로 계산됩니다',
-    },
-  );
+  ) {
+    final tip = '${StatusLabel.uncertain} ${counts.uncertain}개는 0점으로 계산됩니다';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final (label, value) in [
+            ('점수', '${r.score.toStringAsFixed(0)}점'),
+            ('O 정답', '${counts.correct}'),
+            ('X 오답', '${counts.incorrect}'),
+            (StatusLabel.uncertain, '${counts.uncertain}'),
+          ])
+            Panel(
+              flat: true,
+              padding: EdgeInsets.zero,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(fontSize: 12, color: mutedInk),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: label == '점수' ? 20 : 14,
+                      fontWeight: FontWeight.w600,
+                      color: ink,
+                    ),
+                  ),
+                  if (label == '점수' && counts.uncertain > 0)
+                    Tooltip(
+                      message: tip,
+                      excludeFromSemantics: true,
+                      child: Icon(
+                        Icons.info_outline,
+                        size: 14,
+                        color: mutedInk,
+                        semanticLabel: tip,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   /// The title with the way back and, for a saved result, a menu holding
   /// 결과 삭제, kept away from the questions being reviewed.
@@ -625,29 +710,43 @@ class _ResultScreenState extends State<ResultScreen> {
     GradeResult r,
     AppController c, {
     required bool saved,
-  }) => PageHeading(
-    [r.exam, r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
-    action: Row(
-      mainAxisSize: MainAxisSize.min,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
-        if (saved)
-          PopupMenuButton<String>(
-            popUpAnimationStyle: WorkspaceMotion.menu(context),
-            tooltip: '더 보기',
-            onSelected: (v) {
-              if (v == 'delete') deleteCurrent(r);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'delete',
-                child: ListTile(
-                  leading: Icon(Icons.delete_outline),
-                  title: Text('결과 삭제'),
-                ),
+        Row(
+          children: [
+            TextButton.icon(
+              onPressed: widget.onNext,
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: const Text('채점 목록'),
+            ),
+            const Spacer(),
+            if (saved)
+              PopupMenuButton<String>(
+                popUpAnimationStyle: WorkspaceMotion.menu(context),
+                tooltip: '더 보기',
+                onSelected: (v) {
+                  if (v == 'delete') deleteCurrent(r);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('결과 삭제'),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+          ],
+        ),
+        Text(r.exam, style: Theme.of(context).textTheme.bodySmall),
+        Text(
+          [r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
       ],
     ),
   );
@@ -745,22 +844,23 @@ List<InlineSpan> questionSpans(GradeItem i) {
 /// When the wrong parts are unknown or cannot be placed for sure, the whole
 /// answer is red rather than a guessed part.
 List<TextSpan> answerSpans(GradeItem i) {
-  const wrong = TextStyle(
-    color: failureColor,
-    fontWeight: FontWeight.bold,
+  final markColor = i.uncertainty == null ? failureColor : reviewColor;
+  final wrong = TextStyle(
+    color: markColor,
+    fontWeight: FontWeight.w600,
     decoration: TextDecoration.underline,
-    decorationColor: failureColor,
+    decorationColor: markColor,
+    decorationStyle: i.uncertainty == null
+        ? TextDecorationStyle.solid
+        : TextDecorationStyle.dotted,
   );
-  const plain = TextStyle(
-    fontWeight: FontWeight.bold,
-    decoration: TextDecoration.underline,
-  );
+  const plain = TextStyle(color: ink);
   final read = i.read.trim();
   if (i.correct && (read.isEmpty || read == '[blank]')) {
     return const [TextSpan(text: '(정답으로 판정됨)', style: plain)];
   }
   if (read.isEmpty || read == '[blank]') {
-    return const [TextSpan(text: '(빈칸)', style: wrong)];
+    return [TextSpan(text: '(빈칸)', style: wrong)];
   }
   if (i.correct) return [TextSpan(text: read, style: plain)];
   final marked = wrongMarks(i);
@@ -779,6 +879,38 @@ List<TextSpan> answerSpans(GradeItem i) {
     }
   }
   return spans;
+}
+
+/// Emphasize a replacement only when the unchanged context matches exactly.
+List<TextSpan> referenceSpans(GradeItem item) {
+  final reference = item.expected;
+  final plain = [TextSpan(text: reference)];
+  if (item.correct || item.uncertainty != null) return plain;
+  final marks = wrongMarks(item);
+  if (marks == null) return plain;
+  final start = marks.indexOf(true);
+  final end = marks.lastIndexOf(true) + 1;
+  if (start < 0 || marks.getRange(start, end).contains(false)) return plain;
+  final read = item.read.trim();
+  final prefix = read.substring(0, start), suffix = read.substring(end);
+  final stop = reference.length - suffix.length;
+  if (stop <= start ||
+      !reference.startsWith(prefix) ||
+      !reference.endsWith(suffix)) {
+    return plain;
+  }
+  return [
+    TextSpan(text: prefix),
+    TextSpan(
+      text: reference.substring(start, stop),
+      style: const TextStyle(
+        fontWeight: FontWeight.bold,
+        decoration: TextDecoration.underline,
+        decorationColor: correctionInk,
+      ),
+    ),
+    TextSpan(text: suffix),
+  ];
 }
 
 /// Which characters of the trimmed answer are wrong, or null when that is

@@ -254,30 +254,31 @@ class CaptureScreenState extends State<CaptureScreen>
   Widget build(BuildContext context) {
     final c = widget.controller;
     final waiting = c.submissions.where((s) => !c.isGraded(s)).length;
+    final heading = PageHeading(
+      '채점하기',
+      action: WorkspaceSegments<bool>(
+        segments: [
+          const ButtonSegment(
+            value: false,
+            icon: Icon(Icons.add_a_photo_outlined),
+            label: Text('답안 저장'),
+          ),
+          ButtonSegment(
+            value: true,
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text('채점 목록 $waiting'),
+          ),
+        ],
+        selected: {c.gradingView},
+        onSelectionChanged: (v) => selectView(v.first),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PageHeading(
-          '채점하기',
-          action: WorkspaceSegments<bool>(
-            segments: [
-              const ButtonSegment(
-                value: false,
-                icon: Icon(Icons.add_a_photo_outlined),
-                label: Text('답안 저장'),
-              ),
-              ButtonSegment(
-                value: true,
-                icon: const Icon(Icons.fact_check_outlined),
-                label: Text('채점 목록 $waiting'),
-              ),
-            ],
-            selected: {c.gradingView},
-            onSelectionChanged: (v) => selectView(v.first),
-          ),
-        ),
         if (c.gradingView)
           GradingList(
+            heading: heading,
             controller: c,
             onResult: widget.onResult,
             onSettings: widget.onSettings,
@@ -287,6 +288,7 @@ class CaptureScreenState extends State<CaptureScreen>
             onAddSubmission: () => selectView(false),
           )
         else ...[
+          heading,
           if (hasInput && c.draftError == null)
             DraftSavedIndicator(saved: c.draftSaved(DraftKind.submission)),
           saveForm(c),
@@ -299,6 +301,8 @@ class CaptureScreenState extends State<CaptureScreen>
     final key = c.keyForExam(exam.text.trim());
     return TwoColumns(
       Panel(
+        flat: true,
+        padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -330,9 +334,12 @@ class CaptureScreenState extends State<CaptureScreen>
         ),
       ),
       Panel(
+        flat: true,
+        padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Divider(height: 20),
             Text('답안 사진', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
 

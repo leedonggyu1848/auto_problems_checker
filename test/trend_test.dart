@@ -318,7 +318,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(c.current?.id, 'g3');
-    expect(find.text('Day 1 · 민수 · 3회차'), findsOneWidget);
+    expect(find.text('민수 · 3회차'), findsOneWidget);
+    expect(find.text('Day 1'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -390,7 +391,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(c.current?.id, 'only-1');
-    expect(find.text('Day 1 · 지민 · 1회차'), findsOneWidget);
+    expect(find.text('지민 · 1회차'), findsOneWidget);
+    expect(find.text('Day 1'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -518,7 +520,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(c.current?.id, 'd1-retake');
-      expect(find.text('Day 1 · 민수 · 2회차'), findsOneWidget);
+      expect(find.text('민수 · 2회차'), findsOneWidget);
+      expect(find.text('Day 1'), findsWidgets);
       expect(
         tester
             .widget<NavigationRail>(find.byType(NavigationRail))

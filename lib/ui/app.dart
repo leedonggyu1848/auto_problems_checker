@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../domain/grading_status.dart';
 import 'widgets.dart';
 import 'key_screen.dart';
 import 'capture_screen.dart';
@@ -59,7 +60,10 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int page = 0;
+  _View view = const _View(0);
+  int get page => view.page;
+  final history = <({_View view, _ListFilters? filters})>[];
+  final captureKey = GlobalKey<CaptureScreenState>();
   String? initialExamName;
 
   /// Whether this platform offers the Drive photo archive. Where it does
@@ -83,99 +87,131 @@ class _AppShellState extends State<AppShell> {
   static const apiSettingsPage = 6;
   static const archivePage = 3;
   static const usagePage = 7;
-  static const _gradingList = (page: 1, list: true);
-
-  /// The result screen has no tab of its own: it opens from the grading
-  /// list or trend screen, and the originating tab stays highlighted while
-  /// it is shown.
   static const resultPage = 5;
-  int get tab {
-    if (page == apiSettingsPage || page == usagePage) return settingsPage;
-    if (page != resultPage) return page;
-    final from = history.lastOrNull?.page;
-    return from != null && from < resultPage ? from : 1;
-  }
-
-  /// Back to the grading list: a step back when the result was opened from
-  /// it, so the list is not stacked again behind the result.
-  void toList() {
-    if (history.lastOrNull == _gradingList) return back();
-    widget.controller.gradingView = true;
-    go(1);
-  }
-
-  /// Screens visited before the current one, most recent last, so the
-  /// system back button can return to them. The grading tab counts its
-  /// save form and grading list as separate screens.
-  final history = <_View>[];
-  late _View _at;
+  static const list = _View(1, mode: _Grading.list);
   DateTime? _exitAsked;
 
-  _View get _now =>
-      (page: page, list: page == 1 && widget.controller.gradingView);
+  int get tab {
+    if (page == apiSettingsPage || page == usagePage) return settingsPage;
+    if (page == resultPage) return history.lastOrNull?.view.page ?? 1;
+    return page;
+  }
 
   @override
   void initState() {
     super.initState();
     widget.controller.openPhotoArchive = archive ? () => go(archivePage) : null;
-    _at = _now;
-    widget.controller.addListener(_track);
   }
 
   @override
   void dispose() {
     widget.controller.openPhotoArchive = null;
-    widget.controller.removeListener(_track);
     super.dispose();
   }
 
-  /// Records the screen being left whenever the visible screen changes.
-  void _track() {
-    final now = _now;
-    if (now == _at) return;
-    history.add(_at);
+  void show(_View next) {
+    final c = widget.controller;
+    setState(() {
+      view = next;
+      if (next.page == 1) {
+        c.gradingView = next.isList;
+        c.gradingListDetail = next.mode == _Grading.exam;
+        if (c.gradingListDetail) c.gradingListExam = next.id;
+      } else if (next.page == resultPage) {
+        c.current = c.results.where((r) => r.id == next.id).firstOrNull;
+      }
+    });
+  }
+
+  void push(_View next, {_ListFilters? filters}) {
+    if (view == next) return;
+    history.add((
+      view: page == resultPage
+          ? _View(resultPage, id: widget.controller.current?.id)
+          : view,
+      filters: filters,
+    ));
     if (history.length > 50) history.removeAt(0);
-    _at = now;
+    show(next);
   }
 
   void go(int n) {
-    _rememberResult(
-      returningToList:
-          n == _gradingList.page &&
-          widget.controller.gradingView &&
-          history.lastOrNull == _gradingList,
-    );
-    setState(() => page = n);
-    _track();
-  }
-
-  void _rememberResult({required bool returningToList}) {
-    if (page == resultPage) {
-      final c = widget.controller;
-      c.gradingListRevealId = returningToList ? c.current?.id : null;
+    if (page == n) return;
+    if (n == 1 && widget.controller.gradingView) {
+      final restoreDetail = widget.controller.gradingListDetail;
+      push(list);
+      widget.controller.gradingListDetail = restoreDetail;
+    } else {
+      push(_View(n));
     }
   }
 
-  /// Returns to the previous screen, then to the first tab, and only then
-  /// leaves the app after a second press.
+  void openExam(String exam) {
+    final next = _View(1, mode: _Grading.exam, id: exam);
+    if (view.mode == _Grading.exam) {
+      if (view != next) show(next);
+      return;
+    }
+    final c = widget.controller;
+    push(
+      next,
+      filters: (
+        status: c.gradingListFilter,
+        search: c.gradingListSearch,
+        date: c.gradingListDate,
+      ),
+    );
+  }
+
+  void closeEdit() {
+    if (view.mode == _Grading.edit) {
+      back();
+    } else {
+      // A persisted draft can open in the save form on app startup.
+      captureKey.currentState?.clearEdit();
+      show(list);
+    }
+  }
+
+  void openResult() =>
+      push(_View(resultPage, id: widget.controller.current?.id));
+
+  void toList() {
+    if (history.lastOrNull?.view.isList == true) {
+      back();
+    } else {
+      show(list);
+    }
+  }
+
   void back() {
     final c = widget.controller;
     if (c.busy) return;
+    if (view.mode == _Grading.edit) captureKey.currentState?.clearEdit();
     while (history.isNotEmpty) {
-      final previous = history.removeLast();
-      if (previous == _now) continue;
-      _rememberResult(returningToList: previous == _gradingList);
-      page = previous.page;
-      _at = previous;
-      if (previous.page == 1) c.gradingView = previous.list;
-      setState(() {});
+      final entry = history.removeLast();
+      final previous = entry.view;
+      if (previous.page == resultPage &&
+          !c.results.any((r) => r.id == previous.id)) {
+        continue;
+      }
+      if (previous.mode == _Grading.exam &&
+          !c.submissions.any((s) => s.exam == previous.id)) {
+        continue;
+      }
+      if (page == resultPage && previous.isList) {
+        c.gradingListRevealId = c.current?.id;
+      }
+      if (entry.filters case final filters?) {
+        c.gradingListSearch = filters.search;
+        c.gradingListDate = filters.date;
+        c.gradingListFilter = filters.status;
+      }
+      show(previous);
       return;
     }
     if (page != 0) {
-      _rememberResult(returningToList: false);
-      page = 0;
-      _at = _now;
-      setState(() {});
+      show(const _View(0));
       return;
     }
     final now = DateTime.now();
@@ -209,18 +245,23 @@ class _AppShellState extends State<AppShell> {
               controller: c,
               onGradeExam: (name) => initialExamName = name,
               onGrade: () {
-                c.gradingView = false;
-                go(1);
+                push(const _View(1));
               },
               onSettings: () => go(apiSettingsPage),
             ),
             CaptureScreen(
+              key: captureKey,
+              onSelectView: (isList) => push(isList ? list : const _View(1)),
+              onOpenExam: openExam,
+              onOpenEdit: (id) => push(_View(1, mode: _Grading.edit, id: id)),
+              onCloseEdit: closeEdit,
+              onBackFromExam: back,
               controller: c,
               initialExamName: initialExamName,
-              onResult: () => go(resultPage),
+              onResult: openResult,
               onSettings: () => go(apiSettingsPage),
             ),
-            TrendScreen(controller: c, onResult: () => go(resultPage)),
+            TrendScreen(controller: c, onResult: openResult),
             if (archive)
               PhotoArchiveScreen(
                 controller: c,
@@ -236,6 +277,7 @@ class _AppShellState extends State<AppShell> {
             ResultScreen(
               controller: c,
               onNext: toList,
+              onDeleted: back,
               padding: EdgeInsets.all(wide ? 32 : 16),
             ),
             ApiSettingsScreen(controller: c, onBack: back),
@@ -362,9 +404,7 @@ class _AppShellState extends State<AppShell> {
             // action bars can span the whole window.
             ? screens[page]
             : SingleChildScrollView(
-                key: page == apiSettingsPage
-                    ? const ValueKey(apiSettingsPage)
-                    : null,
+                key: PageStorageKey(view),
                 padding: EdgeInsets.all(wide ? 32 : 16),
                 child: Center(
                   child: ConstrainedBox(
@@ -467,4 +507,27 @@ class _BusyOverlayState extends State<BusyOverlay> {
   }
 }
 
-typedef _View = ({int page, bool list});
+enum _Grading { list, exam, edit }
+
+class _View {
+  const _View(this.page, {this.mode, this.id});
+  final int page;
+  final _Grading? mode;
+  final String? id;
+  bool get isList => mode == _Grading.list || mode == _Grading.exam;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _View &&
+      other.page == page &&
+      other.mode == mode &&
+      other.id == id;
+  @override
+  int get hashCode => Object.hash(page, mode, id);
+}
+
+typedef _ListFilters = ({
+  GradingListFilter status,
+  String search,
+  DateTime? date,
+});

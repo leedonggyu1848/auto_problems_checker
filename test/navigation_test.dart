@@ -12,6 +12,106 @@ import 'package:wordmark/ui/app.dart';
 import 'memory_draft_store.dart';
 
 void main() {
+  testWidgets('phone back returns from a completed exam to its open group', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('navigation-completed');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    c.results = [
+      GradeResult(
+        id: 'r',
+        exam: 'Day 1',
+        student: '가',
+        date: DateTime(2026),
+        checked: true,
+        imagePaths: const [],
+        items: const [],
+      ),
+    ];
+    c.submissions = withOrphanResults([], c.results);
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('채점 목록').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('완료된 시험 1개'));
+    await tester.pumpAndSettle();
+    final exam = find.byKey(const ValueKey(('exam', 'Day 1')));
+    for (final systemBack in [true, false]) {
+      await tester.tap(exam);
+      await tester.pumpAndSettle();
+      expect(find.text('시험 목록'), findsOneWidget);
+      if (systemBack) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.text('시험 목록'));
+      }
+      await tester.pumpAndSettle();
+      expect(exam.hitTestable(), findsOneWidget);
+    }
+    final search = find.widgetWithText(TextField, '학생·시험 이름 검색');
+    await tester.enterText(search, 'Day');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('시험 열기'));
+    await tester.pumpAndSettle();
+    expect(find.text('시험 목록'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, 'Day');
+    expect(find.text('시험 열기'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(c.gradingView, isFalse);
+  });
+
+  testWidgets('cancel and system back both close an edit once', (tester) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('navigation-edit');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = AppController(LocalStore(dir), draftStore: MemoryDraftStore());
+    c.gradingView = true;
+    c.submissions = [
+      Submission(
+        id: 's',
+        exam: 'Day 1',
+        student: '가',
+        attempt: 1,
+        imagePaths: const [],
+        savedAt: DateTime(2026),
+      ),
+    ];
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    final exam = find.byKey(const ValueKey(('exam', 'Day 1')));
+    await tester.tap(exam);
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey(('submission', 'Day 1', '가', 1)));
+    for (final systemBack in [false, true]) {
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('사진 편집 · 가 · 1회차'), findsOneWidget);
+      if (systemBack) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.text('취소'));
+      }
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(exam, findsOneWidget);
+  });
+
   testWidgets('saving answers from a key prefills its exam name', (
     tester,
   ) async {
@@ -420,6 +520,18 @@ void main() {
         expect(c.expandedCheckedExams, contains('Day 1'));
         expect(find.text('확인 완료 1명'), findsOneWidget);
         expect(row2.hitTestable(), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        if (width < 720) {
+          expect(find.byKey(const ValueKey(('exam', 'Day 1'))), findsOneWidget);
+        } else {
+          expect(
+            tester
+                .widget<NavigationRail>(find.byType(NavigationRail))
+                .selectedIndex,
+            0,
+          );
+        }
         expect(tester.takeException(), isNull);
       },
     );
@@ -616,7 +728,11 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(trendResult, findsOneWidget);
-    await tester.tap(find.text('채점하기'));
+    await tester.ensureVisible(trendResult);
+    await tester.pumpAndSettle();
+    await tester.tap(trendResult);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
     await tester.pumpAndSettle();
 
     final listResult = find.text('결과');
@@ -625,6 +741,31 @@ void main() {
     expect(
       find.widgetWithText(TextField, '학생·시험 이름 검색').hitTestable(),
       findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(trendResult, findsOneWidget);
+    await tester.ensureVisible(trendResult);
+    await tester.pumpAndSettle();
+    await tester.tap(trendResult);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('더 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('결과 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+    await tester.pump();
+    for (var i = 0; i < 200 && c.busy; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(c.results, isEmpty);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      2,
     );
   });
 

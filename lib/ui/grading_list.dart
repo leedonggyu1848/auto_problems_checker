@@ -43,7 +43,11 @@ class GradingList extends StatefulWidget {
 
   /// Opens a submission's photos for cropping and other edits.
   final void Function(Submission) onEdit;
+  final ValueChanged<String>? onOpenExam;
+  final VoidCallback? onBackFromExam;
   const GradingList({
+    this.onOpenExam,
+    this.onBackFromExam,
     required this.controller,
     required this.onResult,
     required this.onSettings,
@@ -65,6 +69,7 @@ class _GradingListState extends State<GradingList> {
 
   /// Rebuilds every second while a request is sending, to show its time.
   Timer? _ticker;
+  String? _lastDetail;
 
   @override
   void initState() {
@@ -139,7 +144,12 @@ class _GradingListState extends State<GradingList> {
   @override
   void didUpdateWidget(GradingList old) {
     super.didUpdateWidget(old);
-    if (old.controller == widget.controller) return;
+    if (old.controller == widget.controller) {
+      if (search.text != widget.controller.gradingListSearch) {
+        search.text = widget.controller.gradingListSearch;
+      }
+      return;
+    }
     search.text = widget.controller.gradingListSearch;
     old.controller.removeListener(_syncTicker);
     widget.controller.addListener(_syncTicker);
@@ -375,7 +385,8 @@ class _GradingListState extends State<GradingList> {
               : active)
           .add(entry.key);
     }
-    void openExam(String exam) {
+    void openExam(String exam, bool wide) {
+      if (!wide) widget.onOpenExam?.call(exam);
       setState(() {
         search.clear();
         c.gradingListSearch = '';
@@ -398,26 +409,28 @@ class _GradingListState extends State<GradingList> {
       });
     }
 
-    Widget detail(String exam, {bool flat = false}) => _ExamGroup(
-      controller: c,
-      exam: exam,
-      students: exams[exam]!,
-      totalAttemptsByStudent: {
-        for (final entry in orderedGroups[exam]!) entry.key: entry.value.length,
-      },
-      states: states,
-      flat: flat,
-      onOpenExam: flat ? () => openExam(exam) : null,
-      onGradeExam: (ready) => gradeMany(ready, exam: exam),
-      onGrade: gradeOne,
-      onDelete: delete,
-      onEdit: widget.onEdit,
-      selected: selected,
-      onSelect: select,
-      onResult: widget.onResult,
-      onToggle: () => setState(() {}),
-      returnTarget: _returnTarget,
-    );
+    Widget detail(String exam, {bool flat = false, bool wide = false}) =>
+        _ExamGroup(
+          controller: c,
+          exam: exam,
+          students: exams[exam]!,
+          totalAttemptsByStudent: {
+            for (final entry in orderedGroups[exam]!)
+              entry.key: entry.value.length,
+          },
+          states: states,
+          flat: flat,
+          onOpenExam: flat ? () => openExam(exam, wide) : null,
+          onGradeExam: (ready) => gradeMany(ready, exam: exam),
+          onGrade: gradeOne,
+          onDelete: delete,
+          onEdit: widget.onEdit,
+          selected: selected,
+          onSelect: select,
+          onResult: widget.onResult,
+          onToggle: () => setState(() {}),
+          returnTarget: _returnTarget,
+        );
     final selectedExam = c.gradingListExam;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -429,6 +442,17 @@ class _GradingListState extends State<GradingList> {
             : null;
         final showDetail = current != null && (wide || c.gradingListDetail);
         final phoneDetail = !wide && showDetail && !filtered;
+        // A restored selection or a revealed result can also open the phone detail.
+        if (phoneDetail && _lastDetail != current) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                c.gradingListDetail &&
+                c.gradingListExam == current) {
+              widget.onOpenExam?.call(current);
+            }
+          });
+        }
+        _lastDetail = phoneDetail ? current : null;
         Widget examRow(String exam) {
           final students = orderedGroups[exam]!;
           return _ExamRow(
@@ -441,7 +465,8 @@ class _GradingListState extends State<GradingList> {
             linked: c.keyForExam(exam) != null,
             onTap: () => setState(() {
               c.gradingListExam = exam;
-              c.gradingListDetail = true;
+              c.gradingListDetail = !wide;
+              if (!wide) widget.onOpenExam?.call(exam);
             }),
           );
         }
@@ -479,7 +504,9 @@ class _GradingListState extends State<GradingList> {
               TextButton.icon(
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('시험 목록'),
-                onPressed: () => setState(() => c.gradingListDetail = false),
+                onPressed:
+                    widget.onBackFromExam ??
+                    () => setState(() => c.gradingListDetail = false),
               ),
             if (c.config == null)
               Panel(child: ApiMissingNotice(onSettings: widget.onSettings)),
@@ -517,7 +544,8 @@ class _GradingListState extends State<GradingList> {
                   ),
                 ),
               ),
-              for (final exam in exams.keys) detail(exam, flat: true),
+              for (final exam in exams.keys)
+                detail(exam, flat: true, wide: wide),
             ] else if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -86,7 +86,11 @@ List<GradeItem> parseGrading(
   } on FormatException {
     malformed = true;
   }
-  if (malformed) onMalformed?.call();
+  if (malformed ||
+      duplicated.isNotEmpty ||
+      key.items.any((item) => !verdicts.containsKey(item.index))) {
+    onMalformed?.call();
+  }
   return [
     for (final item in key.items)
       () {

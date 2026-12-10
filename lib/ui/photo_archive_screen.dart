@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/archive_group.dart';
 import 'widgets.dart';
 import 'format_date.dart';
@@ -69,6 +70,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   }
 
   Future<void> _load() async {
+    var stage = DiagnosticStage.loadArchive;
     try {
       c.archive.load();
       for (final folder in ['answers', 'keys']) {
@@ -85,8 +87,10 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
       }
       if (!mounted) return;
       setState(() {});
+      stage = DiagnosticStage.driveAccount;
       await c.archive.drive.initialize();
-    } catch (_) {
+    } catch (e) {
+      c.diagnosticTrace?.reportError(stage, e);
       message = '사진 보관 목록 또는 계정 정보를 불러오지 못했습니다.';
     }
     if (mounted) setState(() => checking = false);
@@ -139,6 +143,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
         exam = null;
       }
     } catch (e) {
+      c.diagnosticTrace?.reportError(DiagnosticStage.driveAccount, e);
       message = e is FormatException
           ? e.message
           : 'Google Drive 로그인 상태를 바꾸지 못했습니다.';
@@ -284,8 +289,11 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
               File(local),
               fit: BoxFit.cover,
               cacheWidth: 120,
-              errorBuilder: (_, _, _) =>
-                  const Icon(Icons.image_not_supported_outlined, size: 20),
+              errorBuilder: (_, error, _) => photoPreviewError(
+                error,
+                const Icon(Icons.image_not_supported_outlined, size: 20),
+                trace: c.diagnosticTrace,
+              ),
             ),
     );
   }

@@ -3,13 +3,59 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
+
 enum DiagnosticStage {
   startup,
+  framework,
+  uncaught,
   openStore,
   restoreState,
   restoreBackup,
+  acceptRecovery,
   restoreDrafts,
+  saveDraft,
   loadApiSettings,
+  saveApiSettings,
+  importApiSettings,
+  listModels,
+  loadModelOptions,
+  connectApi,
+  validateApi,
+  probeReasoning,
+  extractKey,
+  parseKey,
+  saveState,
+  pickPhotos,
+  scanDocument,
+  closeScanner,
+  loadCropModel,
+  detectPaper,
+  runCropModel,
+  disposeCropModelValues,
+  cropPhoto,
+  previewPhoto,
+  exportPhotos,
+  sharePhotos,
+  cleanPhotoExports,
+  loadArchive,
+  driveAccount,
+  uploadPhoto,
+  downloadPhoto,
+  restoreArchivedPhotos,
+  exportDiagnostics,
+  loadPackageInfo,
+  deleteRecords,
+  saveKey,
+  savePrompt,
+  saveCaptureMethod,
+  saveSubmission,
+  saveReview,
+  linkKey,
+  exportCsv,
+  action,
   gradingBatch,
   reserveQueue,
   queueWait,
@@ -30,10 +76,16 @@ enum DiagnosticStage {
 enum DiagnosticFailure {
   storage,
   invalidImage,
+  paperNotFound,
+  permissionDenied,
+  unavailable,
+  platform,
   apiNotConfigured,
   invalidApiSettings,
   apiRequestFailed,
   invalidSelection,
+  invalidState,
+  invalidData,
   http,
   connection,
   connectionTimeout,
@@ -51,10 +103,55 @@ enum DiagnosticFailure {
   invalidReply,
   gradingFailed,
   interrupted,
-  unexpected,
+  unexpected;
+
+  static DiagnosticFailure fromError(
+    Object error, {
+    DiagnosticFailure fallback = unexpected,
+  }) => switch (error) {
+    DioException(:final type) => switch (type) {
+      DioExceptionType.connectionTimeout => connectionTimeout,
+      DioExceptionType.connectionError => connection,
+      DioExceptionType.sendTimeout => sendTimeout,
+      DioExceptionType.receiveTimeout => receiveTimeout,
+      DioExceptionType.transformTimeout => transformTimeout,
+      DioExceptionType.badCertificate => certificate,
+      DioExceptionType.badResponse => http,
+      DioExceptionType.cancel => cancelled,
+      DioExceptionType.unknown => transport,
+    },
+    FileSystemException() => storage,
+    SocketException() => connection,
+    MissingPluginException() => unavailable,
+    PlatformException() => platform,
+    StateError() when fallback == unexpected => invalidState,
+    FormatException() || TypeError() when fallback == unexpected => invalidData,
+    _ => fallback,
+  };
 }
 
 enum _Outcome { started, succeeded, failed, warning }
+
+typedef _ReplyDetails = ({
+  String? finish,
+  int? outputTokens,
+  int? thinkingTokens,
+  int textLength,
+});
+
+const _safeFinishReasons = {
+  'STOP',
+  'MAX_TOKENS',
+  'LENGTH',
+  'RECITATION',
+  'SAFETY',
+  'PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'SPII',
+  'IMAGE_SAFETY',
+  'CONTENT_FILTER',
+  'REFUSAL',
+};
 
 /// App-private JSON Lines, with two generations of up to 128 KiB each.
 /// Disk operations share a queue so rotations and exports see whole writes.
@@ -118,7 +215,7 @@ class DiagnosticLog {
 }
 
 /// Correlation numbers are generated independently of submission identifiers.
-/// All serialized values come from fixed enums, counters or timestamps.
+/// Serialized values are limited to known codes, counters and timestamps.
 class DiagnosticTrace {
   static final _zoneKey = Object();
   final DiagnosticLog _log;
@@ -130,12 +227,40 @@ class DiagnosticTrace {
   DiagnosticTrace newGrading() =>
       DiagnosticTrace._(_log, batch: batch, grading: ++_log._grading);
 
-  /// The API provider reads this scope without a shared, mutable callback.
+  /// Services inherit the app session or a more specific grading scope.
   static DiagnosticTrace? get current =>
       Zone.current[_zoneKey] as DiagnosticTrace?;
 
-  T run<T>(T Function() action) =>
-      runZoned(action, zoneValues: {_zoneKey: this});
+  T run<T>(T Function() action) => identical(current, this)
+      ? action()
+      : runZoned(action, zoneValues: {_zoneKey: this});
+
+  void fail(DiagnosticStage stage, DiagnosticFailure failure) =>
+      _record(stage, _Outcome.failed, failure: failure);
+
+  void warn(
+    DiagnosticStage stage,
+    DiagnosticFailure failure, {
+    int? statusCode,
+  }) => _record(
+    stage,
+    _Outcome.warning,
+    failure: failure,
+    statusCode: statusCode,
+  );
+
+  void reportError(
+    DiagnosticStage stage,
+    Object error, {
+    DiagnosticFailure fallback = DiagnosticFailure.unexpected,
+    Enum? vendor,
+  }) => _record(
+    stage,
+    _Outcome.failed,
+    failure: DiagnosticFailure.fromError(error, fallback: fallback),
+    vendor: vendor,
+    statusCode: error is DioException ? error.response?.statusCode : null,
+  );
 
   DiagnosticStep start(DiagnosticStage stage, {Enum? vendor, int? attempt}) {
     _record(stage, _Outcome.started, vendor: vendor, attempt: attempt);
@@ -151,6 +276,7 @@ class DiagnosticTrace {
     int? statusCode,
     int? elapsedMs,
     int? waitMs,
+    _ReplyDetails? reply,
   }) => _log._append({
     'stage': stage.name,
     'outcome': outcome.name,
@@ -162,6 +288,12 @@ class DiagnosticTrace {
     'httpStatus': ?statusCode,
     'elapsedMs': ?elapsedMs,
     'waitMs': ?waitMs,
+    if (reply != null) ...{
+      if (_safeFinishReasons.contains(reply.finish)) 'finish': reply.finish!,
+      'outputTokens': ?reply.outputTokens,
+      'thinkingTokens': ?reply.thinkingTokens,
+      'textLength': reply.textLength,
+    },
   });
 
   void retry(int attempt, Duration wait) => _record(
@@ -190,6 +322,25 @@ class DiagnosticStep {
   void fail(DiagnosticFailure failure, {int? statusCode}) =>
       _finish(_Outcome.failed, failure: failure, statusCode: statusCode);
 
+  void failReply(
+    DiagnosticFailure failure, {
+    required int? statusCode,
+    required String? finish,
+    required int? outputTokens,
+    required int? thinkingTokens,
+    required int textLength,
+  }) => _finish(
+    _Outcome.failed,
+    failure: failure,
+    statusCode: statusCode,
+    reply: (
+      finish: finish,
+      outputTokens: outputTokens,
+      thinkingTokens: thinkingTokens,
+      textLength: textLength,
+    ),
+  );
+
   void warn(DiagnosticFailure failure, {int? statusCode}) =>
       _finish(_Outcome.warning, failure: failure, statusCode: statusCode);
 
@@ -197,6 +348,7 @@ class DiagnosticStep {
     _Outcome outcome, {
     DiagnosticFailure? failure,
     int? statusCode,
+    _ReplyDetails? reply,
   }) {
     _elapsed.stop();
     _trace._record(
@@ -207,6 +359,7 @@ class DiagnosticStep {
       attempt: _attempt,
       statusCode: statusCode,
       elapsedMs: _elapsed.elapsedMilliseconds,
+      reply: reply,
     );
   }
 }

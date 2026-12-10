@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/local_store.dart';
 import '../data/document_scanner.dart';
 import '../data/key_photo_picker.dart';
@@ -154,7 +155,7 @@ class CaptureScreenState extends State<CaptureScreen>
             );
           }(),
       ];
-    });
+    }, stage: DiagnosticStage.readPhotos);
     if (loaded == null || !mounted) return;
     change(() {
       if (widget.onOpenEdit == null) c.gradingView = false;
@@ -212,7 +213,7 @@ class CaptureScreenState extends State<CaptureScreen>
         for (final page in pages) page.original,
       ]);
       return true;
-    });
+    }, stage: DiagnosticStage.saveSubmission);
     if (ok == true && mounted) cancelEdit();
   }
 
@@ -225,6 +226,7 @@ class CaptureScreenState extends State<CaptureScreen>
         student.text.trim().isEmpty ? '이름 없음' : student.text.trim(),
         [for (final page in pages) page.original],
       ),
+      stage: DiagnosticStage.saveSubmission,
     );
     if (saved == null || !mounted) return;
     change(() {

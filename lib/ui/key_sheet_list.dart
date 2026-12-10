@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'key_review_dialog.dart';
@@ -46,7 +47,11 @@ class KeySheetList extends StatelessWidget {
     )) {
       return;
     }
-    await controller.run('정답 추출 중', () => controller.extractSheet(sheet.id));
+    await controller.run(
+      '정답 추출 중',
+      () => controller.extractSheet(sheet.id),
+      stage: DiagnosticStage.extractKey,
+    );
     if (!context.mounted || controller.error != null) return;
     final done = controller.keySheets
         .where((k) => k.id == sheet.id)
@@ -59,7 +64,11 @@ class KeySheetList extends StatelessWidget {
     final photos = waiting.fold<int>(0, (n, k) => n + k.imagePaths.length);
     final texts = waiting.where((k) => k.text != null).length;
     if (!await confirmSend(context, photos: photos, texts: texts)) return;
-    final n = await controller.run('정답 추출 중', controller.extractAllSheets);
+    final n = await controller.run(
+      '정답 추출 중',
+      controller.extractAllSheets,
+      stage: DiagnosticStage.extractKey,
+    );
     if (n != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('$n건 추출 완료')));
@@ -89,7 +98,7 @@ class KeySheetList extends StatelessWidget {
     final ok = await controller.run('삭제 중', () async {
       await controller.deleteSheet(sheet.id);
       return true;
-    });
+    }, stage: DiagnosticStage.deleteRecords);
     if (ok == true && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('삭제됨')));

@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wordmark/data/diagnostic_log.dart';
 import 'package:wordmark/data/vlm_provider.dart';
 
 import 'support/http_adapters.dart';
@@ -24,13 +26,15 @@ class TimeoutAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  test('API diagnostics retain status and provider reason while redacting credentials and image data', () async {
-    final lines = <String>[];
-    final original = debugPrint;
-    debugPrint = (String? s, {int? wrapWidth}) {
-      if (s != null) lines.add(s);
-    };
-    addTearDown(() => debugPrint = original);
+  late DiagnosticLog log;
+
+  setUp(() async {
+    final root = await Directory.systemTemp.createTemp('wordmark-api-log-');
+    log = DiagnosticLog(() async => root);
+    addTearDown(() => root.delete(recursive: true));
+  });
+
+  test('API diagnostics retain status while redacting credentials and image data', () async {
     final encoded = base64Encode(Uint8List(150));
     final errorBody = {
       'error': {
@@ -43,11 +47,13 @@ void main() {
     final adapter = CatalogAdapter(List.filled(3, errorBody))..status = 503;
     final dio = Dio()..httpClientAdapter = adapter;
     try {
-      await VlmProvider(dio, (_) async {}).readKey(
-        const ApiConfig(Vendor.gemini, 'gemini-3.8-flash', 'secret-value'),
-        [
-          Uint8List.fromList([1]),
-        ],
+      await log.session.run(
+        () => VlmProvider(dio, (_) async {}).readKey(
+          const ApiConfig(Vendor.gemini, 'gemini-3.8-flash', 'secret-value'),
+          [
+            Uint8List.fromList([1]),
+          ],
+        ),
       );
       fail('expected API error');
     } on ApiFailure catch (e) {
@@ -56,14 +62,17 @@ void main() {
       expect(e.message, isNot(contains('secret-value')));
       expect(e.message, isNot(contains(encoded)));
     }
-    expect(
-      lines.single,
-      contains('[Wordmark API] POST generativelanguage.googleapis.com'),
-    );
-    expect(lines.single, contains('HTTP 503'));
-    expect(lines.single, isNot(contains('Model busy')));
-    expect(lines.single, isNot(contains('secret-value')));
-    expect(lines.single, isNot(contains(encoded)));
+    final snapshot = utf8.decode(await log.snapshot());
+    final rows = const LineSplitter()
+        .convert(snapshot)
+        .map((line) => jsonDecode(line) as Map<String, dynamic>);
+    final failures = rows.where((row) => row['failure'] == 'http').toList();
+    expect(failures, hasLength(3));
+    expect(failures.map((row) => row['httpStatus']), everyElement(503));
+    expect(failures.map((row) => row['vendor']), everyElement('gemini'));
+    expect(snapshot, isNot(contains('Model busy')));
+    expect(snapshot, isNot(contains('secret-value')));
+    expect(snapshot, isNot(contains(encoded)));
   });
   test('timeouts are distinguished from provider HTTP errors', () async {
     final dio = Dio()..httpClientAdapter = TimeoutAdapter();
@@ -90,8 +99,10 @@ void main() {
     Future<String> failure(Vendor vendor, Map<String, dynamic> reply) async {
       final dio = Dio()..httpClientAdapter = CatalogAdapter([reply]);
       try {
-        await VlmProvider(dio)
-            .readKey(ApiConfig(vendor, 'vision', 'secret'), [Uint8List(1)]);
+        await log.session.run(
+          () => VlmProvider(dio)
+              .readKey(ApiConfig(vendor, 'vision', 'secret'), [Uint8List(1)]),
+        );
       } on ApiFailure catch (e) {
         return e.message;
       }
@@ -99,12 +110,6 @@ void main() {
     }
 
     test('Gemini thinking that uses up the output limit', () async {
-      final lines = <String>[];
-      final original = debugPrint;
-      debugPrint = (String? s, {int? wrapWidth}) {
-        if (s != null) lines.add(s);
-      };
-      addTearDown(() => debugPrint = original);
       final message = await failure(Vendor.gemini, {
         'candidates': [
           {
@@ -119,9 +124,12 @@ void main() {
       });
       expect(message, contains('출력 한도(30000토큰)'));
       expect(message, contains('8190토큰을 생각'));
-      expect(lines.first, contains('finish=MAX_TOKENS'));
-      expect(lines.first, contains('thinking=8190'));
-      expect(lines.join(), isNot(contains('secret')));
+      final snapshot = utf8.decode(await log.snapshot());
+      final last = jsonDecode(const LineSplitter().convert(snapshot).last);
+      expect(last, containsPair('failure', 'outputLimit'));
+      expect(last, containsPair('finish', 'MAX_TOKENS'));
+      expect(last, containsPair('thinkingTokens', 8190));
+      expect(snapshot, isNot(contains('secret')));
     });
     test('Gemini partial text cut at the limit is not used', () async {
       final message = await failure(Vendor.gemini, {

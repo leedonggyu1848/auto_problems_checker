@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/prompts.dart';
 import '../domain/capture_method.dart';
 import 'prompt_editor_dialog.dart';
@@ -25,13 +26,25 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final _packageInfo = PackageInfo.fromPlatform();
+  late final _packageInfo = _loadPackageInfo();
   bool _exporting = false;
 
   static const _captureLabels = {
     CaptureMethod.documentScanner: 'Google 문서 스캐너',
     CaptureMethod.camera: '일반 카메라',
   };
+
+  Future<PackageInfo> _loadPackageInfo() async {
+    try {
+      return await PackageInfo.fromPlatform();
+    } catch (e) {
+      widget.controller.diagnosticTrace?.reportError(
+        DiagnosticStage.loadPackageInfo,
+        e,
+      );
+      rethrow;
+    }
+  }
 
   Future<void> _chooseCaptureMethod() async {
     final method = await showDialog<CaptureMethod>(
@@ -76,7 +89,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
         if (saved != null) message = '진단 로그를 저장했습니다.';
       }
-    } catch (_) {
+    } catch (e) {
+      widget.controller.diagnosticTrace?.reportError(
+        DiagnosticStage.exportDiagnostics,
+        e,
+      );
       message = '진단 로그를 내보내지 못했습니다. 저장 공간과 권한을 확인하세요.';
     } finally {
       if (mounted) {

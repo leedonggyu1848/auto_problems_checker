@@ -5,7 +5,6 @@ import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'diagnostic_log.dart';
 import 'vendor_adapter.dart';
@@ -179,6 +178,7 @@ class VlmProvider {
   }
 
   Future<List<ModelChoice>> listModels(Vendor vendor, String key) async {
+    final trace = DiagnosticTrace.current;
     final adapter = adapterFor(vendor);
     final url = adapter.modelsUrl;
     final headers = adapter.headers(key);
@@ -204,23 +204,33 @@ class VlmProvider {
         }
       } while (cursor != null);
       return models.values.toList()..sort((a, b) => a.id.compareTo(b.id));
-    } on DioException catch (e) {
-      throw _failure(e);
-    } on ApiFailure {
-      rethrow;
-    } catch (_) {
+    } catch (e) {
+      trace?.reportError(
+        DiagnosticStage.listModels,
+        e,
+        fallback: DiagnosticFailure.invalidReply,
+        vendor: vendor,
+      );
+      if (e is DioException) throw _failure(e);
+      if (e is ApiFailure) rethrow;
       throw const ApiFailure('모델 목록을 읽지 못했습니다. 다시 불러오세요.');
     }
   }
 
   Future<void> validate(ApiConfig config) async {
-    final adapter = adapterFor(config.vendor);
-    final url = adapter.validationUrl(config.model);
-    final headers = adapter.headers(config.key);
     try {
+      final adapter = adapterFor(config.vendor);
+      final url = adapter.validationUrl(config.model);
+      final headers = adapter.headers(config.key);
       await dio.get<dynamic>(url, options: Options(headers: headers));
-    } on DioException catch (e) {
-      throw _failure(e);
+    } catch (e) {
+      DiagnosticTrace.current?.reportError(
+        DiagnosticStage.validateApi,
+        e,
+        vendor: config.vendor,
+      );
+      if (e is DioException) throw _failure(e);
+      rethrow;
     }
   }
 
@@ -267,6 +277,7 @@ class VlmProvider {
         headers,
         body,
         ignore400: true,
+        vendor: config.vendor,
       );
       if (response == null) return false;
       _report(config.vendor, response.data);
@@ -347,10 +358,15 @@ class VlmProvider {
     Map<String, String> headers,
     Map<String, dynamic> body, {
     bool ignore400 = false,
-    DiagnosticTrace? trace,
+    required Vendor vendor,
   }) async {
+    final trace = DiagnosticTrace.current;
     for (var attempt = 1; ; attempt++) {
-      final step = trace?.start(DiagnosticStage.apiAttempt, attempt: attempt);
+      final step = trace?.start(
+        DiagnosticStage.apiAttempt,
+        attempt: attempt,
+        vendor: vendor,
+      );
       try {
         final response = await dio.post<dynamic>(
           url,
@@ -360,11 +376,12 @@ class VlmProvider {
         step?.succeed(statusCode: response.statusCode);
         return response;
       } on DioException catch (e) {
-        step?.fail(
-          _diagnosticFailure(e.type),
-          statusCode: e.response?.statusCode,
-        );
-        if (ignore400 && e.response?.statusCode == 400) return null;
+        final status = e.response?.statusCode;
+        if (ignore400 && status == 400) {
+          step?.warn(DiagnosticFailure.http, statusCode: status);
+          return null;
+        }
+        step?.fail(DiagnosticFailure.fromError(e), statusCode: status);
         final retried = attempt > 1;
         if (!_isRetryable(e)) {
           throw _failure(e, retried: retried);
@@ -388,20 +405,6 @@ class VlmProvider {
     }
   }
 
-  static DiagnosticFailure _diagnosticFailure(DioExceptionType type) =>
-      switch (type) {
-        DioExceptionType.connectionTimeout =>
-          DiagnosticFailure.connectionTimeout,
-        DioExceptionType.connectionError => DiagnosticFailure.connection,
-        DioExceptionType.sendTimeout => DiagnosticFailure.sendTimeout,
-        DioExceptionType.receiveTimeout => DiagnosticFailure.receiveTimeout,
-        DioExceptionType.transformTimeout => DiagnosticFailure.transformTimeout,
-        DioExceptionType.badCertificate => DiagnosticFailure.certificate,
-        DioExceptionType.badResponse => DiagnosticFailure.http,
-        DioExceptionType.cancel => DiagnosticFailure.cancelled,
-        DioExceptionType.unknown => DiagnosticFailure.transport,
-      };
-
   Future<String> _generate(
     ApiConfig c,
     String prompt,
@@ -422,28 +425,31 @@ class VlmProvider {
       rethrow;
     }
     final (url, headers, body) = payload;
-    final response = (await _postWithRetry(url, headers, body, trace: trace))!;
+    final response = (await _postWithRetry(
+      url,
+      headers,
+      body,
+      vendor: c.vendor,
+    ))!;
     final responseStatus = response.statusCode;
-    final responseStep = trace?.start(DiagnosticStage.apiResponse);
+    final responseStep = trace?.start(
+      DiagnosticStage.apiResponse,
+      vendor: c.vendor,
+    );
     try {
       final j = Map<String, dynamic>.from(response.data as Map);
       _report(c.vendor, j);
       final reply = readReply(c.vendor, j);
       final problem = _replyProblem(reply, maxOutputTokens);
       if (problem != null) {
-        final finish = reply.finish?.toUpperCase();
-        final knownFinish = switch (finish) {
-          'STOP' || 'MAX_TOKENS' || 'LENGTH' || 'RECITATION' => finish,
-          _ when _blockedFinishes.contains(finish) => finish,
-          _ => null,
-        };
-        debugPrint(
-          '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · '
-          '${problem.failure.name} finish=${knownFinish ?? '-'} '
-          'output=${reply.outputTokens ?? '-'} thinking=${reply.thinkingTokens ?? '-'} '
-          'text=${reply.text.length}',
+        responseStep?.failReply(
+          problem.failure,
+          statusCode: responseStatus,
+          finish: reply.finish?.toUpperCase(),
+          outputTokens: reply.outputTokens,
+          thinkingTokens: reply.thinkingTokens,
+          textLength: reply.text.length,
         );
-        responseStep?.fail(problem.failure, statusCode: responseStatus);
         throw ApiFailure(problem.message);
       }
       final text = reply.text;
@@ -451,13 +457,10 @@ class VlmProvider {
       return text.trim();
     } on ApiFailure {
       rethrow;
-    } catch (e) {
+    } catch (_) {
       responseStep?.fail(
         DiagnosticFailure.invalidReply,
         statusCode: responseStatus,
-      );
-      debugPrint(
-        '[Wordmark API] ${c.vendor.name} · HTTP $responseStatus · 응답 형식 오류: ${e.runtimeType}',
       );
       throw ApiFailure('모델 응답을 읽지 못했습니다. HTTP $responseStatus · 응답 형식 오류');
     }
@@ -588,10 +591,6 @@ class VlmProvider {
       if (code != null) safe(code.toString()),
       if (message is String && message.isNotEmpty) safe(message),
     ].join(' · ');
-    debugPrint(
-      '[Wordmark API] ${e.requestOptions.method} ${e.requestOptions.uri.host} · '
-      'HTTP ${status ?? "응답 없음"} · ${e.type.name}',
-    );
     return ApiFailure('$title\n$details');
   }
 }

@@ -10,6 +10,7 @@ import '../app_controller.dart';
 import '../data/diagnostic_log.dart';
 import '../domain/grading_engine.dart';
 import '../domain/models.dart';
+import 'exam_answer_key.dart';
 import 'format_date.dart';
 import 'widgets.dart';
 import 'grading_progress.dart';
@@ -39,6 +40,7 @@ String elapsedLabel(Duration d) {
 /// Saved answers grouped by exam: each exam links one answer key, and
 /// grading is sent per student or for a whole exam.
 class GradingList extends StatefulWidget {
+  final Widget? heading;
   final AppController controller;
   final VoidCallback onResult, onSettings;
 
@@ -47,6 +49,7 @@ class GradingList extends StatefulWidget {
   final ValueChanged<String>? onOpenExam;
   final VoidCallback? onBackFromExam, onAddSubmission;
   const GradingList({
+    this.heading,
     this.onOpenExam,
     this.onBackFromExam,
     this.onAddSubmission,
@@ -517,6 +520,7 @@ class _GradingListState extends State<GradingList> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!phoneDetail && widget.heading != null) widget.heading!,
             if (phoneDetail)
               TextButton.icon(
                 icon: const Icon(Icons.arrow_back),
@@ -543,17 +547,18 @@ class _GradingListState extends State<GradingList> {
               _filters(counts, c),
               const SizedBox(height: 16),
             ],
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _listActions(ready, c, gradable, deletable, exportable),
-            ),
+            if (!phoneDetail || selected.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _listActions(ready, c, gradable, deletable, exportable),
+              ),
             if (exams.isEmpty)
-              _emptyResults(hasSearch: query.isNotEmpty)
+              _emptyResults()
             else if (filtered) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
                 child: Text(
-                  '$totalFiltered명 · 시험별로 묶음',
+                  '필터 결과 $totalFiltered명',
                   style: const TextStyle(
                     color: mutedInk,
                     fontSize: 13,
@@ -591,20 +596,10 @@ class _GradingListState extends State<GradingList> {
     );
   }
 
-  Widget _emptyResults({required bool hasSearch}) {
+  Widget _emptyResults() {
     final c = widget.controller;
-    final pickedDate = date;
-    final conditions = [
-      if (filter != GradingListFilter.all) filter.label,
-      if (hasSearch) '검색어 “${search.text.trim()}”',
-      if (pickedDate != null) formatDate(pickedDate),
-    ];
     final registered = c.submissions.isNotEmpty;
-    final message = !registered
-        ? '등록된 답안이 없습니다'
-        : !hasSearch && pickedDate == null
-        ? '${filter.label} 답안이 없습니다'
-        : '${conditions.join(' · ')} 조건에 맞는 답안이 없습니다';
+    final message = registered ? '조건에 맞는 답안 없음' : '등록된 답안 없음';
     return Panel(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -966,7 +961,7 @@ class _ExamGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller, key = c.keyForExam(exam);
+    final c = controller;
     SubmissionState stateOf(Submission s) => states[s.id]!;
     final ready = c.submissions
         .where((s) => s.exam == exam && states[s.id]!.readyForGrading)
@@ -1032,21 +1027,14 @@ class _ExamGroup extends StatelessWidget {
           );
         }
         return Panel(
+          flat: narrow,
           padding: narrow
-              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
+              ? const EdgeInsets.symmetric(vertical: 12)
               : const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _groupHeader(
-                chosen,
-                selectable,
-                c,
-                context,
-                students.length,
-                key,
-                ready,
-              ),
+              _groupHeader(chosen, selectable, context, students.length, ready),
               const SizedBox(height: 10),
               _statusBar(studentStatusCounts, students.length),
               const SizedBox(height: 6),
@@ -1171,15 +1159,11 @@ class _ExamGroup extends StatelessWidget {
   Widget _groupHeader(
     int chosen,
     List<String> selectable,
-    AppController c,
     BuildContext context,
     int studentCount,
-    AnswerKey? key,
     List<Submission> ready,
-  ) => Wrap(
-    spacing: 12,
-    runSpacing: 12,
-    crossAxisAlignment: WrapCrossAlignment.center,
+  ) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Checkbox(
         tristate: true,
@@ -1193,54 +1177,38 @@ class _ExamGroup extends StatelessWidget {
             : (_) => onSelect(selectable, chosen < selectable.length),
         semanticLabel: '$exam 전체 선택',
       ),
-      Text(
-        exam,
-        style: Theme.of(context).textTheme.titleLarge
-            ?.copyWith(fontWeight: FontWeight.bold),
-      ),
-      Text(
-        '$studentCount명',
-        style: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: mutedInk),
-      ),
-      SizedBox(
-        width: 240,
-        child: DropdownButtonFormField<String?>(
-          key: ValueKey('exam-key-$exam-${key?.id}-${c.keys.length}'),
-          initialValue: key?.id,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: '답안지',
-            isDense: true,
-            prefixIcon: Icon(
-              key == null ? Icons.link_off : Icons.link,
-              color: key == null ? reviewColor : green,
-            ),
-          ),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('연결 안 함')),
-            for (final k in c.keys)
-              DropdownMenuItem(
-                value: k.id,
-                child: Text(
-                  '${k.name} · ${k.items.length}문항',
-                  overflow: TextOverflow.ellipsis,
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(exam, style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      '$studentCount명',
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: mutedInk),
+                    ),
+                  ],
                 ),
               ),
+            ),
+            ExamAnswerKeyActions(
+              controller: controller,
+              exam: exam,
+              readyCount: ready.length,
+              onGrade: ready.isNotEmpty && controller.config != null
+                  ? () => onGradeExam(ready)
+                  : null,
+            ),
           ],
-          onChanged: (v) => c.run(
-            '답안지 연결 중',
-            () => c.linkExamKey(exam, v),
-            stage: DiagnosticStage.linkKey,
-          ),
         ),
-      ),
-      OutlinedButton.icon(
-        onPressed: ready.isNotEmpty && c.config != null
-            ? () => onGradeExam(ready)
-            : null,
-        icon: const Icon(Icons.send, size: 18),
-        label: Text('채점 ${ready.length}'),
       ),
     ],
   );

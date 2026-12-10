@@ -10,10 +10,7 @@ import '../data/diagnostic_log.dart';
 import 'workspace_theme.dart';
 export 'workspace_theme.dart';
 
-const correctFill = Color(0xfffbfcfa),
-    wrongFill = Color(0xfffffaf7),
-    unsureFill = Color(0xfffffbf2),
-    reviewBannerFill = Color(0xfffdf6ea),
+const reviewBannerFill = Color(0xfffdf6ea),
     reviewBannerBorder = Color(0xffe8cfa4);
 
 /// Equal-width native segments keep their keyboard, ink and selection semantics.
@@ -35,12 +32,13 @@ class WorkspaceSegments<T extends Object> extends StatelessWidget {
     );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xffe9ede8),
+        color: const Color(0xffefeeea),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Stack(
+          fit: StackFit.passthrough,
           children: [
             Positioned.fill(
               child: AnimatedAlign(
@@ -331,34 +329,28 @@ class Panel extends StatelessWidget {
 
 /// Small status shown on editor screens while unsaved work is kept as a
 /// draft; the screen hides it when there is no input. Until the latest input
-/// is written, it reads "저장 중" instead of "임시 저장됨".
+/// is written, it reads "임시 저장 중" instead of "임시 저장됨".
 class DraftSavedIndicator extends StatelessWidget {
   final bool saved;
   const DraftSavedIndicator({required this.saved, super.key});
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: Tooltip(
-      message: saved ? '작성 중인 내용이 자동으로 임시 저장되었습니다' : '작성 중인 내용을 임시 저장하고 있습니다',
-      child: MergeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              saved ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
-              size: 16,
-              color: const Color(0xff6b7a70),
-              semanticLabel: saved ? '임시 저장 완료' : '임시 저장 중',
-            ),
-            const SizedBox(width: 4),
-            Text(
-              saved ? '임시 저장됨' : '저장 중',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: const Color(0xff6b7a70)),
-            ),
-          ],
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          saved ? Icons.done : Icons.edit_outlined,
+          size: 16,
+          color: mutedInk,
         ),
-      ),
+        const SizedBox(width: 4),
+        Text(
+          saved ? '임시 저장됨' : '임시 저장 중',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: mutedInk),
+        ),
+      ],
     ),
   );
 }
@@ -807,19 +799,7 @@ typedef SummaryStat = ({String label, String value, String? note});
 class SummaryCards extends StatelessWidget {
   final List<SummaryStat> stats;
   final double valueSize;
-  final String? primaryLabel;
-
-  /// Extra explanations by card label, shown as a small info icon beside
-  /// the label whose tooltip (and screen reader label) is the explanation.
-  /// Unlike a note, the icon never makes the card taller.
-  final Map<String, String> labelTips;
-  const SummaryCards(
-    this.stats, {
-    this.valueSize = 26,
-    this.primaryLabel,
-    this.labelTips = const {},
-    super.key,
-  });
+  const SummaryCards(this.stats, {this.valueSize = 26, super.key});
 
   static const _muted = Color(0xff6b7570);
 
@@ -871,36 +851,12 @@ class SummaryCards extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                s.label,
-                style: const TextStyle(fontSize: 14, color: mutedInk),
-              ),
-            ),
-            if (labelTips[s.label] case final tip?) ...[
-              const SizedBox(width: 4),
-              Tooltip(
-                message: tip,
-                excludeFromSemantics: true,
-                child: Icon(
-                  Icons.info_outline,
-                  size: 14,
-                  color: _muted,
-                  semanticLabel: tip,
-                ),
-              ),
-            ],
-          ],
-        ),
+        Text(s.label, style: const TextStyle(fontSize: 14, color: mutedInk)),
         const SizedBox(height: 10),
         Text(
           s.value,
           style: TextStyle(
-            fontSize: primaryLabel == null || s.label == primaryLabel
-                ? valueSize
-                : 19,
+            fontSize: valueSize,
             color: ink,
             height: 1.15,
             fontWeight: FontWeight.w700,

@@ -81,7 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final bytes = await widget.controller.diagnostics!.snapshot();
       if (bytes.isEmpty) {
-        message = '내보낼 진단 로그가 없습니다.';
+        message = '내보낼 로그 없음';
       } else if (mounted) {
         final saved = await FilePicker.saveFile(
           dialogTitle: '진단 로그 저장',
@@ -89,14 +89,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           mimeType: 'application/x-ndjson',
           bytes: bytes,
         );
-        if (saved != null) message = '진단 로그를 저장했습니다.';
+        if (saved != null) message = '진단 로그 저장됨';
       }
     } catch (e) {
       widget.controller.diagnosticTrace?.reportError(
         DiagnosticStage.exportDiagnostics,
         e,
       );
-      message = '진단 로그를 내보내지 못했습니다. 저장 공간과 권한을 확인하세요.';
+      message = '로그 내보내기 실패 · 저장 공간과 권한을 확인하세요.';
     } finally {
       if (mounted) {
         setState(() => _exporting = false);

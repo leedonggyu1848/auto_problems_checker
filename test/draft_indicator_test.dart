@@ -56,8 +56,7 @@ void main() {
     await tester.enterText(input('문제 이름'), 'Key');
     await tester.pumpAndSettle();
     expect(find.text('임시 저장됨'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('임시 저장 완료')), findsOneWidget);
-    expect(find.byTooltip('작성 중인 내용이 자동으로 임시 저장되었습니다'), findsOneWidget);
+    expect(find.bySemanticsLabel('임시 저장됨'), findsOneWidget);
     await tester.enterText(input('문제 이름'), '');
     await tester.pumpAndSettle();
     expect(find.text('임시 저장됨'), findsNothing);
@@ -80,7 +79,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('status reads 저장 중 until the latest input is written', (
+  testWidgets('status reads 임시 저장 중 until the latest input is written', (
     tester,
   ) async {
     final store = GatedDraftStore();
@@ -93,11 +92,11 @@ void main() {
       store.gate = Completer<void>();
       await tester.enterText(input(label), 'Typed');
       await tester.pump();
-      expect(find.text('저장 중'), findsOneWidget, reason: tab);
+      expect(find.text('임시 저장 중'), findsOneWidget, reason: tab);
       expect(find.text('임시 저장됨'), findsNothing, reason: tab);
       store.release();
       await tester.pumpAndSettle();
-      expect(find.text('저장 중'), findsNothing, reason: tab);
+      expect(find.text('임시 저장 중'), findsNothing, reason: tab);
       expect(find.text('임시 저장됨'), findsOneWidget, reason: tab);
     }
     expect(tester.takeException(), isNull);

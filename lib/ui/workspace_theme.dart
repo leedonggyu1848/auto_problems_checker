@@ -1,14 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-const ink = Color(0xff20362d),
-    mutedInk = Color(0xff596b60),
+const ink = Color(0xff22242a),
+    mutedInk = Color(0xff61646c),
     green = Color(0xff294f3b),
-    background = Color(0xfff5f6f2),
-    selectedFill = Color(0xffe3ece4),
+    background = Color(0xfffcfbf8),
+    selectedFill = Color(0xffeaf0ed),
+    correctionInk = Color(0xff284d91),
     correctColor = green,
-    failureColor = Color(0xffc62828),
+    failureColor = Color(0xffa03832),
     reviewColor = Color(0xff89581b),
-    neutralBorder = Color(0xffdce3de);
+    neutralBorder = Color(0xffdfded9);
 
 abstract final class WorkspaceMotion {
   static const reveal = Cubic(.16, 1, .30, 1);

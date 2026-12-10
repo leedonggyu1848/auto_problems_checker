@@ -242,10 +242,11 @@ void main() {
 
     await tester.tap(find.text('결과'));
     await tester.pumpAndSettle();
-    expect(find.text('Day 1 · 가 · 1회차'), findsOneWidget);
+    expect(find.text('가 · 1회차'), findsOneWidget);
+    expect(find.text('Day 1'), findsWidgets);
     expect(tab(), 1, reason: 'the grading tab stays highlighted');
 
-    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+    await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
     await tester.pumpAndSettle();
     expect(c.gradingView, isTrue);
     expect(tester.widget<ChoiceChip>(unchecked).selected, isTrue);
@@ -276,7 +277,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 0'));
     await tester.pumpAndSettle();
-    expect(find.text('확인 전 답안이 없습니다'), findsOneWidget);
+    expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
     expect(find.text('가'), findsNothing);
     expect(find.text('나'), findsNothing);
 
@@ -389,8 +390,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(result);
     await tester.pumpAndSettle();
-    expect(find.text('Day 1 · 김민수 · 12회차'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+    expect(find.text('김민수 · 12회차'), findsOneWidget);
+    expect(find.text('Day 1'), findsWidgets);
+    await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
     await tester.pumpAndSettle();
 
     void expectListState() {
@@ -614,7 +616,7 @@ void main() {
       ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
           .removeCurrentSnackBar();
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
       await tester.pumpAndSettle();
       expect(c.gradingListFilter, GradingListFilter.unchecked);
       expect(c.gradingListSearch, '김민');
@@ -635,7 +637,7 @@ void main() {
       ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
           .removeCurrentSnackBar();
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
       await tester.pumpAndSettle();
       expect(c.gradingListFilter, GradingListFilter.unchecked);
       expect(c.gradingListSearch, isEmpty);
@@ -668,7 +670,7 @@ void main() {
       ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
           .removeCurrentSnackBar();
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+      await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
       await tester.pumpAndSettle();
       expect(c.gradingListFilter, GradingListFilter.all);
       expect(c.gradingListSearch, '박지');
@@ -723,7 +725,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(trendResult);
     await tester.pumpAndSettle();
-    expect(find.text('Day 1 · 김민수 · 1회차'), findsOneWidget);
+    expect(find.text('김민수 · 1회차'), findsOneWidget);
+    expect(find.text('Day 1'), findsWidgets);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -732,7 +735,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(trendResult);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '채점 목록'));
+    await tester.tap(find.widgetWithText(TextButton, '채점 목록'));
     await tester.pumpAndSettle();
 
     final listResult = find.text('결과');

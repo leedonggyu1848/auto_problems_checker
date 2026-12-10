@@ -76,6 +76,87 @@ void main() {
     expect(find.text('3번'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'exam key sheet selects, dismisses and unlinks on a large-text phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const exam = '관계대명사';
+      const alternate = '중등 영어 관계대명사 서술형 기말 평가 B형';
+      final c =
+          AppController(
+              MemoryStore(Directory.systemTemp),
+              draftStore: MemoryDraftStore(),
+            )
+            ..gradingView = true
+            ..keys = [
+              AnswerKey('a', exam, keyItems({1: 'who'})),
+              AnswerKey('b', alternate, keyItems({1: 'who', 2: 'which'})),
+            ]
+            ..submissions = [
+              Submission(
+                id: 's',
+                exam: exam,
+                student: '서윤',
+                attempt: 1,
+                imagePaths: [],
+                savedAt: DateTime(2026),
+              ),
+            ]
+            ..config = const ApiConfig(Vendor.openai, 'test', 'test');
+      await tester.pumpWidget(WordmarkApp(controller: c));
+      Future<void> tap(Finder control) async {
+        await tester.ensureVisible(control);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('채점하기').last);
+      await tap(find.text(exam));
+      final linked = find.text('답안지 연결됨 · 1문항');
+      expect(linked, findsOneWidget);
+      final linkControl = find.bySemanticsLabel('답안지 변경, $exam, 1문항');
+      expect(tester.getSize(linkControl).height, greaterThanOrEqualTo(48));
+      await tap(linkControl);
+      expect(
+        tester.widget<ListTile>(find.widgetWithText(ListTile, exam)).selected,
+        isTrue,
+      );
+      await tap(find.byTooltip('닫기'));
+      expect(
+        c.examKeys,
+        isEmpty,
+        reason: 'dismissing preserves the same-name default',
+      );
+      await tap(linked);
+      await tap(find.widgetWithText(ListTile, alternate));
+      expect(c.keyForExam(exam)?.id, 'b');
+      final other = find.text('답안지 · $alternate · 2문항');
+      expect(tester.widget<Text>(other).maxLines, 2);
+      await tap(other);
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, alternate))
+            .selected,
+        isTrue,
+      );
+      await tap(find.text('연결 해제'));
+      expect(c.keyForExam(exam), isNull);
+      expect(find.text('답안지 미연결'), findsOneWidget);
+      expect(find.text('1건 채점'), findsNothing);
+      await tap(find.widgetWithText(FilledButton, '답안지 연결'));
+      expect(find.text('연결 해제'), findsNothing);
+      await tap(find.widgetWithText(ListTile, exam));
+      expect(c.keyForExam(exam)?.id, 'a');
+      expect(find.widgetWithText(FilledButton, '1건 채점'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('grading date picker uses Korean calendar and input order', (
     tester,
   ) async {
@@ -303,7 +384,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(inCard('O 정답', '2'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
-      expect(inCard('판독 불확실', '0'), findsOneWidget);
+      expect(find.text('판독 불확실'), findsNothing);
       expect(scoreInfo, findsNothing);
       expect(inCard(scoreLabel, '50점'), findsOneWidget);
       // The icon does not make the card taller on a 360dp screen.
@@ -523,7 +604,7 @@ void main() {
       await press(tester, '정답으로');
       expect(c.current!.items.last.override, true);
       expect(c.current!.score, 100);
-      expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
+      expect(find.text('모두 정답'), findsOneWidget);
     });
 
     testWidgets('undo restores one correction or one batch, then hides', (
@@ -672,7 +753,7 @@ void main() {
       expect(tester.getRect(bar).left, pane.left);
       expect(tester.getRect(bar).right, pane.right);
       // The actions start exactly where the centered content column starts.
-      final contentLeft = pane.left + (pane.width - 1200) / 2;
+      final contentLeft = pane.left + (pane.width - 760) / 2;
       final questions = find
           .ancestor(of: find.text('오답 2'), matching: find.byType(Panel))
           .last;
@@ -736,7 +817,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Day 1'));
       await tester.pumpAndSettle();
-      expect(find.text('전체 채점 1'), findsOneWidget);
+      expect(find.text('전체 채점 1'), findsNothing);
+      expect(find.text('1건 채점'), findsOneWidget);
       expect(find.text('서연'), findsOneWidget);
       expect(find.text('결과'), findsOneWidget);
       expect(find.text('2명'), findsOneWidget);
@@ -1208,7 +1290,7 @@ void main() {
       expect(c.submissions, isEmpty);
       expect(c.current, isNull);
       expect(c.gradingView, isTrue);
-      expect(find.text('등록된 답안이 없습니다'), findsOneWidget);
+      expect(find.text('등록된 답안 없음'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

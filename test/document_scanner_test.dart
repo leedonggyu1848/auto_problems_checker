@@ -187,7 +187,7 @@ void main() {
           );
         }
         if (outcome == 'failure') {
-          expect(find.text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.'), findsOneWidget);
+          expect(find.text('스캐너를 열 수 없어 일반 카메라로 전환합니다.'), findsOneWidget);
           expect(find.text('사진 1장 추가됨'), findsOneWidget);
           await tester.tap(find.text('한 장 더 촬영').last);
           await waitForText(tester, '사진 2장 추가됨');

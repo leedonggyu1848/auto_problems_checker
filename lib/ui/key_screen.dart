@@ -341,7 +341,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                 if (editing == null &&
                     (typing ? hasText : pages.isNotEmpty)) ...[
                   Text(
-                    '기기에 저장한 뒤 정답을 추출할 수 있어요.',
+                    '기기에 저장 · 정답 추출 때 전송',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),

@@ -8,7 +8,11 @@ import '../domain/archive_group.dart';
 import 'widgets.dart';
 import 'format_date.dart';
 
-String _mb(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} MB';
+String _fileSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
 
 /// Answers count in students and keys in sheets, so a total never mixes
 /// the two with photo counts.
@@ -56,6 +60,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   /// Until Google says whether an earlier sign-in can be reused.
   bool checking = true;
   final search = TextEditingController();
+  bool searching = false;
 
   /// Only photos saved at least this many days before today; 0 is any day.
   int days = 3;
@@ -228,16 +233,17 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     final pending = items.where((i) => i.unchecked).length;
     return showDialog<_Move>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text('사진 ${paths.length}장을 옮길까요?'),
+        title: Text('Drive로 사진 ${paths.length}장 이동'),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '기기에서 삭제되고 ${_mb(bytes(paths))}가 확보됩니다. '
-              '사진 보관에서 다시 내려받을 수 있습니다.',
+              '업로드한 원본은 기기에서 삭제됩니다. '
+              '${_fileSize(bytes(paths))}를 확보하며, 다시 내려받을 수 있습니다.',
             ),
             if (pending > 0) ...[
               const SizedBox(height: 8),
@@ -318,7 +324,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     final left = j.total - j.done;
     if (j.error != null) return '$left장을 옮기지 못했습니다 · ${j.error}';
     final done = j.upload
-        ? '${j.done}장 이동 · ${_mb(j.bytes)} 확보'
+        ? '${j.done}장 이동 · ${_fileSize(j.bytes)} 확보'
         : '${j.done}장 내려받음';
     return left > 0 ? '중지됨 · $done · $left장 남음' : done;
   }
@@ -350,15 +356,8 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     const Icon(Icons.cloud_outlined, size: 48),
                     const SizedBox(height: 12),
                     Text(
-                      'Google Drive에 로그인하세요',
-                      style: theme.textTheme.titleLarge,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '채점을 마친 사진을 내 Google Drive로 옮겨 기기 공간을 비우고, '
-                      '필요할 때 다시 내려받을 수 있습니다. '
-                      '앱은 이 앱이 올린 파일에만 접근합니다.',
+                      '채점한 사진을 Drive로 옮기면 기기 공간이 확보됩니다. '
+                      '다시 내려받을 수 있습니다. 앱에서 올린 파일에만 접근합니다.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: mutedInk,
@@ -367,8 +366,8 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     if (local.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '지금 옮길 수 있는 사진 ${local.length}장 · '
-                        '${_mb(bytes(local))}',
+                        '옮길 사진 ${local.length}장 · '
+                        '${_fileSize(bytes(local))}',
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -386,7 +385,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     if (!drive.available) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '이 기기에서는 Google Drive 로그인을 아직 지원하지 않습니다.',
+                        '이 기기는 Drive 로그인을 지원하지 않습니다.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
@@ -585,7 +584,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     void toggle() =>
         setState(() => on ? selected.remove(i.id) : selected.add(i.id));
     return Material(
-      color: on ? selectedFill : Colors.white,
+      color: on ? selectedFill : Colors.transparent,
       child: InkWell(
         onTap: locked || !i.selectable ? null : toggle,
         child: ConstrainedBox(
@@ -616,6 +615,17 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                           color: i.selectable ? ink : mutedInk,
                         ),
                       ),
+                      Text(
+                        [
+                          if (r != null && !r.checked) '확인 전',
+                          if (r != null) '${r.score.round()}점',
+                          if (r == null && g.date != null) formatDate(g.date!),
+                          '${i.pages.length}장',
+                        ].join(' · '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: r?.checked == false ? reviewColor : mutedInk,
+                        ),
+                      ),
                       if (note != null)
                         Text(
                           note,
@@ -629,21 +639,6 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     padding: EdgeInsets.only(right: 8),
                     child: Icon(Icons.lock_outline, size: 18, color: mutedInk),
                   ),
-                if (r == null)
-                  Text(
-                    g.date == null ? '' : formatDate(g.date!),
-                    style: const TextStyle(color: mutedInk, fontSize: 13),
-                  )
-                else if (!r.checked)
-                  Text(
-                    '확인 전 · ${r.score.round()}점',
-                    style: const TextStyle(color: reviewColor, fontSize: 13),
-                  )
-                else
-                  Text(
-                    '${r.score.round()}점',
-                    style: const TextStyle(color: mutedInk, fontSize: 13),
-                  ),
                 const SizedBox(width: 4),
                 Tooltip(
                   message: '사진 ${g.paths.length}장 보기',
@@ -651,6 +646,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => showDialog<void>(
                       context: context,
+                      animationStyle: WorkspaceMotion.dialog(context),
                       builder: (_) => OriginalViewer(
                         g.paths,
                         controller: c,
@@ -676,58 +672,52 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
   Widget examRow(String name, List<_Item> items) {
     final n = items.where((i) => selected.contains(i.id) && i.selectable);
     final any = n.isNotEmpty;
-    final photos = items.expand((i) => i.pages).length;
+    final photos = items.expand((i) => i.pages).toSet();
     final foreign = items.where((i) => i.foreign.isNotEmpty).length;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: any ? selectedFill : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: any ? green : neutralBorder),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => setState(() => exam = name),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 4, right: 8),
-              child: Row(
-                children: [
-                  selectBox(items, label: '$name 전체 선택'),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          [
-                            _count(items),
-                            '$photos장',
-                            if (foreign > 0) '다른 계정 $foreign명',
-                          ].join(' · '),
-                          style: const TextStyle(color: mutedInk, fontSize: 13),
-                        ),
-                      ],
+    return Material(
+      color: any ? selectedFill : Colors.transparent,
+      shape: const Border(bottom: BorderSide(color: neutralBorder)),
+      child: InkWell(
+        onTap: () => setState(() => exam = name),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4, right: 8),
+            child: Row(
+              children: [
+                selectBox(items, label: '$name 전체 선택'),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        [
+                          _count(items),
+                          '${photos.length}장',
+                          _fileSize(bytes(photos)),
+                          if (foreign > 0) '다른 계정 $foreign명',
+                        ].join(' · '),
+                        style: const TextStyle(color: mutedInk, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (any)
+                  Text(
+                    '${n.length}명 선택',
+                    style: const TextStyle(
+                      color: green,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (any)
-                    Text(
-                      '${n.length}명',
-                      style: const TextStyle(
-                        color: green,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  const Icon(Icons.chevron_right, color: mutedInk),
-                ],
-              ),
+                const Icon(Icons.chevron_right, color: mutedInk),
+              ],
             ),
           ),
         ),
@@ -735,7 +725,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     );
   }
 
-  /// Rows on one white surface split by hairlines, as in the grading list.
+  /// Answer sheets share a surface separated by hairlines.
   List<Widget> rowsSliver(List<_Item> items) => [
     SliverList.builder(
       itemCount: items.length,
@@ -823,24 +813,35 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
               ),
             ],
           ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                chosen.isEmpty
-                    ? '선택 없음'
-                    : '${_count(chosen)} · ${paths.length}장 · ${_mb(bytes(paths))}',
+        if (paths.isNotEmpty)
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_count(chosen)} · ${paths.length}장',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(
+                      upload
+                          ? '${_fileSize(bytes(paths))} 확보 예정'
+                          : _fileSize(bytes(paths)),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton(
-              onPressed: locked || paths.isEmpty
-                  ? null
-                  : () => transfer(chosen),
-              child: Text(upload ? 'Drive로 이동' : '내려받기'),
-            ),
-          ],
-        ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: locked ? null : () => transfer(chosen),
+                child: Text(upload ? 'Drive로 이동' : '내려받기'),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -881,7 +882,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 32),
             child: Text(
-              upload ? '기기에서 옮길 수 있는 사진이 없습니다.' : 'Drive에 보관된 사진이 없습니다.',
+              upload ? '옮길 사진 없음' : 'Drive에 보관한 사진 없음',
               textAlign: TextAlign.center,
               style: muted,
             ),
@@ -925,7 +926,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
               if (detail.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: Text('조건에 맞는 답안이 없습니다.', style: muted)),
+                  child: Center(child: Text('조건에 맞는 답안 없음', style: muted)),
                 ),
             ],
           ),
@@ -935,27 +936,28 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     } else {
       final names = exams.keys.toList();
       list = [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: selectBox(rows, label: '전체 선택'),
-                ),
-                const SizedBox(width: 4),
-                const Text('전체 선택', style: muted),
-              ],
+        if (rows.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: selectBox(rows, label: '전체 선택'),
+                  ),
+                  const SizedBox(width: 4),
+                  const Text('전체 선택', style: muted),
+                ],
+              ),
             ),
           ),
-        ),
         if (rows.isEmpty)
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Text(
-                '조건에 맞는 항목이 없습니다.',
+                '조건에 맞는 항목 없음',
                 textAlign: TextAlign.center,
                 style: muted,
               ),
@@ -987,7 +989,28 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeading('사진 보관', action: accountButton()),
+        PageHeading(
+          '사진 보관',
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: searching ? '검색 닫기' : '학생·시험 검색',
+                icon: Icon(searching ? Icons.search_off : Icons.search),
+                onPressed: locked
+                    ? null
+                    : () => setState(() {
+                        searching = !searching;
+                        if (!searching) {
+                          search.clear();
+                          query = '';
+                        }
+                      }),
+              ),
+              accountButton(),
+            ],
+          ),
+        ),
         WorkspaceSegments<bool>(
           segments: const [
             ButtonSegment(value: true, label: Text('기기 → Drive')),
@@ -1006,27 +1029,30 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                   selected.clear();
                 }),
         ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: search,
-          enabled: !locked,
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: '학생·시험 이름 검색',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: query.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: '검색 지우기',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => setState(() {
-                      search.clear();
-                      query = '';
-                    }),
-                  ),
+        if (searching) ...[
+          const SizedBox(height: 12),
+          TextField(
+            autofocus: true,
+            controller: search,
+            enabled: !locked,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '학생·시험 이름 검색',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '검색 지우기',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(() {
+                        search.clear();
+                        query = '';
+                      }),
+                    ),
+            ),
+            onChanged: (v) => setState(() => query = v.trim()),
           ),
-          onChanged: (v) => setState(() => query = v.trim()),
-        ),
+        ],
         const SizedBox(height: 8),
         filters(hidden),
         const SizedBox(height: 12),
@@ -1059,19 +1085,23 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
             },
           ),
         ),
-        Material(
-          elevation: 3,
-          color: theme.colorScheme.surface,
-          child: SafeArea(
-            top: false,
-            child: constrained(
-              Padding(
-                padding: EdgeInsets.fromLTRB(pad.left, 8, pad.right, 8),
-                child: bar(chosen, hiddenChoice),
+        if (chosen.isNotEmpty ||
+            hiddenChoice.isNotEmpty ||
+            job != null ||
+            message != null)
+          Material(
+            shape: const Border(top: BorderSide(color: neutralBorder)),
+            color: theme.colorScheme.surface,
+            child: SafeArea(
+              top: false,
+              child: constrained(
+                Padding(
+                  padding: EdgeInsets.fromLTRB(pad.left, 8, pad.right, 8),
+                  child: bar(chosen, hiddenChoice),
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

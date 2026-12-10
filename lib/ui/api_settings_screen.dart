@@ -239,7 +239,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
                 _connectionActions(locked),
                 if (reasoningChecked && reasoningOptions.length == 1) ...[
                   const SizedBox(height: 8),
-                  const Text('이 모델은 추론 수준 설정을 받지 않습니다.'),
+                  const Text('추론 수준 변경 불가'),
                 ],
                 const SizedBox(height: 20),
                 Wrap(

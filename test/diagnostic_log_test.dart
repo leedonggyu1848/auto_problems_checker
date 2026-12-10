@@ -317,7 +317,7 @@ void main() {
     final tile = find.text('진단 로그 내보내기');
     await tester.ensureVisible(tile);
     await tester.runAsync(() => tester.tap(tile));
-    await waitForText(tester, '진단 로그를 저장했습니다.');
+    await waitForText(tester, '진단 로그 저장됨');
     expect(picker.name, 'wordmark-diagnostics.jsonl');
     expect(picker.exported, expected);
   });

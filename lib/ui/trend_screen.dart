@@ -153,25 +153,21 @@ class _TrendScreenState extends State<TrendScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('응시 성적 추이', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
         if (picked.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 32),
             child: Center(
-              child: Text(
-                c.studentNames.isEmpty
-                    ? '채점된 학생 기록이 없습니다.'
-                    : '학생을 선택하면 성적 추이를 볼 수 있습니다.',
-              ),
+              child: Text(c.studentNames.isEmpty ? '학생 기록 없음' : '학생을 선택하세요.'),
             ),
           )
         else if (points.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: Text('채점 결과가 없습니다.')),
+            child: Center(child: Text('채점 결과 없음')),
           )
         else ...[
+          Text('응시 성적 추이', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
           const Wrap(
             spacing: 16,
             runSpacing: 8,

@@ -254,30 +254,31 @@ class CaptureScreenState extends State<CaptureScreen>
   Widget build(BuildContext context) {
     final c = widget.controller;
     final waiting = c.submissions.where((s) => !c.isGraded(s)).length;
+    final heading = PageHeading(
+      '채점하기',
+      action: WorkspaceSegments<bool>(
+        segments: [
+          const ButtonSegment(
+            value: false,
+            icon: Icon(Icons.add_a_photo_outlined),
+            label: Text('답안 저장'),
+          ),
+          ButtonSegment(
+            value: true,
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text('채점 목록 $waiting'),
+          ),
+        ],
+        selected: {c.gradingView},
+        onSelectionChanged: (v) => selectView(v.first),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PageHeading(
-          '채점하기',
-          action: WorkspaceSegments<bool>(
-            segments: [
-              const ButtonSegment(
-                value: false,
-                icon: Icon(Icons.add_a_photo_outlined),
-                label: Text('답안 저장'),
-              ),
-              ButtonSegment(
-                value: true,
-                icon: const Icon(Icons.fact_check_outlined),
-                label: Text('채점 목록 $waiting'),
-              ),
-            ],
-            selected: {c.gradingView},
-            onSelectionChanged: (v) => selectView(v.first),
-          ),
-        ),
         if (c.gradingView)
           GradingList(
+            heading: heading,
             controller: c,
             onResult: widget.onResult,
             onSettings: widget.onSettings,
@@ -287,6 +288,7 @@ class CaptureScreenState extends State<CaptureScreen>
             onAddSubmission: () => selectView(false),
           )
         else ...[
+          heading,
           if (hasInput && c.draftError == null)
             DraftSavedIndicator(saved: c.draftSaved(DraftKind.submission)),
           saveForm(c),
@@ -296,9 +298,16 @@ class CaptureScreenState extends State<CaptureScreen>
   }
 
   Widget saveForm(AppController c) {
-    final key = c.keyForExam(exam.text.trim());
+    final examName = exam.text.trim();
+    final keyHint = switch (c.keyForExam(examName)?.name) {
+      null => '답안지 미연결',
+      final name when name == examName => '답안지 연결됨',
+      final name => '답안지: $name',
+    };
     return TwoColumns(
       Panel(
+        flat: true,
+        padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -313,11 +322,7 @@ class CaptureScreenState extends State<CaptureScreen>
               controller: exam,
               names: c.examNames,
               enabled: editing == null,
-              helper: exam.text.trim().isEmpty
-                  ? null
-                  : key == null
-                  ? '답안지 미연결'
-                  : '답안지: ${key.name}',
+              helper: examName.isEmpty ? null : keyHint,
             ),
             const SizedBox(height: 18),
             StudentNameField(
@@ -330,9 +335,12 @@ class CaptureScreenState extends State<CaptureScreen>
         ),
       ),
       Panel(
+        flat: true,
+        padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Divider(height: 20),
             Text('답안 사진', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
 
@@ -357,9 +365,9 @@ class CaptureScreenState extends State<CaptureScreen>
             ),
             if (pages.isNotEmpty) ...[const SizedBox(height: 16), pageEditor()],
             const SizedBox(height: 18),
-            if (editing == null) ...[
+            if (editing == null && pages.isNotEmpty) ...[
               Text(
-                '사진은 기기에 저장하고, 채점을 요청할 때 전송해요.',
+                '기기에 저장 · 채점할 때 전송',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),

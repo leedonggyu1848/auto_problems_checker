@@ -119,6 +119,13 @@ ThemeData workspaceTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(style: button),
     outlinedButtonTheme: OutlinedButtonThemeData(style: button),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        backgroundBuilder: button.backgroundBuilder,
+        overlayColor: button.overlayColor,
+        side: button.side,
+      ),
+    ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
         backgroundBuilder: button.backgroundBuilder,

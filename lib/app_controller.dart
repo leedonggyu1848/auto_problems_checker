@@ -105,7 +105,7 @@ class AppController extends ChangeNotifier {
     }
     final job = archiveTransfer = ArchiveTransfer(
       upload: upload,
-      total: paths.length,
+      paths: List.unmodifiable(paths),
     );
     notifyListeners();
     try {

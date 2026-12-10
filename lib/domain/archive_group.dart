@@ -23,9 +23,14 @@ class ArchiveGroup {
 /// A batch of photo moves owned by the controller, so it keeps going and
 /// keeps its outcome when the archive screen is left.
 class ArchiveTransfer {
-  ArchiveTransfer({required this.upload, required this.total});
+  ArchiveTransfer({required this.upload, required this.paths});
   final bool upload;
-  final int total;
+
+  /// Every photo of the batch in the order they move; the ones past [done]
+  /// are what a retry picks up after a failure or a stop.
+  final List<String> paths;
+  int get total => paths.length;
+  List<String> get remaining => paths.sublist(done);
   int done = 0, bytes = 0;
   bool running = true, stopping = false;
   String? error;

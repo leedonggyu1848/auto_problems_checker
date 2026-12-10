@@ -1,10 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:image/image.dart' as img;
 
 import 'drive_config.dart';
 
@@ -219,6 +220,13 @@ class PhotoArchive {
         : saved;
   }
 
+  /// A small copy kept on the device when the photo goes to Drive, so the
+  /// archive can still show which sheet it is.
+  File? thumbnail(String path) {
+    final rel = relative(path);
+    return rel == null ? null : File('${root.path}/thumbs/$rel');
+  }
+
   bool stored(String path) =>
       _index.containsKey(relative(path)) && !File(path).existsSync();
   int remoteSize(String path) => _index[relative(path)]?['size'] as int? ?? 0;
@@ -255,6 +263,10 @@ class PhotoArchive {
   Future<void> forget(Iterable<String> paths) async {
     load();
     final removed = paths.map(relative).whereType<String>().toSet();
+    for (final rel in removed) {
+      final thumb = File('${root.path}/thumbs/$rel');
+      if (await thumb.exists()) await thumb.delete();
+    }
     if (removed.any(_index.containsKey)) {
       await _updateIndex(
         (index) => index.removeWhere((key, _) => removed.contains(key)),
@@ -298,6 +310,7 @@ class PhotoArchive {
         if (!eligible() || drive.accountId != user || currentHash != hash) {
           throw const FormatException('사진 상태가 변경되어 원본을 유지했습니다.');
         }
+        await _keepThumbnail(rel, bytes);
         await file.delete();
       } else {
         if (await file.exists()) return;
@@ -322,4 +335,22 @@ class PhotoArchive {
       transferring = false;
     }
   }
+
+  /// Best effort: a photo that cannot be shrunk still moves, it only shows
+  /// without a preview.
+  Future<void> _keepThumbnail(String rel, Uint8List bytes) async {
+    try {
+      final small = await compute(_shrink, bytes);
+      if (small == null) return;
+      final thumb = File('${root.path}/thumbs/$rel');
+      await thumb.parent.create(recursive: true);
+      await thumb.writeAsBytes(small, flush: true);
+    } catch (_) {}
+  }
+}
+
+Uint8List? _shrink(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null) return null;
+  return img.encodeJpg(img.copyResize(image, width: 160), quality: 70);
 }

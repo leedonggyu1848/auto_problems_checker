@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Wordmark에서 답안 사진, AI API 설정, Google 계정과 Drive 정보를 처리하는 방법입니다.">
+  <meta name="theme-color" content="#f7f8f4">
+  <title>개인정보처리방침 | Wordmark</title>
+  <link rel="icon" href="./wordmark.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">본문으로 이동</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="./"><img src="./wordmark.png" alt="" width="32" height="32">Wordmark</a>
+      <nav aria-label="사이트 메뉴">
+        <a href="./privacy.html" aria-current="page">개인정보처리방침</a>
+        <a href="./terms.html">이용약관</a>
+      </nav>
+    </div>
+  </header>
+  <main id="content" class="container document">
+    <h1>개인정보처리방침</h1>
+    <p class="date">시행일 <time datetime="2026-12-11">2026년 12월 11일</time></p>
+    <p>이 방침은 Wordmark 앱과 공식 홈페이지에 적용됩니다.</p>
+
+    <section>
+      <h2>기기에 저장하는 정보</h2>
+      <p>앱은 사용자가 입력한 학생 이름과 문제 이름, 정답지 사진 또는 텍스트, 학생 답안 사진, 채점 기준과 결과를 기기에 저장합니다. 앱에서 저장한 AI 서비스의 API 키와 모델 설정은 운영체제의 보안 저장소에 저장합니다.</p>
+      <p>앱은 오류 분석을 위한 진단 기록을 기기에 보관합니다. 사용자가 설정에서 직접 진단 기록을 내보낼 수 있습니다.</p>
+    </section>
+
+    <section>
+      <h2>AI 서비스에 보내는 정보</h2>
+      <p>정답 추출을 요청하면 정답지 사진이나 텍스트를, 채점을 요청하면 학생 답안 사진과 채점 기준을 사용자가 설정한 AI 서비스로 전송합니다. 앱은 사용자의 API 키로 해당 서비스에 직접 요청합니다. 앱에서 따로 입력한 학생 이름은 채점 요청에 포함하지 않습니다. 사진에 적힌 이름과 사진 또는 텍스트에 포함된 다른 개인정보는 전송될 수 있습니다.</p>
+      <p>전송된 정보의 처리와 보관에는 선택한 서비스의 API 정책이 적용됩니다.</p>
+      <ul>
+        <li><a href="https://ai.google.dev/gemini-api/terms">Google Gemini API 추가 서비스 약관</a></li>
+        <li><a href="https://platform.openai.com/docs/guides/your-data">OpenAI API 데이터 처리 안내</a></li>
+        <li><a href="https://www.anthropic.com/legal/privacy">Anthropic 개인정보처리방침</a></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Google 계정과 Drive 사진</h2>
+      <p>Android에서 사용자가 Google Drive 연결을 선택하면 앱은 Google 로그인으로 계정 식별자와 이메일 주소를 받습니다. 앱은 연결된 계정을 앱 화면에 표시하고, 사진을 보관한 계정과 현재 로그인 계정이 같은지 확인하는 데 이 정보를 사용합니다.</p>
+      <p>앱이 요청하는 <code>drive.file</code> 권한은 앱이 만든 파일과 앱에 개별적으로 허용된 파일에 적용됩니다. 앱은 이 권한을 사용해 사용자가 선택한 사진을 본인의 Google Drive 안 <code>Wordmark</code> 폴더에 저장하고 다시 내려받습니다. Drive 폴더 경로에는 문제 이름과 학생 이름이 포함될 수 있습니다. 앱은 파일 ID, 계정 식별자와 이메일, 파일 크기와 무결성 확인값을 기기의 사진 보관 목록에 저장합니다.</p>
+      <p>앱은 Drive 보관 요청을 사용자의 계정에서 Google에 직접 보냅니다. 앱은 Google 계정 정보와 Drive에서 받은 정보를 광고에 사용하거나 판매하지 않습니다. 앱은 사진 보관을 위해 이 정보를 별도의 Wordmark 서버나 AI 서비스에 전송하지 않습니다. 사용자가 기기로 내려받은 답안 사진을 다시 채점하도록 선택하면 위의 AI 서비스 전송 절차가 적용됩니다.</p>
+      <p>Wordmark의 Google Workspace API 데이터 사용은 제한적 사용 요건을 포함한 <a href="https://developers.google.com/workspace/workspace-api-user-data-developer-policy">Google Workspace 사용자 데이터 및 개발자 정책</a>을 따릅니다.</p>
+    </section>
+
+    <section>
+      <h2>보관 기간과 삭제</h2>
+      <p>기기의 답안과 채점 기록은 사용자가 앱에서 기록을 삭제하거나 앱 데이터를 지울 때까지 보관됩니다. 사진을 Drive로 옮기면 앱은 업로드를 확인한 뒤 기기의 사진 파일을 지우고, 다시 내려받는 데 필요한 목록을 기기에 보관합니다. 앱에서 기록을 삭제하거나 앱 데이터를 지워도 Drive에 보관한 사진은 계정에 남을 수 있습니다.</p>
+      <p>Drive 사진을 삭제하려면 Google Drive에서 <code>Wordmark</code> 폴더의 파일을 삭제하세요. <a href="https://myaccount.google.com/connections">Google 계정의 서드 파티 연결</a>에서 Wordmark의 접근 권한을 철회할 수 있습니다. AI 서비스에 이미 전송한 정보의 삭제는 해당 서비스의 절차에 따릅니다.</p>
+    </section>
+
+    <section>
+      <h2>홈페이지와 문의</h2>
+      <p>이 홈페이지는 GitHub Pages에서 호스팅합니다. 방문 시 GitHub는 보안 목적으로 IP 주소를 기록합니다. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages">GitHub Pages 개인정보 안내</a>에서 확인할 수 있습니다.</p>
+      <p>개인정보 문의는 Google 로그인 동의 화면의 지원 이메일로 보내세요. 일반적인 앱 사용 문의는 <a href="https://github.com/leedonggyu1848/auto_problems_checker/issues">GitHub 이슈</a>에 남길 수 있습니다. 공개 이슈에는 학생 정보, 답안 사진, API 키를 올리지 마세요.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Wordmark</span>
+      <a href="https://github.com/leedonggyu1848/auto_problems_checker">GitHub 소스 코드</a>
+      <a href="https://github.com/leedonggyu1848/auto_problems_checker/issues">지원 및 문의</a>
+    </div>
+  </footer>
+</body>
+</html>

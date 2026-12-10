@@ -10,6 +10,7 @@ import '../app_controller.dart';
 import '../data/diagnostic_log.dart';
 import '../domain/grading_engine.dart';
 import '../domain/models.dart';
+import 'exam_answer_key.dart';
 import 'format_date.dart';
 import 'widgets.dart';
 import 'grading_progress.dart';
@@ -960,7 +961,7 @@ class _ExamGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller, key = c.keyForExam(exam);
+    final c = controller;
     SubmissionState stateOf(Submission s) => states[s.id]!;
     final ready = c.submissions
         .where((s) => s.exam == exam && states[s.id]!.readyForGrading)
@@ -1033,15 +1034,7 @@ class _ExamGroup extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _groupHeader(
-                chosen,
-                selectable,
-                c,
-                context,
-                students.length,
-                key,
-                ready,
-              ),
+              _groupHeader(chosen, selectable, context, students.length, ready),
               const SizedBox(height: 10),
               _statusBar(studentStatusCounts, students.length),
               const SizedBox(height: 6),
@@ -1166,15 +1159,11 @@ class _ExamGroup extends StatelessWidget {
   Widget _groupHeader(
     int chosen,
     List<String> selectable,
-    AppController c,
     BuildContext context,
     int studentCount,
-    AnswerKey? key,
     List<Submission> ready,
-  ) => Wrap(
-    spacing: 12,
-    runSpacing: 12,
-    crossAxisAlignment: WrapCrossAlignment.center,
+  ) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Checkbox(
         tristate: true,
@@ -1188,54 +1177,38 @@ class _ExamGroup extends StatelessWidget {
             : (_) => onSelect(selectable, chosen < selectable.length),
         semanticLabel: '$exam 전체 선택',
       ),
-      Text(
-        exam,
-        style: Theme.of(context).textTheme.titleLarge
-            ?.copyWith(fontWeight: FontWeight.bold),
-      ),
-      Text(
-        '$studentCount명',
-        style: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: mutedInk),
-      ),
-      SizedBox(
-        width: 240,
-        child: DropdownButtonFormField<String?>(
-          key: ValueKey('exam-key-$exam-${key?.id}-${c.keys.length}'),
-          initialValue: key?.id,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: '답안지',
-            isDense: true,
-            prefixIcon: Icon(
-              key == null ? Icons.link_off : Icons.link,
-              color: key == null ? reviewColor : green,
-            ),
-          ),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('연결 안 함')),
-            for (final k in c.keys)
-              DropdownMenuItem(
-                value: k.id,
-                child: Text(
-                  '${k.name} · ${k.items.length}문항',
-                  overflow: TextOverflow.ellipsis,
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(exam, style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      '$studentCount명',
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: mutedInk),
+                    ),
+                  ],
                 ),
               ),
+            ),
+            ExamAnswerKeyActions(
+              controller: controller,
+              exam: exam,
+              readyCount: ready.length,
+              onGrade: ready.isNotEmpty && controller.config != null
+                  ? () => onGradeExam(ready)
+                  : null,
+            ),
           ],
-          onChanged: (v) => c.run(
-            '답안지 연결 중',
-            () => c.linkExamKey(exam, v),
-            stage: DiagnosticStage.linkKey,
-          ),
         ),
-      ),
-      OutlinedButton.icon(
-        onPressed: ready.isNotEmpty && c.config != null
-            ? () => onGradeExam(ready)
-            : null,
-        icon: const Icon(Icons.send, size: 18),
-        label: Text('채점 ${ready.length}'),
       ),
     ],
   );

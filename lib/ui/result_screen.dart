@@ -288,6 +288,10 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
       );
 
+  bool get _androidPhone =>
+      Theme.of(context).platform == TargetPlatform.android &&
+      MediaQuery.sizeOf(context).width < 600;
+
   /// One question in full, with the student's answer in
   /// place and the parts judged wrong in red. Tapping selects it.
   Widget tile(BuildContext context, GradeItem i, GradeResult result) {
@@ -303,10 +307,10 @@ class _ResultScreenState extends State<ResultScreen> {
     final unsure = !i.correct && i.uncertainty != null;
     final note = i.correct ? null : i.uncertainty ?? i.reason;
     final separatePrompt = i.question.isNotEmpty && i.question != i.expected;
-    const manuscript = TextStyle(
+    final manuscript = TextStyle(
       fontFamily: 'Georgia',
-      fontFamilyFallback: ['Noto Serif', 'serif'],
-      fontSize: 21,
+      fontFamilyFallback: const ['Noto Serif', 'serif'],
+      fontSize: _androidPhone ? 18 : 21,
       height: 1.4,
       color: ink,
     );
@@ -427,10 +431,13 @@ class _ResultScreenState extends State<ResultScreen> {
                               ),
                               Text.rich(
                                 TextSpan(children: referenceSpans(i)),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: 'Georgia',
-                                  fontFamilyFallback: ['Noto Serif', 'serif'],
-                                  fontSize: 18,
+                                  fontFamilyFallback: const [
+                                    'Noto Serif',
+                                    'serif',
+                                  ],
+                                  fontSize: _androidPhone ? 16 : 18,
                                   height: 1.4,
                                   color: correctionInk,
                                 ),
@@ -652,6 +659,7 @@ class _ResultScreenState extends State<ResultScreen> {
     GradeResult r,
     ({int correct, int incorrect, int uncertain}) counts,
   ) {
+    final scoreSize = _androidPhone ? 18.0 : 20.0;
     final tip = '${StatusLabel.uncertain} ${counts.uncertain}개는 0점으로 계산됩니다';
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
@@ -680,7 +688,7 @@ class _ResultScreenState extends State<ResultScreen> {
                   Text(
                     value,
                     style: TextStyle(
-                      fontSize: label == '점수' ? 20 : 14,
+                      fontSize: label == '점수' ? scoreSize : 14,
                       fontWeight: FontWeight.w600,
                       color: ink,
                     ),
@@ -745,7 +753,8 @@ class _ResultScreenState extends State<ResultScreen> {
         Text(r.exam, style: Theme.of(context).textTheme.bodySmall),
         Text(
           [r.student, if (c.attemptOf(r) case final n?) '$n회차'].join(' · '),
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontSize: _androidPhone ? 20 : null),
         ),
       ],
     ),

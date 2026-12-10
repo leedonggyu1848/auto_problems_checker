@@ -19,9 +19,15 @@ class _Drive extends DrivePhotos {
   @override
   String? accountEmail = 'a@school.kr';
   bool gated = true;
+  bool fail = false;
   final gates = <Completer<void>>[];
+  final uploaded = <String>[];
+  @override
+  Future<void> disconnect() async => accountId = null;
   @override
   Future<String> put(String path, Uint8List bytes, String checksum) async {
+    if (fail) throw const FormatException('네트워크 오류');
+    uploaded.add(path);
     if (gated) {
       final gate = Completer<void>();
       gates.add(gate);
@@ -116,58 +122,81 @@ void main() {
   setUp(() => dir = Directory.systemTemp.createTempSync('archive-screen'));
   tearDown(() => dir.deleteSync(recursive: true));
 
+  /// Lets work started from a tap, which reads and writes real files,
+  /// finish: each file step needs real time and then a pump.
+  Future<void> settleIo(WidgetTester tester) async {
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  FilledButton moveButton(WidgetTester tester, String label) =>
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, label));
+
   testWidgets(
     'nothing starts selected and filters keep the selection and the open exam',
     (tester) async {
       final c = seed(dir);
       await pump(tester, c);
-      expect(find.text('Drive로 이동 0장'), findsOneWidget);
+      expect(find.text('선택 없음'), findsOneWidget);
+      expect(moveButton(tester, 'Drive로 이동').onPressed, isNull);
 
       await tester.tap(find.text('국어').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Checkbox).first);
+      // The whole row picks the answer, not only its checkbox.
+      await tester.tap(find.text('가'));
       await tester.pumpAndSettle();
-      expect(find.text('Drive로 이동 1장'), findsOneWidget);
+      expect(find.textContaining('1명 · 1장'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '가');
-      await tester.tap(find.byIcon(Icons.tune));
+      await tester.tap(find.text('3일 지난 사진'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, '전체'));
+      await tester.tap(find.text('전체 기간'));
       await tester.pumpAndSettle();
-      expect(find.text('← 시험 목록'), findsOneWidget, reason: 'stays in the exam');
-      expect(find.text('Drive로 이동 1장'), findsOneWidget);
+      expect(find.text('시험 목록'), findsOneWidget, reason: 'stays in the exam');
+      expect(find.textContaining('1명 · 1장'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '없는 학생');
       await tester.pumpAndSettle();
-      expect(find.text('검색·필터 조건에 맞는 답안이 없습니다.'), findsOneWidget);
-      expect(find.textContaining('숨겨진 선택 1건 제외'), findsOneWidget);
+      expect(find.text('조건에 맞는 답안이 없습니다.'), findsOneWidget);
+      expect(find.text('보이지 않는 선택 1명 제외'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
-      expect(find.text('Drive로 이동 1장'), findsOneWidget);
+      expect(find.textContaining('1명 · 1장'), findsOneWidget);
       c.dispose();
     },
   );
+
+  testWidgets('days count whole calendar days before today', (tester) async {
+    // 1 a.m. on Dec 7: three days back is Dec 4, so photos saved any time
+    // on Dec 4 qualify, not only those older than 72 hours.
+    final c = seed(dir)..clock = () => DateTime(2026, 12, 7, 1);
+    await pump(tester, c);
+    expect(find.text('수학'), findsOneWidget, reason: 'saved Dec 4 08:00');
+    expect(find.textContaining('숨김'), findsNothing);
+    c.dispose();
+  });
 
   testWidgets('a picked day lists only that day by save date, keys included', (
     tester,
   ) async {
     final c = seed(dir);
     await pump(tester, c);
-    await tester.tap(find.byIcon(Icons.tune));
+    await tester.tap(find.text('3일 지난 사진'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('날짜'));
+    await tester.tap(find.text('날짜 선택'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('4'));
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.text('선택'));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('하루'),
-      findsNWidgets(2),
-      reason: 'the chip and the condition summary',
-    );
+    expect(find.textContaining('4일 저장'), findsOneWidget);
     expect(find.text('수학'), findsOneWidget, reason: 'saved Dec 4');
     expect(find.text('국어'), findsOneWidget, reason: 'only the Dec 4 key');
-    expect(find.text('시험 1개 · 답안지 1개'), findsOneWidget);
+    expect(find.text('답안지'), findsOneWidget);
     c.dispose();
   });
 
@@ -209,6 +238,69 @@ void main() {
     },
   );
 
+  testWidgets('a failed batch picks up where it stopped', (tester) async {
+    final drive = _Drive()..gated = false;
+    final c = seed(dir, drive: drive);
+    final paths = [for (final s in c.submissions) ...s.imagePaths];
+    await tester.runAsync(() async {
+      drive.fail = true;
+      await c.transferPhotos(paths, upload: true, sizes: {});
+    });
+    await pump(tester, c);
+    expect(find.textContaining('2장을 옮기지 못했습니다'), findsOneWidget);
+
+    drive.fail = false;
+    await tester.tap(find.text('다시 시도'));
+    await settleIo(tester);
+    expect(drive.uploaded, hasLength(2));
+    expect(paths.every((p) => !File(p).existsSync()), isTrue);
+    expect(find.textContaining('2장 이동'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('moving unchecked answers asks first and can leave them', (
+    tester,
+  ) async {
+    final drive = _Drive()..gated = false;
+    final c = seed(dir, drive: drive);
+    final [a, b] = c.results;
+    c.results = [a, b.copyWith(checked: false)];
+    await pump(tester, c);
+    expect(find.text('수학'), findsNothing, reason: 'checked only by default');
+    await tester.tap(find.text('확인 완료만'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Drive로 이동'));
+    await tester.pumpAndSettle();
+    expect(find.text('확인 전 답안 1명 포함'), findsOneWidget);
+    await tester.tap(find.text('확인 전 빼고 옮기기'));
+    await settleIo(tester);
+    expect(File(a.imagePaths.single).existsSync(), isFalse);
+    expect(File(b.imagePaths.single).existsSync(), isTrue);
+    c.dispose();
+  });
+
+  testWidgets('signing out asks first and says the selection goes', (
+    tester,
+  ) async {
+    final c = seed(dir);
+    await pump(tester, c);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('a@school.kr'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('로그아웃'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('선택한 3건이 해제됩니다'), findsOneWidget);
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(c.archive.drive.accountId, 'teacher');
+    expect(find.textContaining('2명 · 답안지 1개 · 3장'), findsOneWidget);
+    c.dispose();
+  });
+
   testWidgets(
     'photos archived under another account cannot be picked for download',
     (tester) async {
@@ -232,29 +324,23 @@ void main() {
       await pump(tester, c);
       await tester.tap(find.text('Drive → 기기'));
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('다른 계정에 보관된 사진 1장 · b@school.kr'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('다른 계정 1장'), findsOneWidget);
+      expect(find.textContaining('다른 계정 1명'), findsOneWidget);
 
       // Selecting everything takes only what this account can bring back.
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
-      expect(find.text('내려받기 1장'), findsOneWidget);
+      expect(find.text('1명 · 1장 · 0.0 MB'), findsOneWidget);
+      expect(moveButton(tester, '내려받기').onPressed, isNotNull);
 
-      await tester.ensureVisible(find.text('수학'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('수학'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('다른 계정에 보관됨 · b@school.kr'), findsOneWidget);
-      final row = tester.widget<ListTile>(
-        find.ancestor(
-          of: find.text('나 · 1회차'),
-          matching: find.byType(ListTile),
+      expect(find.text('다른 계정 · b@school.kr'), findsOneWidget);
+      final box = tester.widget<Checkbox>(
+        find.byWidgetPredicate(
+          (w) => w is Checkbox && w.semanticLabel == '나 선택',
         ),
       );
-      expect(row.enabled, isFalse);
+      expect(box.onChanged, isNull);
       c.dispose();
     },
   );
@@ -278,31 +364,26 @@ void main() {
       }
       await pump(tester, c);
       expect(tester.getTopLeft(find.text('국어').first).dy, lessThan(420));
-      await tester.drag(
-        find.byType(SingleChildScrollView),
-        const Offset(0, -2000),
-      );
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
       await tester.pumpAndSettle();
       expect(find.text('국어').hitTestable(), findsNothing, reason: 'scrolled');
-      expect(find.text('Drive로 이동 0장').hitTestable(), findsOneWidget);
-      expect(find.textContaining('선택 0건').hitTestable(), findsOneWidget);
+      expect(find.text('Drive로 이동').hitTestable(), findsOneWidget);
+      expect(find.text('선택 없음').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       c.dispose();
     },
   );
 
-  testWidgets('an empty list says which conditions hide the movable photos', (
+  testWidgets('hidden items are counted and one tap shows them all', (
     tester,
   ) async {
     final c = seed(dir)..clock = () => DateTime(2026, 12, 5);
     await pump(tester, c);
-    expect(find.text('지금 조건에 맞는 항목이 없습니다.'), findsOneWidget);
-    expect(find.textContaining('조건에서 제외 3건 (기간 3건)'), findsOneWidget);
-    expect(find.textContaining('지금 조건 0장'), findsOneWidget);
-    await tester.tap(find.text('모두 보기'));
+    expect(find.text('조건에 맞는 항목이 없습니다.'), findsOneWidget);
+    await tester.tap(find.text('2명 · 답안지 1개 숨김'));
     await tester.pumpAndSettle();
     expect(find.text('국어'), findsWidgets);
-    expect(find.textContaining('지금 조건 3장'), findsOneWidget);
+    expect(find.textContaining('숨김'), findsNothing);
     c.dispose();
   });
 
@@ -316,7 +397,7 @@ void main() {
       expect(find.textContaining('지금 옮길 수 있는 사진 3장'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Google Drive 로그인');
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
-      expect(find.text('Drive로 이동 0장'), findsNothing, reason: 'no list yet');
+      expect(find.text('Drive로 이동'), findsNothing, reason: 'no list yet');
 
       drive.clientId = '';
       await pump(tester, c);

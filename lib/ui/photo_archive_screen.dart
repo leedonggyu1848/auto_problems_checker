@@ -516,7 +516,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
     );
 
     final filters = [
-      SegmentedButton<bool>(
+      WorkspaceSegments<bool>(
         segments: const [
           ButtonSegment(value: true, label: Text('기기 → Drive')),
           ButtonSegment(value: false, label: Text('Drive → 기기')),

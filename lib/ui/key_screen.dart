@@ -123,6 +123,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
       title: '${k.name} 삭제',
       body: parts.isEmpty ? '이 답안지를 삭제합니다.' : parts.join('\n'),
       action: '삭제',
+      destructive: true,
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
@@ -337,6 +338,13 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                   pageEditor(),
                 ],
                 const SizedBox(height: 16),
+                if (editing == null) ...[
+                  Text(
+                    '기기에 저장한 뒤 정답을 추출할 수 있어요.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 if (editing != null)
                   _editActions()
                 else if (typing)
@@ -369,7 +377,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     );
   }
 
-  Widget _sourceToggle() => SegmentedButton<bool>(
+  Widget _sourceToggle() => WorkspaceSegments<bool>(
     segments: const [
       ButtonSegment(
         value: false,
@@ -465,6 +473,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                     onSelected: (v) => switch (v) {
                       'photos' => showDialog<void>(
                         context: context,
+                        animationStyle: WorkspaceMotion.dialog(context),
                         builder: (_) => OriginalViewer(
                           k.imagePaths,
                           controller: widget.controller,
@@ -519,6 +528,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
                   OutlinedButton.icon(
                     onPressed: () => showDialog<void>(
                       context: context,
+                      animationStyle: WorkspaceMotion.dialog(context),
                       builder: (_) => KeyReviewDialog.registered(
                         controller: c,
                         answerKey: k,

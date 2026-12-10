@@ -50,6 +50,7 @@ class ReferenceEditor extends StatelessWidget {
             TextButton.icon(
               onPressed: () => showDialog<void>(
                 context: context,
+                animationStyle: WorkspaceMotion.dialog(context),
                 builder: (_) => JsonViewDialog(controller.text),
               ),
               icon: const Icon(Icons.open_in_full, size: 18),

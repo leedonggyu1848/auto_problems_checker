@@ -95,6 +95,7 @@ class _ResultScreenState extends State<ResultScreen> {
       title: '${r.student} · ${r.exam} 삭제',
       body: notice,
       action: '삭제',
+      destructive: true,
     );
     if (yes != true || !mounted) return;
     final ok = await c.run('삭제 중', () async {
@@ -240,14 +241,32 @@ class _ResultScreenState extends State<ResultScreen> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(width: 8),
-              Icon(showCorrect ? Icons.expand_less : Icons.expand_more),
+              AnimatedRotation(
+                turns: showCorrect ? .5 : 0,
+                duration: WorkspaceMotion.time(
+                  context,
+                  showCorrect ? 180 : 140,
+                ),
+                curve: WorkspaceMotion.settle,
+                child: const Icon(Icons.expand_more),
+              ),
             ],
           ),
         ),
-        if (showCorrect) ...[
-          const SizedBox(height: 12),
-          for (final i in items) tile(context, i, result),
-        ],
+        AnimatedSize(
+          duration: WorkspaceMotion.time(context, 180),
+          reverseDuration: WorkspaceMotion.time(context, 140),
+          curve: WorkspaceMotion.settle,
+          alignment: Alignment.topCenter,
+          child: showCorrect
+              ? Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    for (final i in items) tile(context, i, result),
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
       ],
     ),
   );
@@ -260,6 +279,7 @@ class _ResultScreenState extends State<ResultScreen> {
             : '원본 보기',
         onPressed: () => showDialog<void>(
           context: context,
+          animationStyle: WorkspaceMotion.dialog(context),
           builder: (_) => OriginalViewer(
             result.imagePaths,
             controller: widget.controller,
@@ -592,6 +612,7 @@ class _ResultScreenState extends State<ResultScreen> {
       (label: StatusLabel.uncertain, value: '${counts.uncertain}', note: null),
     ],
     valueSize: 32,
+    primaryLabel: '점수',
     labelTips: {
       if (counts.uncertain > 0)
         '점수': '${StatusLabel.uncertain} ${counts.uncertain}개는 0점으로 계산됩니다',
@@ -612,6 +633,7 @@ class _ResultScreenState extends State<ResultScreen> {
         OutlinedButton(onPressed: widget.onNext, child: const Text('채점 목록')),
         if (saved)
           PopupMenuButton<String>(
+            popUpAnimationStyle: WorkspaceMotion.menu(context),
             tooltip: '더 보기',
             onSelected: (v) {
               if (v == 'delete') deleteCurrent(r);

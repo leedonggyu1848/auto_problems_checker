@@ -790,7 +790,7 @@ void main() {
       expect(
         find.descendant(
           of: kimRow2,
-          matching: find.widgetWithText(FilledButton, '채점'),
+          matching: find.widgetWithText(TextButton, '채점'),
         ),
         findsOneWidget,
       );
@@ -993,7 +993,7 @@ void main() {
       expect(
         find.descendant(
           of: mixRow1,
-          matching: find.widgetWithText(FilledButton, '채점'),
+          matching: find.widgetWithText(TextButton, '채점'),
         ),
         findsOneWidget,
       );

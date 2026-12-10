@@ -25,29 +25,7 @@ class WordmarkApp extends StatelessWidget {
     locale: const Locale('ko'),
     supportedLocales: const [Locale('ko')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: green,
-        surface: background,
-        error: failureColor,
-      ),
-      scaffoldBackgroundColor: background,
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Color(0xfffafbf8),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          backgroundColor: green,
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-      ),
-    ),
+    theme: workspaceTheme(),
     home: AppShell(controller: controller),
   );
 }
@@ -265,7 +243,7 @@ class _AppShellState extends State<AppShell> {
             if (archive)
               PhotoArchiveScreen(
                 controller: c,
-                padding: EdgeInsets.all(wide ? 32 : 16),
+                padding: EdgeInsets.all(wide ? 32 : 20),
               )
             else
               UsageScreen(controller: c),
@@ -278,7 +256,7 @@ class _AppShellState extends State<AppShell> {
               controller: c,
               onNext: toList,
               onDeleted: back,
-              padding: EdgeInsets.all(wide ? 32 : 16),
+              padding: EdgeInsets.all(wide ? 32 : 20),
             ),
             ApiSettingsScreen(controller: c, onBack: back),
             UsageScreen(controller: c, onBack: back),
@@ -296,11 +274,10 @@ class _AppShellState extends State<AppShell> {
                       NavigationRail(
                         extended: wide,
                         minExtendedWidth: 210,
-                        backgroundColor: const Color(0xffeef1e9),
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 24),
                           child: Text(
-                            wide ? '◩ wordmark' : '◩',
+                            wide ? 'Wordmark' : 'W',
                             style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
@@ -405,7 +382,7 @@ class _AppShellState extends State<AppShell> {
             ? screens[page]
             : SingleChildScrollView(
                 key: PageStorageKey(view),
-                padding: EdgeInsets.all(wide ? 32 : 16),
+                padding: EdgeInsets.all(wide ? 32 : 20),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1200),

@@ -1,26 +1,92 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/photo_export.dart';
 import '../app_controller.dart';
 import '../data/diagnostic_log.dart';
 
-const ink = Color(0xff20362d),
-    mutedInk = Color(0xff6b7a70),
-    green = Color(0xff294f3b),
-    background = Color(0xfff5f6f2),
-    selectedFill = Color(0xffe3ece4);
+import 'workspace_theme.dart';
+export 'workspace_theme.dart';
 
-const correctColor = green,
-    failureColor = Color(0xffc62828),
-    reviewColor = Color(0xff976422),
-    neutralBorder = Color(0xffe0e5de),
-    correctFill = Color(0xfffbfcfa),
+const correctFill = Color(0xfffbfcfa),
     wrongFill = Color(0xfffffaf7),
     unsureFill = Color(0xfffffbf2),
     reviewBannerFill = Color(0xfffdf6ea),
     reviewBannerBorder = Color(0xffe8cfa4);
+
+/// Equal-width native segments keep their keyboard, ink and selection semantics.
+class WorkspaceSegments<T extends Object> extends StatelessWidget {
+  const WorkspaceSegments({
+    required this.segments,
+    required this.selected,
+    required this.onSelectionChanged,
+    super.key,
+  });
+  final List<ButtonSegment<T>> segments;
+  final Set<T> selected;
+  final ValueChanged<Set<T>>? onSelectionChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final index = segments.indexWhere(
+      (segment) => selected.contains(segment.value),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xffe9ede8),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedAlign(
+                alignment: AlignmentDirectional(
+                  -1 + 2 * index / (segments.length - 1),
+                  0,
+                ),
+                duration: WorkspaceMotion.time(context, 140),
+                curve: WorkspaceMotion.settle,
+                child: FractionallySizedBox(
+                  widthFactor: 1 / segments.length,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SegmentedButton<T>(
+              segments: segments,
+              selected: selected,
+              onSelectionChanged: onSelectionChanged,
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                foregroundColor: mutedInk,
+                selectedForegroundColor: ink,
+                backgroundColor: Colors.transparent,
+                selectedBackgroundColor: Colors.transparent,
+                side: BorderSide.none,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(48, 40),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class PageHeading extends StatelessWidget {
   final String title;
@@ -89,6 +155,7 @@ class ExamNameField extends StatelessWidget {
       suffixIcon: names.isEmpty || !enabled
           ? null
           : PopupMenuButton<String>(
+              popUpAnimationStyle: WorkspaceMotion.menu(context),
               icon: const Icon(Icons.arrow_drop_down),
               tooltip: '문제 이름 선택',
               onSelected: (name) => controller.text = name,
@@ -127,6 +194,7 @@ class StudentNameField extends StatefulWidget {
 
 class _StudentNameFieldState extends State<StudentNameField> {
   final focus = FocusNode();
+  final _options = GlobalKey();
   @override
   void dispose() {
     focus.dispose();
@@ -173,6 +241,7 @@ class _StudentNameFieldState extends State<StudentNameField> {
               )
             : widget.pickable && widget.enabled && widget.names.isNotEmpty
             ? PopupMenuButton<String>(
+                popUpAnimationStyle: WorkspaceMotion.menu(context),
                 icon: const Icon(Icons.arrow_drop_down),
                 tooltip: '학생 선택',
                 onSelected: (name) {
@@ -192,12 +261,21 @@ class _StudentNameFieldState extends State<StudentNameField> {
         setState(() {});
         widget.onChanged?.call(value);
       },
-      onSubmitted: widget.onSubmitted,
+      onSubmitted: (value) {
+        if (!controller.value.composing.isCollapsed) return;
+        if (_options.currentContext != null) {
+          submit();
+        } else {
+          widget.onSubmitted?.call(value);
+        }
+      },
     ),
     optionsViewBuilder: (context, select, options) => Align(
       alignment: Alignment.topLeft,
       child: Material(
+        key: _options,
         elevation: 4,
+        borderRadius: BorderRadius.circular(12),
         child: SizedBox(
           width: 280,
           child: ConstrainedBox(
@@ -206,8 +284,13 @@ class _StudentNameFieldState extends State<StudentNameField> {
               shrinkWrap: true,
               padding: EdgeInsets.zero,
               children: [
-                for (final name in options)
-                  ListTile(title: Text(name), onTap: () => select(name)),
+                for (final (i, name) in options.indexed)
+                  ListTile(
+                    selected: AutocompleteHighlightedOption.of(context) == i,
+                    selectedTileColor: selectedFill,
+                    title: Text(name),
+                    onTap: () => select(name),
+                  ),
               ],
             ),
           ),
@@ -220,26 +303,30 @@ class _StudentNameFieldState extends State<StudentNameField> {
 class Panel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final bool flat;
   const Panel({
     required this.child,
     this.padding = const EdgeInsets.all(24),
+    this.flat = false,
     super.key,
   });
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
-    child: SizedBox(
-      width: double.infinity,
-      child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          side: const BorderSide(color: neutralBorder),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Padding(padding: padding, child: child),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => flat
+      ? Padding(padding: padding, child: child)
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: SizedBox(
+            width: double.infinity,
+            child: Material(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                side: const BorderSide(color: neutralBorder),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Padding(padding: padding, child: child),
+            ),
+          ),
+        );
 }
 
 /// Small status shown on editor screens while unsaved work is kept as a
@@ -432,6 +519,34 @@ class _OriginalViewerState extends State<OriginalViewer> {
   var _exporting = false;
   String? _exportMessage;
 
+  final _pages = PageController();
+  final _zoom = TransformationController();
+  bool _zoomed = false;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  void _go(int offset) {
+    final target = page + offset;
+    if (target < 0 || target >= widget.paths.length) return;
+    _zoom.value = Matrix4.identity();
+    if (_zoomed) setState(() => _zoomed = false);
+    final duration = WorkspaceMotion.time(context, 200);
+    if (duration == Duration.zero) {
+      _pages.jumpToPage(target);
+    } else {
+      _pages.animateToPage(
+        target,
+        duration: duration,
+        curve: WorkspaceMotion.settle,
+      );
+    }
+  }
+
   Future<void> _restore({bool save = false}) async {
     setState(() => _exporting = true);
     final restored = await restoreArchivedPhotos(
@@ -479,119 +594,152 @@ class _OriginalViewerState extends State<OriginalViewer> {
     final archived = widget.paths
         .where((p) => widget.controller?.archive.stored(p) ?? false)
         .toSet();
-    return Dialog(
-      child: SizedBox(
-        width: 1000,
-        height: 700,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(count > 1 ? '${page + 1} / $count' : '원본'),
-                  ),
-                  if (count > 1) ...[
-                    IconButton(
-                      onPressed: page == 0
-                          ? null
-                          : () => setState(() => page--),
-                      icon: const Icon(Icons.chevron_left),
-                      tooltip: '이전 페이지',
-                    ),
-                    IconButton(
-                      onPressed: page == count - 1
-                          ? null
-                          : () => setState(() => page++),
-                      icon: const Icon(Icons.chevron_right),
-                      tooltip: '다음 페이지',
-                    ),
-                  ],
-                  PopupMenuButton<_PhotoExport>(
-                    key: _exportMenu,
-                    enabled: count > 0 && !_exporting && archived.isEmpty,
-                    tooltip: archived.isEmpty
-                        ? '사진 내보내기'
-                        : 'Drive에 보관된 사진을 내려받은 뒤 내보낼 수 있습니다',
-                    icon: const Icon(Icons.ios_share),
-                    onSelected: _export,
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: _PhotoExport.savePage,
-                        child: Text(count > 1 ? '현재 페이지 저장' : '갤러리에 저장'),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Dialog(
+          child: SizedBox(
+            width: 1000,
+            height: 700,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(count > 1 ? '${page + 1} / $count' : '원본'),
                       ),
-                      if (count > 1)
-                        const PopupMenuItem(
-                          value: _PhotoExport.saveAll,
-                          child: Text('모든 페이지 저장'),
+                      if (count > 1) ...[
+                        IconButton(
+                          onPressed: page == 0 ? null : () => _go(-1),
+                          icon: const Icon(Icons.chevron_left),
+                          tooltip: '이전 페이지',
                         ),
-                      PopupMenuItem(
-                        value: _PhotoExport.sharePage,
-                        child: Text(count > 1 ? '현재 페이지 공유' : '공유'),
-                      ),
-                      if (count > 1)
-                        const PopupMenuItem(
-                          value: _PhotoExport.shareAll,
-                          child: Text('모든 페이지 공유'),
+                        IconButton(
+                          onPressed: page == count - 1 ? null : () => _go(1),
+                          icon: const Icon(Icons.chevron_right),
+                          tooltip: '다음 페이지',
                         ),
-                    ],
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                    tooltip: '닫기',
-                  ),
-                ],
-              ),
-            ),
-            if (_exporting) const LinearProgressIndicator(),
-            if (_exportMessage case final message?)
-              Semantics(
-                liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Text(message),
-                ),
-              ),
-            Expanded(
-              child: count == 0
-                  ? const Center(child: Text('원본 사진을 열 수 없습니다.'))
-                  : archived.contains(widget.paths[page])
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('Drive에 보관됨'),
-                          TextButton(
-                            onPressed: _exporting ? null : () => _restore(),
-                            child: Text('내려받기 ${archived.length}장'),
+                      ],
+                      PopupMenuButton<_PhotoExport>(
+                        popUpAnimationStyle: WorkspaceMotion.menu(context),
+                        key: _exportMenu,
+                        enabled: count > 0 && !_exporting && archived.isEmpty,
+                        tooltip: archived.isEmpty
+                            ? '사진 내보내기'
+                            : 'Drive에 보관된 사진을 내려받은 뒤 내보낼 수 있습니다',
+                        icon: const Icon(Icons.ios_share),
+                        onSelected: _export,
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: _PhotoExport.savePage,
+                            child: Text(count > 1 ? '현재 페이지 저장' : '갤러리에 저장'),
                           ),
-                          TextButton(
-                            onPressed: _exporting
-                                ? null
-                                : () => _restore(save: true),
-                            child: const Text('내려받아 모두 저장'),
+                          if (count > 1)
+                            const PopupMenuItem(
+                              value: _PhotoExport.saveAll,
+                              child: Text('모든 페이지 저장'),
+                            ),
+                          PopupMenuItem(
+                            value: _PhotoExport.sharePage,
+                            child: Text(count > 1 ? '현재 페이지 공유' : '공유'),
                           ),
+                          if (count > 1)
+                            const PopupMenuItem(
+                              value: _PhotoExport.shareAll,
+                              child: Text('모든 페이지 공유'),
+                            ),
                         ],
                       ),
-                    )
-                  : InteractiveViewer(
-                      key: ValueKey(page),
-                      minScale: .5,
-                      maxScale: 6,
-                      child: Image.file(
-                        File(widget.paths[page]),
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, error, _) => photoPreviewError(
-                          error,
-                          const Center(child: Text('원본 사진을 열 수 없습니다.')),
-                          trace: widget.controller?.diagnosticTrace,
-                        ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                        tooltip: '닫기',
                       ),
+                    ],
+                  ),
+                ),
+                if (_exporting) const LinearProgressIndicator(),
+                if (_exportMessage case final message?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: Text(message),
                     ),
+                  ),
+                Expanded(
+                  child: count == 0
+                      ? const Center(child: Text('원본 사진을 열 수 없습니다.'))
+                      : InteractiveViewer(
+                          transformationController: _zoom,
+                          minScale: 1,
+                          maxScale: 6,
+                          panEnabled: _zoomed,
+                          onInteractionUpdate: (_) {
+                            final zoomed =
+                                _zoom.value.getMaxScaleOnAxis() > 1.001;
+                            if (zoomed != _zoomed) {
+                              setState(() => _zoomed = zoomed);
+                            }
+                          },
+                          child: PageView.builder(
+                            controller: _pages,
+                            itemCount: count,
+                            physics: _zoomed
+                                ? const NeverScrollableScrollPhysics()
+                                : null,
+                            onPageChanged: (index) =>
+                                setState(() => page = index),
+                            itemBuilder: (_, index) =>
+                                archived.contains(widget.paths[index])
+                                ? Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text('Drive에 보관됨'),
+                                        TextButton(
+                                          onPressed: _exporting
+                                              ? null
+                                              : () => _restore(),
+                                          child: Text(
+                                            '내려받기 ${archived.length}장',
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: _exporting
+                                              ? null
+                                              : () => _restore(save: true),
+                                          child: const Text('내려받아 모두 저장'),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : Image.file(
+                                    File(widget.paths[index]),
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, error, _) =>
+                                        photoPreviewError(
+                                          error,
+                                          const Center(
+                                            child: Text('원본 사진을 열 수 없습니다.'),
+                                          ),
+                                          trace: widget
+                                              .controller
+                                              ?.diagnosticTrace,
+                                        ),
+                                  ),
+                          ),
+                        ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -622,9 +770,11 @@ Future<bool> confirm(
   required String body,
   required String action,
   String cancel = '취소',
+  bool destructive = false,
 }) async =>
     await showDialog<bool>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => AlertDialog(
         scrollable: true,
         title: Text(title),
@@ -635,6 +785,9 @@ Future<bool> confirm(
             child: Text(cancel),
           ),
           FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: failureColor)
+                : null,
             onPressed: () => Navigator.pop(context, true),
             child: Text(action),
           ),
@@ -654,6 +807,7 @@ typedef SummaryStat = ({String label, String value, String? note});
 class SummaryCards extends StatelessWidget {
   final List<SummaryStat> stats;
   final double valueSize;
+  final String? primaryLabel;
 
   /// Extra explanations by card label, shown as a small info icon beside
   /// the label whose tooltip (and screen reader label) is the explanation.
@@ -662,6 +816,7 @@ class SummaryCards extends StatelessWidget {
   const SummaryCards(
     this.stats, {
     this.valueSize = 26,
+    this.primaryLabel,
     this.labelTips = const {},
     super.key,
   });
@@ -671,40 +826,58 @@ class SummaryCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, box) {
-      final perRow = box.maxWidth < 650 ? 2 : 4;
-      return Column(
-        children: [
-          for (var start = 0; start < stats.length; start += perRow) ...[
-            if (start > 0) const SizedBox(height: 12),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = start; i < start + perRow; i++) ...[
-                    if (i > start) const SizedBox(width: 12),
-                    Expanded(
-                      child: i < stats.length
-                          ? _card(stats[i])
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ],
+      final scaledWidth =
+          box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
+      final perRow = scaledWidth < 260
+          ? 1
+          : scaledWidth < 650
+          ? 2
+          : 4;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            children: [
+              for (var start = 0; start < stats.length; start += perRow) ...[
+                if (start > 0) const SizedBox(height: 12),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = start; i < start + perRow; i++) ...[
+                        if (i > start) const SizedBox(width: 12),
+                        Expanded(
+                          child: i < stats.length
+                              ? _card(stats[i])
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       );
     },
   );
 
   Widget _card(SummaryStat s) => Panel(
+    flat: true,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Flexible(
-              child: Text(s.label, style: const TextStyle(fontSize: 12)),
+              child: Text(
+                s.label,
+                style: const TextStyle(fontSize: 14, color: mutedInk),
+              ),
             ),
             if (labelTips[s.label] case final tip?) ...[
               const SizedBox(width: 4),
@@ -722,13 +895,24 @@ class SummaryCards extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Text(s.value, style: TextStyle(fontSize: valueSize)),
+        Text(
+          s.value,
+          style: TextStyle(
+            fontSize: primaryLabel == null || s.label == primaryLabel
+                ? valueSize
+                : 22,
+            color: ink,
+            height: 1.15,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
         if (s.note case final note?)
           Text(
             note,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, color: _muted),
+            style: const TextStyle(fontSize: 13, color: _muted),
           ),
       ],
     ),

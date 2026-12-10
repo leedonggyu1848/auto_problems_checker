@@ -77,6 +77,7 @@ class KeySheetList extends StatelessWidget {
 
   Future<void> review(BuildContext context, KeySheet sheet) => showDialog<void>(
     context: context,
+    animationStyle: WorkspaceMotion.dialog(context),
     barrierDismissible: false,
     builder: (_) => KeyReviewDialog(controller: controller, sheet: sheet),
   );
@@ -93,6 +94,7 @@ class KeySheetList extends StatelessWidget {
           ? '저장된 글자를 삭제합니다.'
           : '저장된 사진을 삭제합니다.',
       action: '삭제',
+      destructive: true,
     );
     if (!yes || !context.mounted) return;
     final ok = await controller.run('삭제 중', () async {
@@ -175,10 +177,12 @@ class KeySheetList extends StatelessWidget {
               child: Text(k.error != null ? '다시 추출' : '정답 추출'),
             ),
           PopupMenuButton<String>(
+            popUpAnimationStyle: WorkspaceMotion.menu(context),
             tooltip: '더 보기',
             onSelected: (v) => switch (v) {
               'photos' => showDialog<void>(
                 context: context,
+                animationStyle: WorkspaceMotion.dialog(context),
                 builder: (_) =>
                     OriginalViewer(k.imagePaths, exportName: '${k.exam}_답안지'),
               ),

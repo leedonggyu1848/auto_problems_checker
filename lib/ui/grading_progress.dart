@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import 'workspace_theme.dart';
 
 class GradingProgressView extends StatelessWidget {
   final AppController controller;
@@ -16,7 +17,12 @@ class GradingProgressView extends StatelessWidget {
         children: [
           Text(c.gradingSummary),
           const SizedBox(height: 8),
-          LinearProgressIndicator(value: c.gradingFinished / c.gradingTotal),
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: c.gradingFinished / c.gradingTotal),
+            duration: WorkspaceMotion.time(context, 120),
+            curve: Curves.linear,
+            builder: (_, value, _) => LinearProgressIndicator(value: value),
+          ),
         ],
       ),
     );

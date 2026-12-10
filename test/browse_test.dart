@@ -437,7 +437,7 @@ void main() {
     await t.enterText(field, '새 학생');
     await t.pump();
     expect(c.drafts[DraftKind.submission]!.student, '새 학생');
-    await t.tap(find.text('저장'));
+    await t.tap(find.text('사진 1장 저장'));
     await waitForState(
       t,
       () => (c.drafts[DraftKind.submission]?.student ?? '').isEmpty,

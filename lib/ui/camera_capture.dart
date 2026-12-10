@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'widgets.dart' show photoPreviewError;
+import 'workspace_theme.dart';
 
 Future<bool> askForNextPhoto(
   BuildContext context, {
@@ -12,6 +13,7 @@ Future<bool> askForNextPhoto(
 }) async =>
     await showDialog<bool>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => AlertDialog(
         scrollable: true,
         title: Text('사진 $count장 추가됨'),

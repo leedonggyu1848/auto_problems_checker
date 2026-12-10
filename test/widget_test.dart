@@ -45,6 +45,37 @@ const wrongItems = [
 ];
 
 void main() {
+  testWidgets('grading list and review remain usable with large phone text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final c = AppController(MemoryStore(Directory.systemTemp));
+    showResult(
+      c,
+      GradeResult(
+        id: 'r',
+        exam: '중등 영어 서술형 모의평가',
+        student: '김서윤',
+        imagePaths: [],
+        date: DateTime(2026),
+        items: wrongItems,
+      ),
+    );
+    await tester.pumpWidget(WordmarkApp(controller: c));
+    await tester.tap(find.text('채점하기').last);
+    await tester.pumpAndSettle();
+    final review = find.widgetWithText(OutlinedButton, '결과');
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.text('3번'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('grading date picker uses Korean calendar and input order', (
     tester,
   ) async {
@@ -112,7 +143,7 @@ void main() {
     await tester.pumpWidget(WordmarkApp(controller: c));
     await tester.tap(find.text('채점하기').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '채점'));
+    await tester.tap(find.widgetWithText(TextButton, '채점'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('전송'));
     await tester.pumpAndSettle();

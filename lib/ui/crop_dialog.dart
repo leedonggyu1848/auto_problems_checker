@@ -81,6 +81,7 @@ Future<PaperCorners?> showCropDialog(
   }
   return showDialog<PaperCorners>(
     context: context,
+    animationStyle: WorkspaceMotion.dialog(context),
     builder: (_) => CropDialog(
       image: image,
       preview: preview,

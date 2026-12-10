@@ -377,17 +377,40 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     runSpacing: 8,
     children: [
       for (var i = 0; i < pages.length; i++)
-        ChoiceChip(
-          avatar: cropFailed[pages[i].original] == true
-              ? const Icon(
-                  Icons.warning_amber_rounded,
-                  color: reviewColor,
-                  size: 18,
-                )
-              : null,
-          label: Text('${i + 1}페이지'),
-          selected: shown == i,
-          onSelected: (_) => change(() => shown = i),
+        DragTarget<DraftPhoto>(
+          key: ObjectKey(pages[i]),
+          onWillAcceptWithDetails: (drag) =>
+              pages.contains(drag.data) && pages[i] != drag.data,
+          onAcceptWithDetails: (drag) {
+            final source = pages.indexOf(drag.data);
+            if (source >= 0) movePage(source, i - source);
+          },
+          builder: (context, candidates, _) => LongPressDraggable<DraftPhoto>(
+            data: pages[i],
+            feedback: Material(
+              color: Colors.transparent,
+              child: Chip(label: Text('${i + 1}페이지')),
+            ),
+            childWhenDragging: Opacity(
+              opacity: .4,
+              child: Chip(label: Text('${i + 1}페이지')),
+            ),
+            child: ChoiceChip(
+              side: candidates.isEmpty
+                  ? null
+                  : const BorderSide(color: green, width: 2),
+              avatar: cropFailed[pages[i].original] == true
+                  ? const Icon(
+                      Icons.warning_amber_rounded,
+                      color: reviewColor,
+                      size: 18,
+                    )
+                  : null,
+              label: Text('${i + 1}페이지'),
+              selected: shown == i,
+              onSelected: (_) => change(() => shown = i),
+            ),
+          ),
         ),
     ],
   );

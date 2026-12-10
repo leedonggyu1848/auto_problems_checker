@@ -111,7 +111,20 @@ void main() {
       final scroll = Scrollable.of(tester.element(reviewQuestion)).position;
       final scrollPosition = scroll.pixels;
       expect(scrollPosition, greaterThan(0));
-      expect(find.text('판독 불확실').hitTestable(), findsNothing);
+      // The item's explanation is below its long answer. The compact score
+      // summary may still be visible above the question.
+      expect(
+        find
+            .descendant(
+              of: find.ancestor(
+                of: reviewQuestion,
+                matching: find.byType(InkWell),
+              ),
+              matching: find.text('판독 불확실'),
+            )
+            .hitTestable(),
+        findsNothing,
+      );
       final card = find.ancestor(
         of: reviewQuestion,
         matching: find.byType(InkWell),

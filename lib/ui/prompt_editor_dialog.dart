@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../data/diagnostic_log.dart';
 import '../data/prompts.dart';
+import 'workspace_theme.dart';
 
 /// Edits one model prompt. "저장" keeps the edit, "기본값으로 되돌리기" puts
 /// the default text back in the editor, and closing with X or back while
@@ -64,6 +65,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
     final canSave = problem == null;
     final choice = await showDialog<bool>(
       context: context,
+      animationStyle: WorkspaceMotion.dialog(context),
       builder: (context) => AlertDialog(
         title: const Text('변경 내용이 있습니다'),
         content: Text(

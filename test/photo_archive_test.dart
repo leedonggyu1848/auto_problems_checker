@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:wordmark/data/drive_photos.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/local_store.dart';
@@ -40,6 +41,21 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
   Future<void> move(bool upload) =>
       archive.move(page.path, upload: upload, eligible: () => true);
+  test('a moved photo keeps a small preview until it is forgotten', () async {
+    page.writeAsBytesSync(img.encodeJpg(img.Image(width: 800, height: 1200)));
+    await move(true);
+    final thumb = archive.thumbnail(page.path)!;
+    expect(thumb.existsSync(), isTrue);
+    expect(img.decodeJpg(thumb.readAsBytesSync())!.width, 160);
+    expect(archive.relative(thumb.path), isNull, reason: 'not a page');
+    await archive.forget([page.path]);
+    expect(thumb.existsSync(), isFalse);
+  });
+  test('a photo that cannot be shrunk still moves', () async {
+    await move(true);
+    expect(page.existsSync(), isFalse);
+    expect(archive.thumbnail(page.path)!.existsSync(), isFalse);
+  });
   test('verified move survives restart and restores all bytes', () async {
     await move(true);
     expect(page.existsSync(), isFalse);

@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'widgets.dart' show photoPreviewError;
+
 Future<bool> askForNextPhoto(
   BuildContext context, {
   required Uint8List photo,
@@ -19,7 +21,14 @@ Future<bool> askForNextPhoto(
             SizedBox(
               width: 320,
               height: 220,
-              child: Image.memory(photo, fit: BoxFit.contain),
+              child: Image.memory(
+                photo,
+                fit: BoxFit.contain,
+                errorBuilder: (_, error, _) => photoPreviewError(
+                  error,
+                  const Center(child: Text('사진을 열 수 없습니다.')),
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Text('$count / $maxPhotos장'),

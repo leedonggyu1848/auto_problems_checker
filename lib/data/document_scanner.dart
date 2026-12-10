@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 
+import 'diagnostic_log.dart';
+
 /// Empty results mean cancellation; failures are allowed to reach the fallback.
 class DocumentPhotoScanner {
   Future<List<Uint8List>> scan({required int pageLimit}) async {
@@ -29,6 +31,10 @@ class DocumentPhotoScanner {
       try {
         await scanner.close();
       } on PlatformException {
+        DiagnosticTrace.current?.warn(
+          DiagnosticStage.closeScanner,
+          DiagnosticFailure.platform,
+        );
         // Cleanup failure must not turn cancellation into another camera launch.
       }
     }

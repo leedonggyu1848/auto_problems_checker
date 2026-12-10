@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/vlm_provider.dart';
 import 'widgets.dart';
 
@@ -71,6 +72,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
       () => widget.controller.provider.probeReasoning(
         ApiConfig(vendor, selected!, effectiveKey),
       ),
+      stage: DiagnosticStage.probeReasoning,
     );
     if (!mounted || options == null) return;
     setState(() {
@@ -106,6 +108,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
     final choices = await widget.controller.run(
       '모델 목록 불러오는 중',
       () => widget.controller.provider.listModels(vendor, effectiveKey),
+      stage: DiagnosticStage.loadModelOptions,
     );
     if (!mounted || choices == null) return;
     setState(() {
@@ -127,7 +130,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
         ),
       );
       return true;
-    });
+    }, stage: DiagnosticStage.connectApi);
     if (ok == true && mounted) {
       keyInput.clear();
       ScaffoldMessenger.of(context)
@@ -145,7 +148,7 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
       return widget.controller.settings.importText(
         utf8.decode(await file.readAsBytes()),
       );
-    });
+    }, stage: DiagnosticStage.importApiSettings);
     if (config != null && mounted) {
       setState(() {
         vendor = config.vendor;

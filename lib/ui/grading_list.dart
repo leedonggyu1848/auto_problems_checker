@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/grading_engine.dart';
 import '../domain/models.dart';
 import 'format_date.dart';
@@ -258,6 +259,7 @@ class _GradingListState extends State<GradingList> {
     final deleted = await c.run(
       '삭제 중',
       () => c.deleteSubmissions(doomed.map((s) => s.id)),
+      stage: DiagnosticStage.deleteRecords,
     );
     if (deleted != null && mounted) {
       setState(() => selected.removeAll(doomed.map((s) => s.id)));
@@ -281,10 +283,18 @@ class _GradingListState extends State<GradingList> {
           mimeType: 'text/csv',
           bytes: Uint8List.fromList(utf8.encode(resultsCsv(results))),
         );
-      });
+      }, stage: DiagnosticStage.exportCsv);
 
   Future<void> copyCsv(List<GradeResult> results) async {
-    await Clipboard.setData(ClipboardData(text: resultsCsv(results)));
+    try {
+      await Clipboard.setData(ClipboardData(text: resultsCsv(results)));
+    } catch (e) {
+      widget.controller.diagnosticTrace?.reportError(
+        DiagnosticStage.exportCsv,
+        e,
+      );
+      rethrow;
+    }
     if (mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -308,7 +318,11 @@ class _GradingListState extends State<GradingList> {
       action: '삭제',
     );
     if (yes != true) return;
-    await c.run('삭제 중', () => c.deleteSubmissions([s.id]));
+    await c.run(
+      '삭제 중',
+      () => c.deleteSubmissions([s.id]),
+      stage: DiagnosticStage.deleteRecords,
+    );
   }
 
   @override
@@ -1204,7 +1218,11 @@ class _ExamGroup extends StatelessWidget {
                 ),
               ),
           ],
-          onChanged: (v) => c.run('답안지 연결 중', () => c.linkExamKey(exam, v)),
+          onChanged: (v) => c.run(
+            '답안지 연결 중',
+            () => c.linkExamKey(exam, v),
+            stage: DiagnosticStage.linkKey,
+          ),
         ),
       ),
       OutlinedButton.icon(

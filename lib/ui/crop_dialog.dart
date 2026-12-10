@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/document_crop.dart';
 import 'widgets.dart';
 
@@ -17,7 +18,9 @@ Future<Uint8List?> cropToPaper(
 }) async {
   final found = await controller.run(
     '종이 영역 찾는 중',
-    () async => (corners: await detectPaper(source)),
+    () async =>
+        (corners: await _detectPaper(source, controller.diagnosticTrace)),
+    stage: DiagnosticStage.detectPaper,
   );
   if (found == null || !context.mounted) return null;
   final corners = await showCropDialog(
@@ -25,9 +28,25 @@ Future<Uint8List?> cropToPaper(
     preview,
     initial: found.corners,
     detectSource: source,
+    diagnostics: controller.diagnosticTrace,
   );
   if (corners == null) return null;
-  return controller.run('종이 영역 자르는 중', () => cropPaper(source, corners));
+  return controller.run(
+    '종이 영역 자르는 중',
+    () => cropPaper(source, corners),
+    stage: DiagnosticStage.cropPhoto,
+  );
+}
+
+Future<PaperCorners?> _detectPaper(
+  Uint8List source,
+  DiagnosticTrace? trace,
+) async {
+  final found = await detectPaper(source);
+  if (found == null) {
+    trace?.warn(DiagnosticStage.detectPaper, DiagnosticFailure.paperNotFound);
+  }
+  return found;
 }
 
 /// Opens the four-corner editor over [preview] (an upright photo). Starts
@@ -38,9 +57,28 @@ Future<PaperCorners?> showCropDialog(
   Uint8List preview, {
   PaperCorners? initial,
   Uint8List? detectSource,
+  DiagnosticTrace? diagnostics,
 }) async {
-  final image = await decodeImageFromList(preview);
-  if (!context.mounted) return null;
+  final trace = diagnostics ?? DiagnosticTrace.current;
+  final ui.Image image;
+  try {
+    image = await decodeImageFromList(preview);
+  } catch (e) {
+    trace?.reportError(
+      DiagnosticStage.previewPhoto,
+      e,
+      fallback: DiagnosticFailure.invalidImage,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('사진을 열 수 없습니다.')));
+    }
+    return null;
+  }
+  if (!context.mounted) {
+    image.dispose();
+    return null;
+  }
   return showDialog<PaperCorners>(
     context: context,
     builder: (_) => CropDialog(
@@ -48,6 +86,7 @@ Future<PaperCorners?> showCropDialog(
       preview: preview,
       initial: initial,
       detectSource: detectSource,
+      diagnostics: trace,
     ),
   );
 }
@@ -57,11 +96,13 @@ class CropDialog extends StatefulWidget {
   final Uint8List preview;
   final PaperCorners? initial;
   final Uint8List? detectSource;
+  final DiagnosticTrace? diagnostics;
   const CropDialog({
     required this.image,
     required this.preview,
     this.initial,
     this.detectSource,
+    this.diagnostics,
     super.key,
   });
   @override
@@ -77,11 +118,21 @@ class _CropDialogState extends State<CropDialog> {
 
   Future<void> detect() async {
     setState(() => detecting = true);
-    final found = await detectPaper(widget.detectSource ?? widget.preview);
+    final trace = widget.diagnostics ?? DiagnosticTrace.current;
+    PaperCorners? found;
+    try {
+      found = await _detectPaper(widget.detectSource ?? widget.preview, trace);
+    } catch (e) {
+      trace?.reportError(
+        DiagnosticStage.detectPaper,
+        e,
+        fallback: DiagnosticFailure.invalidImage,
+      );
+    }
     if (!mounted) return;
     setState(() {
       detecting = false;
-      if (found != null) corners = List.of(found);
+      if (found case final detected?) corners = List.of(detected);
       status = found == null ? '종이를 찾지 못했습니다' : null;
     });
   }

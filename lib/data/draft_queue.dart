@@ -1,10 +1,12 @@
+import 'diagnostic_log.dart';
 import 'draft_store.dart';
 import '../domain/editor_draft.dart';
 
 class DraftQueue {
   final DraftStore draftStore;
   final void Function() onChanged;
-  DraftQueue(this.draftStore, this.onChanged);
+  final DiagnosticTrace? diagnostics;
+  DraftQueue(this.draftStore, this.onChanged, {this.diagnostics});
   final drafts = <DraftKind, EditorDraft>{};
   final _pending = <DraftKind, EditorDraft>{};
   Future<void>? _saving;
@@ -39,7 +41,12 @@ class DraftQueue {
           await draftStore.save(kind, draft);
           failed.remove(kind);
           if (failed.isEmpty) error = null;
-        } catch (_) {
+        } catch (e) {
+          (diagnostics ?? DiagnosticTrace.current)?.reportError(
+            DiagnosticStage.saveDraft,
+            e,
+            fallback: DiagnosticFailure.storage,
+          );
           failed.add(kind);
           error = '임시 저장에 실패했습니다. 앱을 닫기 전에 사진과 입력 내용을 저장하세요.';
         } finally {

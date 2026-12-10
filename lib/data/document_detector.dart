@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../domain/document_crop.dart';
+import 'diagnostic_log.dart';
 
 /// On-device document corner detector backed by the bundled DocAligner
 /// (`lcnet100`) ONNX model. Runs completely offline on Android and macOS.
@@ -24,10 +24,11 @@ class OnnxDocumentDetector {
         final session = await _runtime.createSessionFromAsset(modelAsset);
         _session = session;
         return session;
-      } on MissingPluginException {
-        return null;
       } catch (e) {
-        debugPrint('[Wordmark Crop] ONNX model load failed: $e');
+        DiagnosticTrace.current?.warn(
+          DiagnosticStage.loadCropModel,
+          DiagnosticFailure.fromError(e),
+        );
         return null;
       } finally {
         _loading = null;
@@ -56,10 +57,20 @@ class OnnxDocumentDetector {
           ? session.inputNames.first
           : 'img';
       outputs = await session.run({inputName: input});
-      if (outputs.isEmpty) return (usedModel: true, corners: null);
+      if (outputs.isEmpty) {
+        DiagnosticTrace.current?.warn(
+          DiagnosticStage.runCropModel,
+          DiagnosticFailure.invalidReply,
+        );
+        return (usedModel: true, corners: null);
+      }
       final out = outputs['heatmap'] ?? outputs.values.first;
       final shape = out.shape;
       if (shape.length != 4 || shape[1] != 4) {
+        DiagnosticTrace.current?.warn(
+          DiagnosticStage.runCropModel,
+          DiagnosticFailure.invalidReply,
+        );
         return (usedModel: true, corners: null);
       }
       final flat = await out.asFlattenedList();
@@ -69,17 +80,26 @@ class OnnxDocumentDetector {
         shape[3],
       );
       return (usedModel: true, corners: corners);
-    } on MissingPluginException {
-      return (usedModel: false, corners: null);
     } catch (e) {
-      debugPrint('[Wordmark Crop] ONNX inference failed: $e');
+      DiagnosticTrace.current?.warn(
+        DiagnosticStage.runCropModel,
+        DiagnosticFailure.fromError(e),
+      );
       return (usedModel: false, corners: null);
     } finally {
-      await input?.dispose();
-      if (outputs != null) {
-        for (final v in outputs.values) {
-          await v.dispose();
+      try {
+        await input?.dispose();
+        if (outputs != null) {
+          for (final v in outputs.values) {
+            await v.dispose();
+          }
         }
+      } catch (e) {
+        DiagnosticTrace.current?.reportError(
+          DiagnosticStage.disposeCropModelValues,
+          e,
+        );
+        rethrow;
       }
     }
   }

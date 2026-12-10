@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'widgets.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/document_scanner.dart';
 import '../data/key_photo_picker.dart';
 import '../data/local_store.dart';
@@ -69,11 +70,16 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
       final remaining = photoLimit - pages.length;
       if (remaining <= 0) return;
       List<Uint8List>? images;
+      final trace = editorApp.diagnosticTrace;
+      Future<List<Uint8List>> scan() =>
+          (editorScanner ?? DocumentPhotoScanner()).scan(pageLimit: remaining);
       try {
-        images = await (editorScanner ?? DocumentPhotoScanner()).scan(
-          pageLimit: remaining,
+        images = await (trace == null ? scan() : trace.run(scan));
+      } on Exception catch (e) {
+        trace?.warn(
+          DiagnosticStage.scanDocument,
+          DiagnosticFailure.fromError(e),
         );
-      } on Exception {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.')),
@@ -106,7 +112,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
               pages.add(p);
             }
           });
-        });
+        }, stage: DiagnosticStage.preparePhotos);
         return;
       }
     }
@@ -142,6 +148,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
         }
         return added;
       },
+      stage: DiagnosticStage.pickPhotos,
     );
     if (added != null && added.isNotEmpty && mounted) {
       change(() {
@@ -184,7 +191,11 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
       preview: page.prepared,
     );
     if (cut == null || !mounted) return;
-    final prepared = await editorApp.run('사진 준비 중', () => prepareImage(cut));
+    final prepared = await editorApp.run(
+      '사진 준비 중',
+      () => prepareImage(cut),
+      stage: DiagnosticStage.preparePhotos,
+    );
     if (prepared == null || !mounted || pages[index] != page) return;
     cropFailed[page.original] = false;
     scanned[cut] = scanned[page.original];
@@ -204,6 +215,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     final prepared = await editorApp.run(
       '사진 준비 중',
       () async => (await photoEditor.restore(page)).prepared,
+      stage: DiagnosticStage.preparePhotos,
     );
     if (prepared == null || !mounted || pages[index] != page) return;
     change(
@@ -225,25 +237,35 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     ];
     if (targets.isEmpty) return;
     final result = await editorApp.run('전체 자동 자르기 중', () async {
+      final trace = editorApp.diagnosticTrace;
       final cropped = <int, DraftPhoto>{};
       final failed = <int>[];
       for (final i in targets) {
         final page = snapshot[i];
+        var stage = DiagnosticStage.detectPaper;
         try {
           final corners = await detectPaper(page.original);
           if (corners == null) {
+            trace?.warn(stage, DiagnosticFailure.paperNotFound);
             failed.add(i);
             continue;
           }
+          stage = DiagnosticStage.cropPhoto;
           final cut = await cropPaper(page.original, corners);
+          stage = DiagnosticStage.preparePhotos;
           final prepared = await prepareImage(cut);
           cropped[i] = DraftPhoto(original: cut, prepared: prepared);
-        } on Exception {
+        } on Exception catch (e) {
+          trace?.reportError(
+            stage,
+            e,
+            fallback: DiagnosticFailure.invalidImage,
+          );
           failed.add(i);
         }
       }
       return (cropped: cropped, failed: failed);
-    });
+    }, stage: DiagnosticStage.cropPhoto);
     if (result == null || !mounted) return;
     change(() {
       for (final i in targets) {
@@ -285,7 +307,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
         map[i] = await photoEditor.restore(snapshot[i]);
       }
       return map;
-    });
+    }, stage: DiagnosticStage.preparePhotos);
     if (restored == null || !mounted) return;
     change(() {
       for (final entry in restored.entries) {
@@ -314,7 +336,14 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
         child: InteractiveViewer(
           key: ValueKey(pages[shown]),
           maxScale: 5,
-          child: Image.memory(pages[shown].prepared),
+          child: Image.memory(
+            pages[shown].prepared,
+            errorBuilder: (_, error, _) => photoPreviewError(
+              error,
+              const Center(child: Text('사진을 열 수 없습니다.')),
+              trace: editorApp.diagnosticTrace,
+            ),
+          ),
         ),
       ),
       _pageActions(),

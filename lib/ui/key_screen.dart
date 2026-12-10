@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/key_photo_picker.dart';
 import '../data/document_scanner.dart';
 import '../domain/models.dart';
@@ -127,7 +128,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     final ok = await c.run('삭제 중', () async {
       await c.deleteKey(k.id);
       return true;
-    });
+    }, stage: DiagnosticStage.deleteRecords);
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('삭제됨')));
@@ -153,7 +154,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     }
     final loaded = await widget.controller.run('사진 불러오는 중', () async {
       return [for (final p in paths) await File(p).readAsBytes()];
-    });
+    }, stage: DiagnosticStage.readPhotos);
     if (loaded == null || !mounted) return;
     change(() {
       editing = (sheetId: sheetId, keyName: sheetId == null ? exam : null);
@@ -244,7 +245,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         );
       }
       return true;
-    });
+    }, stage: DiagnosticStage.saveKey);
     if (ok == true && mounted) cancelEdit();
   }
 
@@ -256,6 +257,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
         name.text,
         pages.map((p) => p.prepared).toList(),
       ),
+      stage: DiagnosticStage.saveKey,
     );
     if (saved == null || !mounted) return;
     change(() {
@@ -275,6 +277,7 @@ class _KeyScreenState extends State<KeyScreen> with PhotoEditor<KeyScreen> {
     final saved = await widget.controller.run(
       '정답지 글자 저장 중',
       () => widget.controller.saveKeyText(name.text, text.text),
+      stage: DiagnosticStage.saveKey,
     );
     if (saved == null || !mounted) return;
     change(() {

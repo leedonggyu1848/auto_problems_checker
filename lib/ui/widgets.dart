@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/photo_export.dart';
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 
 const ink = Color(0xff20362d),
     mutedInk = Color(0xff6b7a70),
@@ -318,6 +319,7 @@ Future<bool> restoreArchivedPhotos(
   final archive = controller.archive;
   final missing = paths.where(archive.stored).toSet();
   if (missing.isEmpty) return true;
+  var stage = DiagnosticStage.driveAccount;
   try {
     await archive.drive.initialize();
     if (!context.mounted) return false;
@@ -354,6 +356,10 @@ Future<bool> restoreArchivedPhotos(
     }
     final foreign = missing.where((p) => !archive.downloadable(p)).toList();
     if (foreign.isNotEmpty) {
+      controller.diagnosticTrace?.warn(
+        DiagnosticStage.downloadPhoto,
+        DiagnosticFailure.invalidSelection,
+      );
       final emails = foreign
           .map(archive.ownerEmail)
           .whereType<String>()
@@ -373,11 +379,13 @@ Future<bool> restoreArchivedPhotos(
         )) {
       return false;
     }
+    stage = DiagnosticStage.restoreArchivedPhotos;
     for (final path in missing) {
       await controller.transferPhoto(path, upload: false);
     }
     return true;
   } catch (e) {
+    controller.diagnosticTrace?.reportError(stage, e);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -387,6 +395,19 @@ Future<bool> restoreArchivedPhotos(
     }
     return false;
   }
+}
+
+Widget photoPreviewError(
+  Object error,
+  Widget fallback, {
+  DiagnosticTrace? trace,
+}) {
+  (trace ?? DiagnosticTrace.current)?.reportError(
+    DiagnosticStage.previewPhoto,
+    error,
+    fallback: DiagnosticFailure.invalidImage,
+  );
+  return fallback;
 }
 
 class OriginalViewer extends StatefulWidget {
@@ -443,6 +464,7 @@ class _OriginalViewerState extends State<OriginalViewer> {
       share:
           action == _PhotoExport.sharePage || action == _PhotoExport.shareAll,
       shareOrigin: origin,
+      diagnostics: widget.controller?.diagnosticTrace,
     );
     if (!mounted) return;
     setState(() {
@@ -561,8 +583,11 @@ class _OriginalViewerState extends State<OriginalViewer> {
                       child: Image.file(
                         File(widget.paths[page]),
                         fit: BoxFit.contain,
-                        errorBuilder: (_, error, stack) =>
-                            const Center(child: Text('원본 사진을 열 수 없습니다.')),
+                        errorBuilder: (_, error, _) => photoPreviewError(
+                          error,
+                          const Center(child: Text('원본 사진을 열 수 없습니다.')),
+                          trace: widget.controller?.diagnosticTrace,
+                        ),
                       ),
                     ),
             ),

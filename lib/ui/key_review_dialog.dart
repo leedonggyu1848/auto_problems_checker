@@ -3,12 +3,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/answer_key_draft.dart';
 import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'json_view.dart';
 import 'reference_editor.dart';
-import 'widgets.dart' show restoreArchivedPhotos;
+import 'widgets.dart' show photoPreviewError, restoreArchivedPhotos;
 
 /// Review of an extracted sheet: the photos or typed text beside the
 /// editable reference.
@@ -66,7 +67,7 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
     final ok = await widget.controller.run(label, () async {
       await action();
       return true;
-    });
+    }, stage: DiagnosticStage.saveReview);
     if (!mounted) return;
     setState(() => saving = false);
     if (ok == true) close();
@@ -230,8 +231,11 @@ class _KeyReviewDialogState extends State<KeyReviewDialog> {
                         maxScale: 6,
                         child: Image.file(
                           File(paths[page]),
-                          errorBuilder: (_, _, _) =>
-                              const Center(child: Text('사진을 열 수 없습니다.')),
+                          errorBuilder: (_, error, _) => photoPreviewError(
+                            error,
+                            const Center(child: Text('사진을 열 수 없습니다.')),
+                            trace: widget.controller.diagnosticTrace,
+                          ),
                         ),
                       ),
               ),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../domain/grading_status.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
@@ -56,7 +57,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final ok = await c.run('수정 저장 중', () async {
       await c.saveResult(updated);
       return true;
-    });
+    }, stage: DiagnosticStage.saveReview);
     if (ok == true && mounted) {
       setState(() {
         previousItems = before.items;
@@ -71,7 +72,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final ok = await c.run('되돌리는 중', () async {
       await c.saveResult(restored);
       return true;
-    });
+    }, stage: DiagnosticStage.saveReview);
     if (ok == true && mounted) setState(() => previousItems = null);
   }
 
@@ -99,7 +100,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final ok = await c.run('삭제 중', () async {
       await c.deleteResults([r.id]);
       return true;
-    });
+    }, stage: DiagnosticStage.deleteRecords);
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('삭제됨')));
@@ -131,7 +132,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final ok = await c.run('확인 저장 중', () async {
       await c.setChecked(r.id, true);
       return true;
-    });
+    }, stage: DiagnosticStage.saveReview);
     if (ok != true || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -152,6 +153,7 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<void> unmarkChecked(GradeResult r) => widget.controller.run(
     '확인 취소 중',
     () => widget.controller.setChecked(r.id, false),
+    stage: DiagnosticStage.saveReview,
   );
 
   /// The unchecked results after this one, to open the next straight away.

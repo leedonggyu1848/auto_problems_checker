@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../data/diagnostic_log.dart';
 import '../data/prompts.dart';
 
 /// Edits one model prompt. "저장" keeps the edit, "기본값으로 되돌리기" puts
@@ -48,7 +49,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
     final ok = await widget.controller.run('프롬프트 저장 중', () async {
       await widget.controller.setPrompt(widget.kind, text.text);
       return true;
-    });
+    }, stage: DiagnosticStage.savePrompt);
     if (!mounted) return;
     setState(() => saving = false);
     if (ok == true) close();

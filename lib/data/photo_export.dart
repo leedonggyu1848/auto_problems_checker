@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'diagnostic_log.dart';
 import 'local_store.dart';
 
 const _permissionDenied = '저장 권한이 거부되었습니다. 기기 설정에서 Wordmark의 권한을 허용해 주세요.';
@@ -17,7 +18,12 @@ Future<String> exportPhotos({
   required int? page,
   required bool share,
   required Rect shareOrigin,
+  DiagnosticTrace? diagnostics,
 }) async {
+  final trace = diagnostics ?? DiagnosticTrace.current;
+  final stage = share
+      ? DiagnosticStage.sharePhotos
+      : DiagnosticStage.exportPhotos;
   Directory? batch;
   var keepCopies = false;
   var saved = 0;
@@ -25,7 +31,7 @@ Future<String> exportPhotos({
   try {
     final cache = await getTemporaryDirectory();
     final root = await Directory('${cache.path}/photo-exports').create();
-    await _removeOldCopies(root);
+    await _removeOldCopies(root, trace);
     final folder = batch = await root.createTemp('batch-');
     final copies = await compute(_copyPages, (
       directory: folder.path,
@@ -43,6 +49,9 @@ Future<String> exportPhotos({
       );
       // The chosen macOS share service may read the files after the picker closes.
       keepCopies = result.status != ShareResultStatus.dismissed;
+      if (result.status == ShareResultStatus.unavailable) {
+        trace?.warn(stage, DiagnosticFailure.unavailable);
+      }
       return switch (result.status) {
         ShareResultStatus.success => '사진 ${copies.length}장을 공유 앱에 전달했습니다.',
         ShareResultStatus.dismissed => '공유를 취소했습니다.',
@@ -54,6 +63,7 @@ Future<String> exportPhotos({
         ? 'Wordmark'
         : null;
     if (!await Gal.requestPermission(toAlbum: album != null)) {
+      trace?.fail(stage, DiagnosticFailure.permissionDenied);
       return '사진 저장 실패. $_permissionDenied';
     }
     for (final path in copies) {
@@ -61,9 +71,19 @@ Future<String> exportPhotos({
       saved++;
     }
     return '사진 $saved장을 갤러리에 저장했습니다.';
+  } on _PhotoExportException catch (error) {
+    trace?.fail(stage, error.failure);
+    return error.message;
   } on FormatException catch (error) {
+    trace?.fail(stage, DiagnosticFailure.invalidImage);
     return error.message;
   } on GalException catch (error) {
+    trace?.fail(stage, switch (error.type) {
+      GalExceptionType.permissionDenied => DiagnosticFailure.permissionDenied,
+      GalExceptionType.notEnoughSpace => DiagnosticFailure.storage,
+      GalExceptionType.notSupportedFormat => DiagnosticFailure.invalidImage,
+      GalExceptionType.unexpected => DiagnosticFailure.platform,
+    });
     final reason = switch (error.type) {
       GalExceptionType.permissionDenied => _permissionDenied,
       GalExceptionType.notEnoughSpace => '기기의 저장 공간이 부족합니다.',
@@ -71,12 +91,13 @@ Future<String> exportPhotos({
       GalExceptionType.unexpected => '갤러리에 사진을 쓸 수 없습니다.',
     };
     return '${saved > 0 ? '$saved장 저장됨. ' : ''}사진 저장 실패. $reason';
-  } on Exception {
+  } on Exception catch (e) {
+    trace?.reportError(stage, e);
     return share
         ? '사진 공유에 실패했습니다.'
         : '${saved > 0 ? '$saved장 저장됨. ' : ''}사진 저장에 실패했습니다.';
   } finally {
-    if (batch != null && !keepCopies) await _deleteCopies(batch);
+    if (batch != null && !keepCopies) await _deleteCopies(batch, trace);
   }
 }
 
@@ -99,7 +120,10 @@ Uint8List _readPage(String path, int page) {
   try {
     return File(path).readAsBytesSync();
   } on FileSystemException {
-    throw FormatException('$page페이지 사진 파일이 삭제되었거나 읽을 수 없습니다.');
+    throw _PhotoExportException(
+      DiagnosticFailure.storage,
+      '$page페이지 사진 파일이 삭제되었거나 읽을 수 없습니다.',
+    );
   }
 }
 
@@ -115,19 +139,26 @@ String _photoExtension(Uint8List bytes, int page) {
   throw FormatException('$page페이지 사진 파일이 손상되었거나 지원하지 않는 형식입니다.');
 }
 
-Future<void> _removeOldCopies(Directory root) async {
+Future<void> _removeOldCopies(Directory root, DiagnosticTrace? trace) async {
   final cutoff = DateTime.now().subtract(const Duration(days: 1));
   await for (final entry in root.list(followLinks: false)) {
     if (entry is Directory && (await entry.stat()).modified.isBefore(cutoff)) {
-      await _deleteCopies(entry);
+      await _deleteCopies(entry, trace);
     }
   }
 }
 
-Future<void> _deleteCopies(Directory folder) async {
+Future<void> _deleteCopies(Directory folder, DiagnosticTrace? trace) async {
   try {
     await folder.delete(recursive: true);
   } on FileSystemException {
+    trace?.warn(DiagnosticStage.cleanPhotoExports, DiagnosticFailure.storage);
     // The OS can reclaim cached copies if cleanup fails.
   }
+}
+
+class _PhotoExportException implements Exception {
+  final DiagnosticFailure failure;
+  final String message;
+  const _PhotoExportException(this.failure, this.message);
 }

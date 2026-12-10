@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,16 +11,32 @@ import 'data/local_store.dart';
 import 'domain/document_crop.dart';
 import 'ui/app.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+Future<void> main() {
   final diagnostics = DiagnosticLog(() async {
     final dir = await getApplicationSupportDirectory();
     return Directory('${dir.path}/wordmark-diagnostics');
   });
-  final startup = diagnostics.session.start(DiagnosticStage.startup);
-  final openStore = diagnostics.session.start(DiagnosticStage.openStore);
-  paperDetector = OnnxDocumentDetector.instance.detect;
+  return diagnostics.session.run(() => _start(diagnostics));
+}
+
+Future<void> _start(DiagnosticLog diagnostics) async {
+  final trace = diagnostics.session;
+  final flutterHandler = FlutterError.onError;
+  FlutterError.onError = (details) {
+    trace.reportError(DiagnosticStage.framework, details.exception);
+    flutterHandler?.call(details);
+  };
+  final dispatcher = PlatformDispatcher.instance;
+  final platformHandler = dispatcher.onError;
+  dispatcher.onError = (error, stack) {
+    trace.reportError(DiagnosticStage.uncaught, error);
+    return platformHandler?.call(error, stack) ?? false;
+  };
+  final startup = trace.start(DiagnosticStage.startup);
   try {
+    WidgetsFlutterBinding.ensureInitialized();
+    paperDetector = OnnxDocumentDetector.instance.detect;
+    final openStore = trace.start(DiagnosticStage.openStore);
     final LocalStore store;
     try {
       store = await LocalStore.open();

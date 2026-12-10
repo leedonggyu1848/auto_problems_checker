@@ -8,15 +8,18 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:wordmark/app_controller.dart';
 import 'package:wordmark/data/api_settings.dart';
 import 'package:wordmark/data/diagnostic_log.dart';
 import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/data/vlm_provider.dart';
+import 'package:wordmark/domain/editor_draft.dart';
 import 'package:wordmark/domain/grading_status.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/settings_screen.dart';
 
+import 'support/http_adapters.dart';
 import 'widget_wait.dart';
 
 const _key = 'private-api-key';
@@ -215,9 +218,83 @@ void main() {
     }
   });
 
+  test('missing key photos, invalid extraction replies and draft writes use the same log', () async {
+    final dio = Dio()
+      ..httpClientAdapter = CatalogAdapter([
+        {
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': _reply},
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+    addTearDown(() => dio.close(force: true));
+    final c = AppController(
+      LocalStore(root),
+      settings: _Settings(),
+      provider: VlmProvider(dio),
+      diagnostics: log,
+    );
+    addTearDown(c.dispose);
+    await c.initialize();
+    final photo = await c.saveKeySheet(_exam, [
+      Uint8List.fromList([0xff, 0xd8]),
+    ]);
+    await File(photo.imagePaths.single).delete();
+    await expectLater(
+      c.extractSheet(photo.id),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    final typed = await c.saveKeyText(_exam, _answer);
+    await expectLater(
+      c.extractSheet(typed.id),
+      throwsA(isA<FormatException>()),
+    );
+    expect(c.keySheets.every((sheet) => sheet.error != null), isTrue);
+
+    await File('${root.path}/drafts').create();
+    c.updateDraft(DraftKind.key, const EditorDraft(name: _exam));
+    await c.flushDrafts();
+    expect(c.draftError, isNotNull);
+
+    final snapshot = await log.snapshot();
+    final failures = _entries(snapshot)
+        .where((row) => row['outcome'] == 'failed');
+    expect(failures.map((row) => (row['stage'], row['failure'])), [
+      ('readPhotos', 'storage'),
+      ('parseKey', 'invalidReply'),
+      ('saveDraft', 'storage'),
+    ]);
+    expect(
+      _entries(snapshot),
+      contains(
+        allOf(
+          containsPair('stage', 'apiAttempt'),
+          containsPair('httpStatus', 200),
+        ),
+      ),
+    );
+    for (final secret in [_key, _model, _exam, _answer, _reply, root.path]) {
+      expect(utf8.decode(snapshot), isNot(contains(secret)));
+    }
+  });
+
   testWidgets('settings saves a snapshot through the file picker', (
     tester,
   ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Wordmark',
+      packageName: 'wordmark',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
     final previous = FilePickerPlatform.instance;
     final picker = _SavePicker();
     FilePickerPlatform.instance = picker;

@@ -97,6 +97,10 @@ class AppController extends ChangeNotifier {
     required Map<String, int> sizes,
   }) async {
     if (archiveTransfer?.running ?? false) {
+      diagnosticTrace?.fail(
+        upload ? DiagnosticStage.uploadPhoto : DiagnosticStage.downloadPhoto,
+        DiagnosticFailure.invalidSelection,
+      );
       throw const FormatException('사진을 전송 중입니다.');
     }
     final job = archiveTransfer = ArchiveTransfer(
@@ -139,27 +143,46 @@ class AppController extends ChangeNotifier {
   Future<void> transferPhoto(String path, {required bool upload}) async {
     bool eligible() =>
         archiveGroups(upload: upload).any((g) => g.paths.contains(path));
-    if (upload) {
-      _requireIdle(
-        submissions.where((s) => s.imagePaths.contains(path)).map((s) => s.id),
-      );
-    }
-    if (_transferringPath != null) throw const FormatException('사진을 전송 중입니다.');
-    _transferringPath = path;
     try {
-      await archive.move(path, upload: upload, eligible: eligible);
-    } finally {
-      _transferringPath = null;
+      if (upload) {
+        _requireIdle(
+          submissions
+              .where((s) => s.imagePaths.contains(path))
+              .map((s) => s.id),
+        );
+      }
+      if (_transferringPath != null) {
+        throw const FormatException('사진을 전송 중입니다.');
+      }
+      _transferringPath = path;
+      try {
+        await archive.move(path, upload: upload, eligible: eligible);
+      } finally {
+        _transferringPath = null;
+      }
+    } catch (e) {
+      diagnosticTrace?.reportError(
+        upload ? DiagnosticStage.uploadPhoto : DiagnosticStage.downloadPhoto,
+        e,
+        fallback: e is FormatException
+            ? DiagnosticFailure.invalidSelection
+            : DiagnosticFailure.unexpected,
+      );
+      rethrow;
     }
     notifyListeners();
   }
 
   final DiagnosticLog? diagnostics;
+
+  DiagnosticTrace? get diagnosticTrace =>
+      DiagnosticTrace.current ?? diagnostics?.session;
+
   final DraftStore draftStore;
   late final _draftQueue = DraftQueue(draftStore, () {
     // A draft write can finish after the controller is gone.
     if (!_disposed) notifyListeners();
-  });
+  }, diagnostics: diagnostics?.session);
   bool _disposed = false;
 
   @override
@@ -362,12 +385,17 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    final trace = diagnosticTrace;
     try {
       archive.load();
-    } catch (_) {
+    } catch (e) {
+      trace?.reportError(
+        DiagnosticStage.loadArchive,
+        e,
+        fallback: DiagnosticFailure.storage,
+      );
       startupError = '사진 보관 목록을 읽지 못했습니다.';
     }
-    final trace = diagnostics?.session;
     Future<void> restore(Map<String, dynamic> state) async {
       final draftStep = trace?.start(DiagnosticStage.restoreDrafts);
       var draftReadFailed = false;
@@ -462,7 +490,12 @@ class AppController extends ChangeNotifier {
     try {
       await store.acceptRecovery();
       backupStep?.succeed();
-    } catch (_) {
+    } catch (e) {
+      trace?.reportError(
+        DiagnosticStage.acceptRecovery,
+        e,
+        fallback: DiagnosticFailure.storage,
+      );
       backupStep?.fail(DiagnosticFailure.storage);
       rethrow;
     }
@@ -507,7 +540,12 @@ class AppController extends ChangeNotifier {
     _saving = run;
     try {
       await run;
-    } catch (_) {
+    } catch (e) {
+      diagnosticTrace?.reportError(
+        DiagnosticStage.saveState,
+        e,
+        fallback: DiagnosticFailure.storage,
+      );
       undo?.call();
       rethrow;
     } finally {
@@ -536,16 +574,37 @@ class AppController extends ChangeNotifier {
     return config!;
   }
 
-  Future<T?> run<T>(String label, Future<T> Function() action) async {
+  Future<T?> run<T>(
+    String label,
+    Future<T> Function() action, {
+    DiagnosticStage stage = DiagnosticStage.action,
+  }) async {
     if (busy) return null;
     busy = true;
     busyRun++;
     phase = label;
     error = null;
     notifyListeners();
+    final trace = diagnosticTrace;
     try {
-      return await action();
+      return await (trace == null ? action() : trace.run(action));
     } catch (e) {
+      trace?.reportError(
+        stage,
+        e,
+        fallback: switch (e) {
+          FormatException() => switch (stage) {
+            DiagnosticStage.cropPhoto ||
+            DiagnosticStage.detectPaper ||
+            DiagnosticStage.preparePhotos => DiagnosticFailure.invalidImage,
+            DiagnosticStage.importApiSettings =>
+              DiagnosticFailure.invalidApiSettings,
+            _ => DiagnosticFailure.invalidSelection,
+          },
+          ApiFailure() => DiagnosticFailure.apiRequestFailed,
+          _ => DiagnosticFailure.unexpected,
+        },
+      );
       error = userMessage(e, '작업을 완료하지 못했습니다. 사진·저장 공간·권한을 확인하세요.');
       return null;
     } finally {
@@ -559,8 +618,19 @@ class AppController extends ChangeNotifier {
     if (settings.injected) {
       throw const ApiFailure('실행 시 주입된 설정이 우선입니다. 환경 변수를 변경하고 다시 실행하세요.');
     }
-    await provider.validate(c);
-    await settings.save(c);
+    final trace = diagnosticTrace;
+    Future<void> validate() => provider.validate(c);
+    await (trace == null ? validate() : trace.run(validate));
+    try {
+      await settings.save(c);
+    } catch (e) {
+      trace?.reportError(
+        DiagnosticStage.saveApiSettings,
+        e,
+        fallback: DiagnosticFailure.storage,
+      );
+      rethrow;
+    }
     config = c;
   }
 
@@ -570,7 +640,7 @@ class AppController extends ChangeNotifier {
       final previous = _captureMethod;
       _captureMethod = method;
       await _save(undo: () => _captureMethod = previous);
-    });
+    }, stage: DiagnosticStage.saveCaptureMethod);
   }
 
   /// Saves [template] as [kind]'s prompt; null or the default text goes
@@ -713,21 +783,37 @@ class AppController extends ChangeNotifier {
   /// Sends a saved sheet's photos or text once and keeps the extracted reference
   /// on it for review; a failure stays on the sheet with its reason.
   Future<void> extractSheet(String id) async {
-    final c = _config;
-    final sheet = keySheets.firstWhere((k) => k.id == id);
+    final trace = diagnosticTrace;
+    final c = _keyExtractionConfig();
+    final sheet = keySheets.where((k) => k.id == id).firstOrNull;
+    if (sheet == null) {
+      trace?.fail(
+        DiagnosticStage.extractKey,
+        DiagnosticFailure.invalidSelection,
+      );
+      throw StateError('No element');
+    }
+
+    var stage = DiagnosticStage.readPhotos;
+    var failure = DiagnosticFailure.storage;
     final List<KeyItem> items;
     try {
-      final String reply;
-      if (sheet.text case final text?) {
-        reply = await provider.readKeyText(c, text);
-      } else {
-        final photos = [
+      final photos = [
+        if (sheet.text == null)
           for (final path in sheet.imagePaths) await File(path).readAsBytes(),
-        ];
-        reply = await provider.readKey(c, photos);
-      }
+      ];
+      stage = DiagnosticStage.apiRequest;
+      failure = DiagnosticFailure.apiRequestFailed;
+      Future<String> readKey() => switch (sheet.text) {
+        final text? => provider.readKeyText(c, text),
+        null => provider.readKey(c, photos),
+      };
+      final reply = await (trace == null ? readKey() : trace.run(readKey));
+      stage = DiagnosticStage.parseKey;
+      failure = DiagnosticFailure.invalidReply;
       items = parseKeyReference(reply).items;
     } catch (e) {
+      trace?.reportError(stage, e, fallback: failure);
       await _updateSheet(
         id,
         (k) => k.copyWith(
@@ -745,15 +831,33 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  ApiConfig _keyExtractionConfig() {
+    try {
+      return _config;
+    } on ApiFailure {
+      diagnosticTrace?.fail(
+        DiagnosticStage.extractKey,
+        DiagnosticFailure.apiNotConfigured,
+      );
+      rethrow;
+    }
+  }
+
   List<KeySheet> get sheetsToExtract =>
       keySheets.where((k) => k.items == null).toList();
 
   /// Extracts every sheet without a reference, one request each, and
   /// returns how many succeeded. Failures stay listed with their reason.
   Future<int> extractAllSheets() async {
-    _config;
+    _keyExtractionConfig();
     final waiting = sheetsToExtract;
-    if (waiting.isEmpty) throw const FormatException('추출할 답안지가 없습니다.');
+    if (waiting.isEmpty) {
+      diagnosticTrace?.fail(
+        DiagnosticStage.extractKey,
+        DiagnosticFailure.invalidSelection,
+      );
+      throw const FormatException('추출할 답안지가 없습니다.');
+    }
     var failed = 0;
     for (var i = 0; i < waiting.length; i++) {
       phase = '정답 추출 중 ${i + 1}/${waiting.length}';
@@ -1161,7 +1265,10 @@ class AppController extends ChangeNotifier {
         reserve?.fail(DiagnosticFailure.storage);
         rethrow;
       }
-      await Future.wait([for (var i = 0; i < targets.length; i++) gradeOne(i)]);
+      await Future.wait([
+        for (var i = 0; i < targets.length; i++)
+          traces[i]?.run(() => gradeOne(i)) ?? gradeOne(i),
+      ]);
     } catch (_) {
       batch?.fail(DiagnosticFailure.storage);
       rethrow;

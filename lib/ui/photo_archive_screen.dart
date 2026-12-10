@@ -350,15 +350,8 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     const Icon(Icons.cloud_outlined, size: 48),
                     const SizedBox(height: 12),
                     Text(
-                      'Google Drive에 로그인하세요',
-                      style: theme.textTheme.titleLarge,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '채점을 마친 사진을 내 Google Drive로 옮겨 기기 공간을 비우고, '
-                      '필요할 때 다시 내려받을 수 있습니다. '
-                      '앱은 이 앱이 올린 파일에만 접근합니다.',
+                      '채점한 사진을 Drive로 옮기면 기기 공간이 확보됩니다. '
+                      '다시 내려받을 수 있습니다. 앱에서 올린 파일에만 접근합니다.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: mutedInk,
@@ -367,7 +360,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     if (local.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '지금 옮길 수 있는 사진 ${local.length}장 · '
+                        '옮길 사진 ${local.length}장 · '
                         '${_mb(bytes(local))}',
                         textAlign: TextAlign.center,
                       ),
@@ -386,7 +379,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
                     if (!drive.available) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '이 기기에서는 Google Drive 로그인을 아직 지원하지 않습니다.',
+                        '이 기기는 Drive 로그인을 지원하지 않습니다.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
@@ -881,7 +874,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 32),
             child: Text(
-              upload ? '기기에서 옮길 수 있는 사진이 없습니다.' : 'Drive에 보관된 사진이 없습니다.',
+              upload ? '옮길 사진 없음' : 'Drive에 보관한 사진 없음',
               textAlign: TextAlign.center,
               style: muted,
             ),
@@ -925,7 +918,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
               if (detail.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: Text('조건에 맞는 답안이 없습니다.', style: muted)),
+                  child: Center(child: Text('조건에 맞는 답안 없음', style: muted)),
                 ),
             ],
           ),
@@ -955,7 +948,7 @@ class _PhotoArchiveScreenState extends State<PhotoArchiveScreen> {
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Text(
-                '조건에 맞는 항목이 없습니다.',
+                '조건에 맞는 항목 없음',
                 textAlign: TextAlign.center,
                 style: muted,
               ),

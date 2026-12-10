@@ -297,7 +297,7 @@ void main() {
     await tester.tap(find.text('성적 추이').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('학생을 선택하면 성적 추이를 볼 수 있습니다.'), findsOneWidget);
+    expect(find.text('학생을 선택하세요.'), findsOneWidget);
     expect(find.byType(TrendChart), findsNothing);
 
     await tester.tap(find.byTooltip('학생 선택'));

@@ -141,8 +141,8 @@ class _ResultScreenState extends State<ResultScreen> {
         SnackBar(
           content: Text(
             next == null
-                ? '${r.student} ${StatusLabel.checked} · ${StatusLabel.unchecked} 답안 없음'
-                : '${r.student} ${StatusLabel.checked} · 다음: ${next.student}',
+                ? '채점 결과 확인 완료'
+                : '${r.student} ${StatusLabel.checked}',
           ),
         ),
       );
@@ -169,38 +169,29 @@ class _ResultScreenState extends State<ResultScreen> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
-          if (next.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('${StatusLabel.unchecked} 답안이 없습니다.'),
-            )
-          else
-            for (final x in next)
-              ListTile(
-                key: ValueKey(('next', x.id)),
-                contentPadding: EdgeInsets.zero,
-                leading: const Tooltip(
-                  message: StatusLabel.unchecked,
-                  excludeFromSemantics: true,
-                  child: Icon(
-                    Icons.rate_review_outlined,
-                    color: reviewColor,
-                    semanticLabel: StatusLabel.unchecked,
-                  ),
+          for (final x in next)
+            ListTile(
+              key: ValueKey(('next', x.id)),
+              contentPadding: EdgeInsets.zero,
+              leading: const Tooltip(
+                message: StatusLabel.unchecked,
+                excludeFromSemantics: true,
+                child: Icon(
+                  Icons.rate_review_outlined,
+                  color: reviewColor,
+                  semanticLabel: StatusLabel.unchecked,
                 ),
-                title: Text(x.student),
-                subtitle: Text(
-                  [
-                    x.exam,
-                    if (c.attemptOf(x) case final n?) '$n회차',
-                  ].join(' · '),
-                ),
-                trailing: Text(
-                  '${x.score.toStringAsFixed(0)}점',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                onTap: () => open(x),
               ),
+              title: Text(x.student),
+              subtitle: Text(
+                [x.exam, if (c.attemptOf(x) case final n?) '$n회차'].join(' · '),
+              ),
+              trailing: Text(
+                '${x.score.toStringAsFixed(0)}점',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              onTap: () => open(x),
+            ),
         ],
       ),
     );
@@ -522,8 +513,10 @@ class _ResultScreenState extends State<ResultScreen> {
         // Without questions there is no tile to open the photos from.
         if (r.items.isEmpty && r.imagePaths.isNotEmpty)
           _originalButton(context, r),
-        const SizedBox(height: 16),
-        nextList(context, next),
+        if (next.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          nextList(context, next),
+        ],
       ],
     );
     return Column(
@@ -562,9 +555,9 @@ class _ResultScreenState extends State<ResultScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (wrong.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('모든 문항이 정답입니다.'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(right.isEmpty ? '채점된 문항 없음' : '모두 정답'),
           )
         else ...[
           if (uncertain.isNotEmpty)
@@ -672,7 +665,8 @@ class _ResultScreenState extends State<ResultScreen> {
             ('점수', '${r.score.toStringAsFixed(0)}점'),
             ('O 정답', '${counts.correct}'),
             ('X 오답', '${counts.incorrect}'),
-            (StatusLabel.uncertain, '${counts.uncertain}'),
+            if (counts.uncertain > 0)
+              (StatusLabel.uncertain, '${counts.uncertain}'),
           ])
             Panel(
               flat: true,

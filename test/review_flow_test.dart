@@ -675,8 +675,8 @@ void main() {
     expect(c.current!.id, 'b');
     expect(find.text('Lee · 1회차'), findsOneWidget);
     expect(find.text('Exam'), findsWidgets);
-    expect(find.text('확인 전 0'), findsOneWidget);
-    expect(find.text('확인 전 답안이 없습니다.'), findsOneWidget);
+    expect(find.text('확인 전 0'), findsNothing);
+    expect(find.text('Kim 확인 완료'), findsOneWidget);
     expect(find.textContaining('다음 학생:'), findsNothing);
     expect(find.textContaining('확인 · 다음'), findsNothing);
     expect(find.widgetWithText(FilledButton, '확인 완료'), findsOneWidget);
@@ -713,6 +713,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a result with no graded items has its own empty state', (
+    tester,
+  ) async {
+    final c = AppController(
+      LocalStore(Directory.systemTemp),
+      draftStore: MemoryDraftStore(),
+    )..current = result('empty', 'Kim').copyWith(items: []);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ResultScreen(controller: c, onNext: () {}),
+        ),
+      ),
+    );
+    expect(find.text('채점된 문항 없음'), findsOneWidget);
+    expect(find.text('모두 정답'), findsNothing);
+  });
+
   testWidgets('an all-correct result is checked under its notice', (
     tester,
   ) async {
@@ -741,7 +759,7 @@ void main() {
     expect(done, findsOneWidget);
     expect(
       tester.getTopLeft(done).dy,
-      greaterThan(tester.getBottomLeft(find.text('모든 문항이 정답입니다.')).dy),
+      greaterThan(tester.getBottomLeft(find.text('모두 정답')).dy),
     );
     expect(
       tester.getBottomLeft(done).dy,

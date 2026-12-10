@@ -162,7 +162,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '없는 학생');
       await tester.pumpAndSettle();
-      expect(find.text('조건에 맞는 답안이 없습니다.'), findsOneWidget);
+      expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
       expect(find.text('보이지 않는 선택 1명 제외'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
@@ -379,7 +379,7 @@ void main() {
   ) async {
     final c = seed(dir)..clock = () => DateTime(2026, 12, 5);
     await pump(tester, c);
-    expect(find.text('조건에 맞는 항목이 없습니다.'), findsOneWidget);
+    expect(find.text('조건에 맞는 항목 없음'), findsOneWidget);
     await tester.tap(find.text('2명 · 답안지 1개 숨김'));
     await tester.pumpAndSettle();
     expect(find.text('국어'), findsWidgets);
@@ -393,8 +393,8 @@ void main() {
       final drive = _Drive()..accountId = null;
       final c = seed(dir, drive: drive);
       await pump(tester, c);
-      expect(find.text('Google Drive에 로그인하세요'), findsOneWidget);
-      expect(find.textContaining('지금 옮길 수 있는 사진 3장'), findsOneWidget);
+      expect(find.textContaining('앱에서 올린 파일에만 접근합니다'), findsOneWidget);
+      expect(find.textContaining('옮길 사진 3장'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Google Drive 로그인');
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
       expect(find.text('Drive로 이동'), findsNothing, reason: 'no list yet');
@@ -402,7 +402,7 @@ void main() {
       drive.clientId = '';
       await pump(tester, c);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
-      expect(find.textContaining('아직 지원하지 않습니다'), findsOneWidget);
+      expect(find.textContaining('Drive 로그인을 지원하지 않습니다'), findsOneWidget);
       c.dispose();
     },
   );

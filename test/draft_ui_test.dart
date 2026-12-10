@@ -37,7 +37,10 @@ void main() {
       final name = find.byWidgetPredicate(
         (w) => w is TextField && w.decoration?.labelText == '문제 이름',
       );
-      Finder page(int number) => find.widgetWithText(ChoiceChip, '$number페이지');
+      Finder page(int number) => find.ancestor(
+        of: find.textContaining('$number페이지'),
+        matching: find.byType(ChoiceChip),
+      );
 
       Future<void> open(EditorDraft draft) async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -51,6 +54,12 @@ void main() {
 
       await open(EditorDraft(name: 'Exam', selected: 1, photos: photos));
       expect(tester.widget<ChoiceChip>(page(2)).selected, isTrue);
+      expect(
+        find.text(
+          kind == DraftKind.key ? '기기에 저장 · 정답 추출 때 전송' : '기기에 저장 · 채점할 때 전송',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('원래대로'), findsOneWidget);
       expect(find.text('3페이지 확인'), findsOneWidget);
       await tester.enterText(name, 'Edited exam');
@@ -79,6 +88,7 @@ void main() {
 
       await open(const EditorDraft(name: 'Exam', selected: 99));
       expect(page(1), findsNothing);
+      expect(find.textContaining('때 전송'), findsNothing);
       await tester.enterText(name, 'Edited empty exam');
       expect(c.drafts[kind]!.photos, isEmpty);
       expect(c.drafts[kind]!.selected, 0);
@@ -153,7 +163,7 @@ void main() {
       );
       expect(
         tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '2페이지'))
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '2페이지 확인'))
             .selected,
         isTrue,
       );
@@ -179,7 +189,7 @@ void main() {
       );
       expect(
         tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '1페이지'))
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '1페이지 확인'))
             .selected,
         isTrue,
       );
@@ -225,7 +235,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('채점하기').last);
       await tester.pumpAndSettle();
-      expect(find.text('자동 자르기 실패'), findsNothing);
+      expect(find.text('자동 자르기 실패 · 직접 잘라 주세요.'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

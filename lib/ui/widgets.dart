@@ -328,34 +328,28 @@ class Panel extends StatelessWidget {
 
 /// Small status shown on editor screens while unsaved work is kept as a
 /// draft; the screen hides it when there is no input. Until the latest input
-/// is written, it reads "저장 중" instead of "임시 저장됨".
+/// is written, it reads "임시 저장 중" instead of "임시 저장됨".
 class DraftSavedIndicator extends StatelessWidget {
   final bool saved;
   const DraftSavedIndicator({required this.saved, super.key});
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: Tooltip(
-      message: saved ? '작성 중인 내용이 자동으로 임시 저장되었습니다' : '작성 중인 내용을 임시 저장하고 있습니다',
-      child: MergeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              saved ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
-              size: 16,
-              color: const Color(0xff6b7a70),
-              semanticLabel: saved ? '임시 저장 완료' : '임시 저장 중',
-            ),
-            const SizedBox(width: 4),
-            Text(
-              saved ? '임시 저장됨' : '저장 중',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: const Color(0xff6b7a70)),
-            ),
-          ],
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          saved ? Icons.done : Icons.edit_outlined,
+          size: 16,
+          color: mutedInk,
         ),
-      ),
+        const SizedBox(width: 4),
+        Text(
+          saved ? '임시 저장됨' : '임시 저장 중',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: mutedInk),
+        ),
+      ],
     ),
   );
 }

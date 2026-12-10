@@ -298,7 +298,12 @@ class CaptureScreenState extends State<CaptureScreen>
   }
 
   Widget saveForm(AppController c) {
-    final key = c.keyForExam(exam.text.trim());
+    final examName = exam.text.trim();
+    final keyHint = switch (c.keyForExam(examName)?.name) {
+      null => '답안지 미연결',
+      final name when name == examName => '답안지 연결됨',
+      final name => '답안지: $name',
+    };
     return TwoColumns(
       Panel(
         flat: true,
@@ -317,11 +322,7 @@ class CaptureScreenState extends State<CaptureScreen>
               controller: exam,
               names: c.examNames,
               enabled: editing == null,
-              helper: exam.text.trim().isEmpty
-                  ? null
-                  : key == null
-                  ? '답안지 미연결'
-                  : '답안지: ${key.name}',
+              helper: examName.isEmpty ? null : keyHint,
             ),
             const SizedBox(height: 18),
             StudentNameField(
@@ -364,9 +365,9 @@ class CaptureScreenState extends State<CaptureScreen>
             ),
             if (pages.isNotEmpty) ...[const SizedBox(height: 16), pageEditor()],
             const SizedBox(height: 18),
-            if (editing == null) ...[
+            if (editing == null && pages.isNotEmpty) ...[
               Text(
-                '사진은 기기에 저장하고, 채점을 요청할 때 전송해요.',
+                '기기에 저장 · 채점할 때 전송',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),

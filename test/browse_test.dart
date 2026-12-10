@@ -244,7 +244,7 @@ void main() {
       expect(find.text('시험 B'), findsNothing);
       await t.tap(find.text('확인 전 0'));
       await t.pump();
-      expect(find.text('확인 전 · 검색어 “김민” 조건에 맞는 답안이 없습니다'), findsOneWidget);
+      expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
       await t.tap(find.text('전체 2'));
       await t.pump();
       await t.tap(find.byTooltip('검색 지우기'));
@@ -351,7 +351,7 @@ void main() {
   );
 
   testWidgets(
-    'empty results name the active date, student, and status and reset them',
+    'empty results keep the active filters visible and can reset them',
     (t) async {
       await mount(t);
       await t.tap(find.widgetWithText(InputChip, '날짜'));
@@ -376,9 +376,21 @@ void main() {
       expect(find.text('시험 A'), findsOneWidget);
       await t.tap(find.text('확인 전 0'));
       await t.pump();
+      expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
       expect(
-        find.text(
-          '확인 전 · 검색어 “민 수” · ${formatDate(DateTime(2026, 12, 4))} 조건에 맞는 답안이 없습니다',
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        '민 수',
+      );
+      expect(
+        t
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '확인 전 0'))
+            .selected,
+        isTrue,
+      );
+      expect(
+        find.widgetWithText(
+          InputChip,
+          '${formatDate(DateTime(2026, 12, 4))} 결과',
         ),
         findsOneWidget,
       );
@@ -406,7 +418,7 @@ void main() {
     await mount(t);
     await t.tap(find.text('확인 전 0'));
     await t.pumpAndSettle();
-    expect(find.text('등록된 답안이 없습니다'), findsOneWidget);
+    expect(find.text('등록된 답안 없음'), findsOneWidget);
     expect(find.text('전체 답안 보기'), findsNothing);
   });
 
@@ -542,7 +554,7 @@ void main() {
         await mount(t, width: width);
 
         // Overview starts without flat summary or 시험 열기.
-        expect(find.textContaining('명 · 시험별로 묶음'), findsNothing);
+        expect(find.textContaining('필터 결과 '), findsNothing);
         expect(find.text('시험 열기'), findsNothing);
         expect(
           find.byKey(const ValueKey(('exam', 'Day 12 · 영단어'))),
@@ -556,7 +568,7 @@ void main() {
         // 1. Exam name search (whitespace-insensitive, partial) shows all students of matching exam.
         await t.enterText(find.byType(TextField), 'day29');
         await t.pumpAndSettle();
-        expect(find.text('2명 · 시험별로 묶음'), findsOneWidget);
+        expect(find.text('필터 결과 2명'), findsOneWidget);
         expect(find.text('Day 29 · 문법'), findsOneWidget);
         expect(find.text('Day 12 · 영단어'), findsNothing);
         expect(find.text('김민준'), findsOneWidget);
@@ -577,7 +589,7 @@ void main() {
         );
         await t.tap(find.widgetWithText(ChoiceChip, '확인 전 1'));
         await t.pumpAndSettle();
-        expect(find.text('1명 · 시험별로 묶음'), findsOneWidget);
+        expect(find.text('필터 결과 1명'), findsOneWidget);
         expect(
           find.byKey(const ValueKey(('submission', 'Day 29 · 문법', '김민준', 1))),
           findsOneWidget,
@@ -595,7 +607,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.byTooltip('검색 지우기'));
         await t.pumpAndSettle();
-        expect(find.textContaining('명 · 시험별로 묶음'), findsNothing);
+        expect(find.textContaining('필터 결과 '), findsNothing);
         expect(find.text('시험 열기'), findsNothing);
         expect(
           find.byKey(const ValueKey(('exam', 'Day 12 · 영단어'))),
@@ -609,7 +621,7 @@ void main() {
         // 4. Searching student across exams groups by exam in overview order; 시험 열기 clears filters and opens detail.
         await t.enterText(find.byType(TextField), '김민준');
         await t.pumpAndSettle();
-        expect(find.text('2명 · 시험별로 묶음'), findsOneWidget);
+        expect(find.text('필터 결과 2명'), findsOneWidget);
         expect(find.text('시험 열기'), findsNWidgets(2));
         final d12Top = testerTop(t, find.text('Day 12 · 영단어'));
         final d29Top = testerTop(t, find.text('Day 29 · 문법'));

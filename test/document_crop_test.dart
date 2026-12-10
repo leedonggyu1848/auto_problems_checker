@@ -374,7 +374,7 @@ void main() {
       );
       expect(find.text('자동 자르기'), findsNothing);
       await tester.tap(find.text('전체 자동 자르기'));
-      await waitForText(tester, '자동 자르기 실패');
+      await waitForText(tester, '2페이지 확인');
       await tester.pumpAndSettle();
       expect(find.text('1장 완료 · 1장 자동 인식 실패'), findsOneWidget);
       expect(find.text('2페이지 확인'), findsOneWidget);
@@ -393,7 +393,7 @@ void main() {
       expect(find.text('1페이지 확인'), findsOneWidget);
       await tester.tap(find.text('1페이지 삭제'));
       await tester.pumpAndSettle();
-      expect(find.text('자동 자르기 실패'), findsNothing);
+      expect(find.text('자동 자르기 실패 · 직접 잘라 주세요.'), findsNothing);
       expect(find.text('전체 자동 자르기'), findsNothing);
       expect(
         c.drafts[DraftKind.submission]!.photos.any((p) => p.cropFailed),
@@ -461,11 +461,11 @@ void main() {
       )!;
       expect(croppedA.width, closeTo(693, 20));
 
-      expect(find.text('자동 자르기 실패'), findsOneWidget);
       expect(find.text('3페이지 확인'), findsOneWidget);
       expect(find.text('1페이지 확인'), findsNothing);
       await tester.tap(find.text('3페이지 확인'));
       await tester.pumpAndSettle();
+      expect(find.text('자동 자르기 실패 · 직접 잘라 주세요.'), findsOneWidget);
       final failedPhoto =
           tester.widget<Image>(find.byType(Image).first).image as MemoryImage;
       expect(identical(failedPhoto.bytes, uncroppable), isTrue);
@@ -485,13 +485,14 @@ void main() {
       );
       await tester.tap(find.text('3페이지 확인'));
       await tester.pumpAndSettle();
+      expect(find.text('자동 자르기 실패 · 직접 잘라 주세요.'), findsOneWidget);
       await tester.tap(find.text('앞으로 옮기기'));
       await tester.pumpAndSettle();
       expect(find.text('2페이지 확인'), findsOneWidget);
       expect(find.text('3페이지 확인'), findsNothing);
       await tester.tap(find.text('2페이지 삭제'));
       await tester.pumpAndSettle();
-      expect(find.text('자동 자르기 실패'), findsNothing);
+      expect(find.text('자동 자르기 실패 · 직접 잘라 주세요.'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

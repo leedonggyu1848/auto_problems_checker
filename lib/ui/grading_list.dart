@@ -552,12 +552,12 @@ class _GradingListState extends State<GradingList> {
                 child: _listActions(ready, c, gradable, deletable, exportable),
               ),
             if (exams.isEmpty)
-              _emptyResults(hasSearch: query.isNotEmpty)
+              _emptyResults()
             else if (filtered) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
                 child: Text(
-                  '$totalFiltered명 · 시험별로 묶음',
+                  '필터 결과 $totalFiltered명',
                   style: const TextStyle(
                     color: mutedInk,
                     fontSize: 13,
@@ -595,20 +595,10 @@ class _GradingListState extends State<GradingList> {
     );
   }
 
-  Widget _emptyResults({required bool hasSearch}) {
+  Widget _emptyResults() {
     final c = widget.controller;
-    final pickedDate = date;
-    final conditions = [
-      if (filter != GradingListFilter.all) filter.label,
-      if (hasSearch) '검색어 “${search.text.trim()}”',
-      if (pickedDate != null) formatDate(pickedDate),
-    ];
     final registered = c.submissions.isNotEmpty;
-    final message = !registered
-        ? '등록된 답안이 없습니다'
-        : !hasSearch && pickedDate == null
-        ? '${filter.label} 답안이 없습니다'
-        : '${conditions.join(' · ')} 조건에 맞는 답안이 없습니다';
+    final message = registered ? '조건에 맞는 답안 없음' : '등록된 답안 없음';
     return Panel(
       child: Padding(
         padding: const EdgeInsets.all(24),

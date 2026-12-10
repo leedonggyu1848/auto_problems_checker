@@ -277,7 +277,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(ChoiceChip, '확인 전 0'));
     await tester.pumpAndSettle();
-    expect(find.text('확인 전 답안이 없습니다'), findsOneWidget);
+    expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
     expect(find.text('가'), findsNothing);
     expect(find.text('나'), findsNothing);
 

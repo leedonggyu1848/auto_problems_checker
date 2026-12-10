@@ -82,7 +82,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('문서 스캐너를 열 수 없어 일반 카메라로 전환합니다.')),
+          const SnackBar(content: Text('스캐너를 열 수 없어 일반 카메라로 전환합니다.')),
         );
         await WidgetsBinding.instance.endOfFrame;
       }
@@ -285,7 +285,7 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     });
     final ok = result.cropped.length, fail = result.failed.length;
     final message = ok == 0
-        ? '자동 인식 실패 · 직접 자르기를 사용하세요'
+        ? '자동 자르기 실패 · $fail장 확인'
         : fail == 0
         ? '$ok장 자동 자르기 완료'
         : '$ok장 완료 · $fail장 자동 인식 실패';
@@ -328,8 +328,6 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       _pageSelector(),
-      if (pages.any((p) => cropFailed[p.original] == true))
-        _cropFailureNotice(),
       const SizedBox(height: 12),
       SizedBox(
         height: 240,
@@ -347,6 +345,14 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
         ),
       ),
       _pageActions(),
+      if (cropFailed[pages[shown].original] == true)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            '자동 자르기 실패 · 직접 잘라 주세요.',
+            style: TextStyle(color: reviewColor),
+          ),
+        ),
       cropActions(),
     ],
   );
@@ -404,9 +410,14 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
                       Icons.warning_amber_rounded,
                       color: reviewColor,
                       size: 18,
+                      semanticLabel: '자동 자르기 실패',
                     )
                   : null,
-              label: Text('${i + 1}페이지'),
+              label: Text(
+                cropFailed[pages[i].original] == true
+                    ? '${i + 1}페이지 확인'
+                    : '${i + 1}페이지',
+              ),
               selected: shown == i,
               onSelected: (_) => change(() => shown = i),
             ),
@@ -415,43 +426,6 @@ mixin PhotoEditor<T extends StatefulWidget> on State<T> {
     ],
   );
 
-  Widget _cropFailureNotice() => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(top: 12),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: reviewBannerFill,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '자동 자르기 실패',
-          style: TextStyle(color: reviewColor, fontWeight: FontWeight.bold),
-        ),
-        const Text('페이지를 선택해 사진을 확인하고 직접 자르기를 사용하세요.'),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var i = 0; i < pages.length; i++)
-              if (cropFailed[pages[i].original] == true)
-                ActionChip(
-                  avatar: const Icon(
-                    Icons.warning_amber_rounded,
-                    size: 18,
-                    color: reviewColor,
-                  ),
-                  label: Text('${i + 1}페이지 확인'),
-                  onPressed: () => change(() => shown = i),
-                ),
-          ],
-        ),
-      ],
-    ),
-  );
   void removePage(int index) => change(() => photoEditor.remove(index));
   void movePage(int index, int offset) =>
       change(() => photoEditor.move(index, offset));

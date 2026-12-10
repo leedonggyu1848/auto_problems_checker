@@ -303,7 +303,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(inCard('O 정답', '2'), findsOneWidget);
       expect(inCard('X 오답', '2'), findsOneWidget);
-      expect(inCard('판독 불확실', '0'), findsOneWidget);
+      expect(find.text('판독 불확실'), findsNothing);
       expect(scoreInfo, findsNothing);
       expect(inCard(scoreLabel, '50점'), findsOneWidget);
       // The icon does not make the card taller on a 360dp screen.
@@ -523,7 +523,7 @@ void main() {
       await press(tester, '정답으로');
       expect(c.current!.items.last.override, true);
       expect(c.current!.score, 100);
-      expect(find.text('모든 문항이 정답입니다.'), findsOneWidget);
+      expect(find.text('모두 정답'), findsOneWidget);
     });
 
     testWidgets('undo restores one correction or one batch, then hides', (
@@ -1209,7 +1209,7 @@ void main() {
       expect(c.submissions, isEmpty);
       expect(c.current, isNull);
       expect(c.gradingView, isTrue);
-      expect(find.text('등록된 답안이 없습니다'), findsOneWidget);
+      expect(find.text('등록된 답안 없음'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

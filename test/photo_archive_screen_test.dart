@@ -10,6 +10,7 @@ import 'package:wordmark/data/local_store.dart';
 import 'package:wordmark/domain/models.dart';
 import 'package:wordmark/ui/app.dart';
 import 'package:wordmark/ui/photo_archive_screen.dart';
+import 'package:wordmark/ui/widgets.dart';
 
 class _Drive extends DrivePhotos {
   @override
@@ -142,8 +143,8 @@ void main() {
     (tester) async {
       final c = seed(dir);
       await pump(tester, c);
-      expect(find.text('선택 없음'), findsOneWidget);
-      expect(moveButton(tester, 'Drive로 이동').onPressed, isNull);
+      expect(find.text('Drive로 이동'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
 
       await tester.tap(find.text('국어').first);
       await tester.pumpAndSettle();
@@ -152,6 +153,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('1명 · 1장'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('학생·시험 검색'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '가');
       await tester.tap(find.text('3일 지난 사진'));
       await tester.pumpAndSettle();
@@ -164,7 +167,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('조건에 맞는 답안 없음'), findsOneWidget);
       expect(find.text('보이지 않는 선택 1명 제외'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '');
+      await tester.tap(find.byTooltip('검색 닫기'));
       await tester.pumpAndSettle();
       expect(find.textContaining('1명 · 1장'), findsOneWidget);
       c.dispose();
@@ -329,7 +332,8 @@ void main() {
       // Selecting everything takes only what this account can bring back.
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
-      expect(find.text('1명 · 1장 · 0.0 MB'), findsOneWidget);
+      expect(find.text('1명 · 1장'), findsOneWidget);
+      expect(find.text('3 B'), findsOneWidget);
       expect(moveButton(tester, '내려받기').onPressed, isNotNull);
 
       await tester.tap(find.text('수학'));
@@ -364,11 +368,45 @@ void main() {
       }
       await pump(tester, c);
       expect(tester.getTopLeft(find.text('국어').first).dy, lessThan(420));
+      expect(find.text('Drive로 이동'), findsNothing);
+      final tabs = tester.getRect(find.byType(WorkspaceSegments<bool>));
+      final downloadTab = tester.getCenter(find.text('Drive → 기기'));
+      expect(downloadTab.dx, closeTo(tabs.left + tabs.width * .75, 3));
+      await tester.tap(find.bySemanticsLabel('국어 전체 선택'));
+      await tester.pumpAndSettle();
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
       await tester.pumpAndSettle();
       expect(find.text('국어').hitTestable(), findsNothing, reason: 'scrolled');
       expect(find.text('Drive로 이동').hitTestable(), findsOneWidget);
-      expect(find.text('선택 없음').hitTestable(), findsOneWidget);
+      expect(find.text('3 B 확보 예정').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      c.dispose();
+    },
+  );
+
+  testWidgets(
+    'a narrow phone with large text can review and cancel an upload',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final drive = _Drive();
+      final c = seed(dir, drive: drive);
+      await pump(tester, c);
+      await tester.tap(find.bySemanticsLabel('국어 전체 선택'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 B 확보 예정').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Drive로 이동'));
+      await tester.pumpAndSettle();
+      expect(find.text('Drive로 사진 1장 이동'), findsOneWidget);
+      expect(find.textContaining('기기에서 삭제됩니다.'), findsOneWidget);
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 B 확보 예정').hitTestable(), findsOneWidget);
+      expect(drive.uploaded, isEmpty);
       expect(tester.takeException(), isNull);
       c.dispose();
     },

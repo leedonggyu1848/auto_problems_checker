@@ -38,6 +38,7 @@ class WorkspaceSegments<T extends Object> extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Stack(
+          fit: StackFit.passthrough,
           children: [
             Positioned.fill(
               child: AnimatedAlign(

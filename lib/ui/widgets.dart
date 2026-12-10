@@ -900,7 +900,7 @@ class SummaryCards extends StatelessWidget {
           style: TextStyle(
             fontSize: primaryLabel == null || s.label == primaryLabel
                 ? valueSize
-                : 22,
+                : 19,
             color: ink,
             height: 1.15,
             fontWeight: FontWeight.w700,

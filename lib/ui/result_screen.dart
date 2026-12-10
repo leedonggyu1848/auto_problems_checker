@@ -611,7 +611,7 @@ class _ResultScreenState extends State<ResultScreen> {
       (label: 'X 오답', value: '${counts.incorrect}', note: null),
       (label: StatusLabel.uncertain, value: '${counts.uncertain}', note: null),
     ],
-    valueSize: 32,
+    valueSize: 26,
     primaryLabel: '점수',
     labelTips: {
       if (counts.uncertain > 0)

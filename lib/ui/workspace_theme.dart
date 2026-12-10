@@ -76,7 +76,7 @@ ThemeData workspaceTheme() {
     },
     animationDuration: const Duration(milliseconds: 100),
     textStyle: const WidgetStatePropertyAll(
-      TextStyle(fontSize: 16, height: 1.5, fontWeight: FontWeight.w600),
+      TextStyle(fontSize: 15, height: 22 / 15, fontWeight: FontWeight.w600),
     ),
     side: WidgetStateProperty.resolveWith(
       (s) => s.contains(WidgetState.focused)
@@ -93,24 +93,24 @@ ThemeData workspaceTheme() {
     scaffoldBackgroundColor: background,
     textTheme: base.textTheme.copyWith(
       headlineSmall: const TextStyle(
-        fontSize: 28,
-        height: 36 / 28,
+        fontSize: 22,
+        height: 30 / 22,
         fontWeight: FontWeight.w700,
         color: ink,
       ),
       titleLarge: const TextStyle(
-        fontSize: 20,
-        height: 1.4,
+        fontSize: 18,
+        height: 25 / 18,
         fontWeight: FontWeight.w700,
         color: ink,
       ),
       titleMedium: const TextStyle(
-        fontSize: 16,
-        height: 1.5,
+        fontSize: 15,
+        height: 22 / 15,
         fontWeight: FontWeight.w600,
         color: ink,
       ),
-      bodyMedium: const TextStyle(fontSize: 16, height: 1.5, color: ink),
+      bodyMedium: const TextStyle(fontSize: 15, height: 22 / 15, color: ink),
       bodySmall: const TextStyle(
         fontSize: 14,
         height: 20 / 14,
